@@ -553,3 +553,30 @@ img{color:transparent}
 /* corte: grúa ilustrativa recortada (1.88:1) */
 @media(max-width:979px) and (min-height:700px) and (max-height:900px){.hs-fig{max-width:330px}}
 @media(max-width:979px) and (min-height:700px) and (max-height:760px){.hs-fig{max-width:280px}}
+
+/* deploy 97: Historial de trabajo (fichas de flotilla en operación) */
+.hist-lead{margin:0 0 var(--e4)}
+.hist-cifras{list-style:none;margin:0 0 var(--e2);padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--e2)}
+.hist-cifras li{background:var(--lienzo);border-radius:var(--r-tec);padding:12px 14px}
+.hist-cifras b{display:block;font-family:var(--f-display);font-size:var(--t-xl);font-weight:800;letter-spacing:-.02em;line-height:1.1;color:var(--azul)}
+.hist-cifras span{display:block;margin-top:4px;font-size:var(--t-xs);line-height:1.35;color:var(--tinta-3)}
+.hist-st{margin:var(--e5) 0 var(--e3)!important;font-size:var(--t-s)!important;font-weight:800;color:var(--tinta)!important}
+.hist-l{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.hist-l li{display:grid;grid-template-columns:76px minmax(0,1fr);gap:10px;font-size:15px;line-height:1.45;color:var(--tinta-2)}
+.hist-l time{font-weight:800;color:var(--azul);font-variant-numeric:tabular-nums}
+.hist-l em{font-style:normal;font-weight:700;color:var(--tinta);white-space:nowrap}
+.hist-l em::before{content:"· ";color:var(--tinta-3);font-weight:400}
+.hist-nota{margin:var(--e5) 0 0!important;font-size:var(--t-xs)!important;color:var(--tinta-3)!important}
+@media (max-width:560px){.hist-cifras{grid-template-columns:1fr;gap:6px}.hist-cifras li{display:flex;align-items:baseline;gap:12px;padding:10px 14px}.hist-cifras b{flex:none;min-width:104px;font-size:19px}.hist-cifras span{margin-top:0}}
+/* deploy 97: hoja «Vende tu grúa» en /vender-mi-grua/ */
+.hvende{display:grid;gap:var(--e5);align-items:center;background:var(--papel);border-radius:var(--r-escena);box-shadow:var(--s-1);padding:var(--e5)}
+.hvende-img{display:block;justify-self:center;width:100%;max-width:300px;border-radius:var(--r-tec);overflow:hidden;box-shadow:var(--s-2);transition:transform .35s var(--suave)}
+.hvende-img img{display:block;width:100%;height:auto}
+.hvende-img:hover{transform:translateY(-3px)}
+.hvende-t h2{margin:0}
+.hvende-t p{margin:10px 0 0;color:var(--tinta-2);max-width:46ch;line-height:1.55}
+.hvende-l{list-style:none;margin:var(--e4) 0 0;padding:0;display:grid;gap:8px}
+.hvende-l li{display:flex;gap:10px;align-items:flex-start;font-size:15px;line-height:1.45;color:var(--tinta-2)}
+.hvende-l .ic{width:18px;height:18px;flex:none;margin-top:2px;color:var(--azul)}
+.hvende .btn-row{margin-top:var(--e5)}
+@media (min-width:860px){.hvende{grid-template-columns:320px minmax(0,1fr);gap:var(--e7);padding:var(--e6) var(--e7)}.hvende-img{max-width:none}.hvende .btn{width:auto}}

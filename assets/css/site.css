@@ -549,3 +549,12 @@ img{color:transparent}
 @media(max-width:400px){.ib-lg{display:none}.ib-sm{display:inline}.ib{margin:0 8px 0 10px}}
 @media(max-width:340px){.hd .logo .logo-bl{height:19px}.ib-sm{display:none}}
 @media(max-width:899px) and (prefers-reduced-motion:reduce){.ibp,.ib-velo{animation:none}}
+
+/* sin_recorte: foto original enmarcada en lugar del recorte */
+.hs-u.hs-foto{width:100%;max-width:100%;max-height:none;height:auto;aspect-ratio:2/1;object-fit:cover;filter:none;-webkit-box-reflect:initial;border-radius:18px;box-shadow:0 0 0 1px rgba(255,255,255,.08),0 22px 44px rgba(0,0,0,.45)}
+.hs-luz{display:none}
+@media(max-width:979px) and (min-height:700px) and (max-height:900px){.hs-fig:has(.hs-foto){max-width:none}}
+@media(max-width:979px) and (min-height:700px) and (max-height:760px){.hs-fig:has(.hs-foto){max-width:300px}}
+.an-foto img,.gm-foto img{filter:none;border-radius:20px;box-shadow:0 18px 40px rgba(0,0,0,.3)}
+.an-foto,.gm-foto{margin:4px 0 0}
+.cat-fam-u{margin-bottom:0;filter:none;border-radius:16px;box-shadow:0 14px 30px rgba(8,18,40,.32)}

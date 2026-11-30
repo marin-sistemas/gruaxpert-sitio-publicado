@@ -3237,6 +3237,9 @@ function cajaReferencias(u, id) {
 
 // ---- 5. De dónde llegan los clientes ---------------------------------------------------
 let ATR = null, ATR_cargando = false, ATR_per = "mes";
+// Google Ads manda el número de campaña ({campaignid}); aquí su nombre.
+const CAMP_GX = { "24439248394": "Compradores", "24428257128": "Vendedores" };
+const campNom = (c) => !c ? "" : /^\d{6,}$/.test(c) ? CAMP_GX[c] || "Campaña " + c : c;
 async function cargarAtr(forzar) {
   if (ATR_cargando || (ATR && !forzar)) return; ATR_cargando = true;
   try { ATR = demoP() ? ((window.GX_DEMO.lecturas || {})["atribucion:"] || { meses: [], codigos: [], refs: {} }) : await comando("atribucion", {}); }
@@ -3248,13 +3251,13 @@ function atribucionDe(d, per) {
   const enPer = (m) => per === "mes" ? m === mes : per === "pasado" ? m === pas : true;
   const C = {}; (A.codigos || []).forEach((c) => { C[c.cod] = c; });
   const F = {}, fila = (fu, ca) => { const k = fu + "|" + (ca || ""); return F[k] = F[k] || { fuente: fu, campana: ca || "", vis: 0, wa: 0, tel: 0, form: 0, cli: [], ven: 0, enp: 0 }; };
-  (A.meses || []).filter((x) => enPer(x.mes)).forEach((x) => { const f = fila(x.fuente, x.campana); f.vis += +x.visitantes; f.wa += +x.whatsapp; f.tel += +x.llamadas; f.form += +x.formularios; });
+  (A.meses || []).filter((x) => enPer(x.mes)).forEach((x) => { const f = fila(x.fuente, campNom(x.campana)); f.vis += +x.visitantes; f.wa += +x.whatsapp; f.tel += +x.llamadas; f.form += +x.formularios; });
   const ref = A.refs || {}, leadsRef = {};
   (d.bandeja || []).forEach((x) => { const cod = ref[x.id]; if (cod && x.lead_id) leadsRef[x.lead_id] = cod; });
   const clientes = [];
   (d.bandeja || []).filter((x) => ref[x.id] && !x.spam).forEach((x) => clientes.push({ id: x.id, lead: x.lead_id, cod: ref[x.id], nombre: x.nombre, f: x.recibida, que: TIPO[x.tipo] || "Solicitud" }));
   (d.visitas || []).filter((v) => (ref[v.id] || leadsRef[v.id]) && !clientes.some((c) => c.lead === v.id)).forEach((v) => clientes.push({ id: v.id, lead: v.id, cod: ref[v.id] || leadsRef[v.id], nombre: v.contacto || v.cliente, f: v.creado, que: v.nombre_unidad || "Interesado" }));
-  clientes.forEach((c) => { const cc = C[c.cod]; c.fuente = cc ? cc.fuente : "Sin dato"; c.campana = cc ? cc.campana || "" : ""; c.termino = cc ? cc.termino || "" : "";
+  clientes.forEach((c) => { const cc = C[c.cod]; c.fuente = cc ? cc.fuente : "Sin dato"; c.campana = cc ? campNom(cc.campana) : ""; c.termino = cc ? cc.termino || "" : "";
     const ofs = (d.ofertas || []).filter((o) => o.lead_id === c.lead), ops = ofs.map((o) => (d.operaciones || []).find((x) => x.id === o.operacion_id)).filter(Boolean);
     c.vendida = ops.some((o) => o.estado === "post_sale"); c.enproceso = !c.vendida && ops.some((o) => !["lost", "cancelled"].includes(o.estado)); });
   clientes.filter((c) => enPer(String(c.f || "").slice(0, 7))).forEach((c) => { const f = fila(c.fuente, c.campana); f.cli.push(c); if (c.vendida) f.ven++; if (c.enproceso) f.enp++; });
@@ -3279,7 +3282,7 @@ function cajaAtr(d) {
       : `<div class="al-dia"><b>Todavía sin datos</b>Desde hoy el sitio registra de dónde llega cada visita. En unos días aquí ves qué anuncio trae clientes.</div>`}
     ${a.clientes.length ? `<h3 class="al3-h">Clientes y su origen</h3><div class="lista3">${a.clientes.slice(0, 12).map((c) => fila3({ ic: c.fuente === "Google Ads" ? "i-tendencia" : "i-persona", n: c.vendida ? "" : "i", t: `${c.nombre || "Sin nombre"} · ${c.que}`,
         s: [c.fuente, c.campana, c.termino ? "buscó «" + c.termino + "»" : "", c.vendida ? "compró" : c.enproceso ? "en proceso" : "", fecha(c.f)].filter(Boolean).join(" · ") })).join("")}</div>` : ""}
-    ${sinCamp ? `<p class="sub3" style="margin-top:10px">Para ver la campaña y la palabra que buscó cada cliente de Google Ads falta un ajuste en la cuenta de anuncios (sufijo de la URL final).</p>` : ""}
+    ${sinCamp ? `<p class="sub3" style="margin-top:10px">Las visitas de Google Ads sin campaña son anteriores al 30 de noviembre; desde entonces cada clic trae su campaña y la palabra que buscó.</p>` : ""}
     <div class="acciones" style="margin-top:12px"><button class="btn btn-cl btn-sm" data-accion="gasto_ads" data-id="x">Anotar gasto en anuncios</button><button class="btn btn-cl btn-sm" data-accion="atr_recargar" data-id="x">Actualizar</button></div></div>`;
 }
 function pintarAtr() { const c = document.querySelector("[data-atr]"); if (c) c.outerHTML = cajaAtr(datosP()); }

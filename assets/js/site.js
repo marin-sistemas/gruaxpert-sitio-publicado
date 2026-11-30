@@ -294,18 +294,24 @@ window.addEventListener("pageshow",function(e){if(e.persisted&&abierto)cierra();
 var pie=document.querySelector("footer"),enPie=false,pend=false;
 function umbral(){return Math.min(window.innerHeight*0.6,520);}
 function rgb(s){var m=String(s).match(/rgba?\(([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)(?:[ ,/]+([\d.]+))?/);return m?{r:+m[1],g:+m[2],b:+m[3],a:m[4]==null?1:+m[4]}:null;}
-function fondoOscuro(){var r=c.getBoundingClientRect(),n=0;[0.2,0.5,0.8].forEach(function(f){if(oscuroEn(Math.max(2,r.left-6),r.top+r.height*f))n++;});return n>=2;}
+function tonos(){[].forEach.call(c.querySelectorAll(".cf-b"),function(b){var r=b.getBoundingClientRect();b.classList.toggle("oscuro",oscuroEn(Math.max(2,r.left-6),r.top+r.height/2));});}
 function oscuroEn(x,y){var el=document.elementFromPoint(x,y);
   while(el&&el!==document.documentElement){var cs=getComputedStyle(el),k=rgb(cs.backgroundColor);
     if(k&&k.a>0.5)return(0.2126*k.r+0.7152*k.g+0.0722*k.b)<110;
     if(cs.backgroundImage&&cs.backgroundImage!=="none"){var g=rgb(cs.backgroundImage);if(g)return(0.2126*g.r+0.7152*g.g+0.0722*g.b)<110;if(/url\(/.test(cs.backgroundImage))return true;}
     if(el.tagName==="IMG"||el.tagName==="VIDEO")return true;el=el.parentElement;}
   return false;}
-function pinta(){pend=false;var v=window.scrollY>umbral()&&!enPie;c.classList.toggle("ver",v);if(v)c.classList.toggle("oscuro",fondoOscuro());}
+function pinta(){pend=false;var v=window.scrollY>umbral()&&!enPie;c.classList.toggle("ver",v);if(v)tonos();}
 addEventListener("scroll",function(){if(!pend){pend=true;requestAnimationFrame(pinta);}},{passive:true});
 addEventListener("resize",pinta,{passive:true});
 if(pie&&"IntersectionObserver"in window)new IntersectionObserver(function(e){enPie=e[0].isIntersecting;pinta();},{threshold:0.05}).observe(pie);
 pinta();
+/* Llamadas sólo en horario; fuera de él, el botón avisa y ofrece WhatsApp. */
+function enHorario(){try{var p={};new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",weekday:"short",hour:"2-digit",hourCycle:"h23"}).formatToParts(new Date()).forEach(function(x){p[x.type]=x.value;});
+  var h=parseInt(p.hour,10)%24,d=p.weekday;if(d==="Sun")return false;if(d==="Sat")return h>=9&&h<14;return h>=9&&h<18;}catch(e){return true;}}
+var tel=c.querySelector(".cf-tel"),av=c.querySelector(".cf-aviso"),tav=0;
+if(tel&&av){tel.addEventListener("click",function(e){if(enHorario())return;e.preventDefault();av.hidden=false;clearTimeout(tav);tav=setTimeout(function(){av.hidden=true;},6000);});
+  document.addEventListener("click",function(e){if(!av.hidden&&!e.target.closest(".cf-tel,.cf-aviso"))av.hidden=true;});}
 /* Conteo de grúas en el encabezado (antes lo hacía el botón de la X). */
 if(window.gxCat&&window.matchMedia("(max-width:899px)").matches){var ok=false;try{ok=!!sessionStorage.getItem("gx-cat-v1");}catch(e){}
  if(ok||location.pathname==="/gruas/")window.gxCat().then(function(us){if(!us||!us.length)return;var n=us.length;

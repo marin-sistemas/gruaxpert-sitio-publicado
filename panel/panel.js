@@ -3275,8 +3275,8 @@ function cajaAtr(d) {
       <div class="per3">${por("Este mes", "mes")}${por("Mes pasado", "pasado")}${por("6 meses", "seis")}</div></div>
     ${ATR.error ? `<p class="aviso3">${esc(ATR.error)}</p>` : ""}
     <div class="cob-k"><div><small>Visitantes</small><b>${tot.vis}</b></div><div><small>Clientes registrados</small><b>${tot.cli}</b></div>
-      <div><small>Gasto en Google Ads</small><b>${a.gasto ? mxnCorto(a.gasto) : "—"}</b></div><div><small>Costo por cliente de Google</small><b>${a.gasto && gCli ? mxnCorto(a.gasto / gCli) : "—"}</b></div>
-      <div><small>Costo por grúa vendida</small><b>${a.gasto && gVen ? mxnCorto(a.gasto / gVen) : "—"}</b></div></div>
+      <div><small>Gasto en Google Ads</small><b>${a.gasto ? mxn(a.gasto) : "—"}</b></div><div><small>Costo por cliente de Google</small><b>${a.gasto && gCli ? mxn(a.gasto / gCli) : "—"}</b></div>
+      <div><small>Costo por grúa vendida</small><b>${a.gasto && gVen ? mxn(a.gasto / gVen) : "—"}</b></div></div>
     ${a.filas.length ? `<div class="din-t"><table><thead><tr><th>Fuente y campaña</th><th>Visitantes</th><th>WhatsApp</th><th>Llamadas</th><th>Formularios</th><th>Clientes</th><th>Ventas</th></tr></thead><tbody>
       ${a.filas.map((f) => `<tr><td><b>${esc(f.fuente)}</b>${f.campana ? `<small>${esc(f.campana)}</small>` : f.fuente === "Google Ads" ? `<small>Sin nombre de campaña</small>` : ""}</td><td>${f.vis}</td><td>${f.wa}</td><td>${f.tel}</td><td>${f.form}</td><td><b>${f.cli.length}</b></td><td>${f.ven}${f.enp ? `<small>${f.enp} en proceso</small>` : ""}</td></tr>`).join("")}</tbody></table></div>`
       : `<div class="al-dia"><b>Todavía sin datos</b>Desde hoy el sitio registra de dónde llega cada visita. En unos días aquí ves qué anuncio trae clientes.</div>`}

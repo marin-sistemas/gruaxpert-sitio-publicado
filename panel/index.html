@@ -960,6 +960,21 @@ body.app-interno .lienzo .sec[data-panel]{margin-top:0}
 .lienzo .filtros-sec button{box-shadow:none;border:1px solid var(--hilo,#E6EAF1)}
 .lienzo .filtros-sec button[aria-pressed="true"]{border-color:var(--azul)}
 .lienzo .vacio,.lienzo .al-dia{box-shadow:none;border:1px dashed #D3DAE5;background:#fff}
+/* ===== Deploy 106 ===== */
+.lienzo .exp3>.barra-acciones:first-child{margin-top:0!important}
+.lienzo .oscura[data-fam]{background:var(--azul);box-shadow:none;border-radius:24px}
+.lienzo .oscura[data-fam]::before{display:none}
+.lienzo .exp3 .sec{margin-top:26px}
+.lienzo .exp3 .sec>h2{font-size:19px;margin-bottom:12px}
+.lienzo .herr-h{font-size:18px;margin:28px 0 12px}
+.lienzo .herr-h:first-child{margin-top:0}
+.lienzo .exp3 .heroe .pre{display:none}
+.lienzo .exp3 .heroe-pie{min-height:0}
+.lienzo .exp3 .heroe-ilu{display:none}
+.lienzo .exp3 .heroe-pie{margin-top:10px}
+.riel{overflow-y:auto;scrollbar-width:none}
+.riel::-webkit-scrollbar{display:none}
+@media (max-height:780px){.riel{gap:0}.riel .logo3{height:40px;margin-bottom:4px}.riel button{padding:4px 2px;font-size:11px}.riel button .tile{height:30px}}
 </style>
 </head>
 <body>
@@ -2931,7 +2946,7 @@ function seccionResultados(d, oc) {
     <div class="pieza"><h3 class="res-h">De dónde llegan los interesados</h3><p class="res-s">Últimos ${dias} días.</p>
       ${Object.keys(canal).length ? `<div class="emb">${Object.entries(canal).sort((a, b) => b[1] - a[1]).map(([t, n]) => `<div class="emb-i"><span>${t}</span><i style="width:${Math.round(n / vis.length * 100)}%"></i><b>${n}</b></div>`).join("")}</div>` : `<p class="sin">Todavía sin interesados.</p>`}</div>
     <div class="pieza res-w"><h3 class="res-h">Inventario sin vender</h3><p class="res-s">Días desde que entró al panel, interesados y ofertas.</p>
-      ${inv.length ? `<div class="mini-l" style="box-shadow:none;padding:0">${inv.map((x) => fila(esc(x.n), `${x.dias == null ? "—" : x.dias + " día" + (x.dias === 1 ? "" : "s")} · ${x.i} interesado${x.i === 1 ? "" : "s"} · ${x.o} oferta${x.o === 1 ? "" : "s"}`,
+      ${inv.length ? `<div class="mini-l" style="box-shadow:none;padding:0">${inv.map((x) => fila(esc(x.n), `${x.dias == null ? "Sin fecha de entrada" : x.dias + " día" + (x.dias === 1 ? "" : "s") + " en el panel"} · ${x.i} interesado${x.i === 1 ? "" : "s"} · ${x.o} oferta${x.o === 1 ? "" : "s"}`,
         `<button class="btn btn-cl btn-sm" data-accion="unidad" data-id="${x.id}">Abrir</button>`)).join("")}</div>` : `<p class="sin">Sin grúas en inventario.</p>`}</div></div></section>`;
 }
 Object.assign(ACCIONES, {
@@ -3285,6 +3300,7 @@ function armarApp(h, n0) {
   const tabs = (ks, cls) => ks.length > 1 ? `<nav class="subt ${cls}">${ks.map((kk) => { const x = kk === "alertas" ? n.alertas : kk === "agenda" ? n.agenda : n[kk];
     return `<button type="button" data-tab="${kk}" aria-current="${kk === k}">${esc(SECCIONES[kk].t)}${x ? `<span class="n">${x}</span>` : ""}</button>`; }).join("")}</nav>` : "";
   const tit = k === "hoy" ? "Hoy" : s.t, sub = k === "hoy" ? fechaHoyLarga() : s.d;
+  document.title = (n.alertasC ? `(${n.alertasC}) ` : "") + "Mi panel · GrúaXpert";
   return `<div class="ap3"><aside class="riel" aria-label="Secciones"><div class="logo3"><img src="/assets/img/logo-240.webp" alt="GrúaXpert" width="78" height="30"></div>${riel}
       <div class="abajo"><button type="button" data-clic="btn-recargar" title="Actualizar"><span class="tile"><svg><use href="#i-recargar"/></svg></span>Actualizar</button>
         <button type="button" data-clic="btn-salir" title="Salir"><span class="tile"><svg><use href="#i-salir"/></svg></span>Salir</button></div></aside>
@@ -3312,7 +3328,7 @@ function activarRiel() {
 }
 function irA(k, key) {
   if (!SECCIONES[k]) return;
-  document.body.classList.add("navegando");
+  document.body.classList.add("navegando"); vista.expediente = null; vista.revision = null;
   vista.pestana = k; vista.elegida = true; (vista.ultimoDe = vista.ultimoDe || {})[SECCIONES[k].g] = k;
   const ul = (vista.ultimoRiel = vista.ultimoRiel || {}); ul[rielDe(k)[0]] = k; ul["m" + grupoMDe(k)[0]] = k;
   if (key) { (vista.filtros = vista.filtros || {})[k] = "*"; (vista.todos = vista.todos || {})[k] = true; }
@@ -3649,6 +3665,39 @@ Object.assign(ACCIONES, {
 });
 ACC_PALETA.splice(4, 0, ["Anexo Común de los contratos", "c_anexo"]);
 
+// ===== Deploy 106: expedientes dentro del lienzo y panel que se actualiza solo ==
+// El expediente de una operación y la revisión de una grúa se abrían como página
+// aparte, sin menú ni buscador; ahora se ven dentro del lienzo, con el riel.
+// El panel se refresca cada 90 s (y al volver a la pestaña) sin perder lo que
+// estás haciendo, y avisa cuando llegan solicitudes nuevas.
+function enLienzo(h, tab, titulo, sub) {
+  if (!ultimo || ultimo.perfil !== "interno" || !SECCIONES[tab]) { $("#contenido").innerHTML = h; return; }
+  vista.pestana = tab; vista.elegida = true; document.body.classList.add("navegando", "app-interno");
+  $("#contenido").innerHTML = armarApp(`<section class="sec exp3" data-panel="${tab}">${h}</section>`, conteos(datosP()));
+  const t = document.querySelector(".tope .tit"); if (t) t.innerHTML = `<h1>${esc(titulo)}</h1>${sub ? `<p>${esc(sub)}</p>` : ""}`;
+  document.querySelectorAll(".lienzo .subt [aria-current]").forEach((b) => b.setAttribute("aria-current", "false"));
+  activarApp(); window.scrollTo({ top: 0 });
+}
+const ocupado = () => !!document.querySelector(".hoja-fondo,.doc-fondo,.cajon-fondo") || vista.expediente || vista.revision
+  || (document.activeElement && document.activeElement.matches("input,textarea,select,[contenteditable]"));
+let refrescando = false;
+async function refrescoSilencioso() {
+  if (refrescando || document.hidden || !sesion || demo || !ultimo || ultimo.perfil !== "interno" || ocupado()) return;
+  refrescando = true;
+  try {
+    const p = await comando("mi_panel");
+    if (ocupado() || JSON.stringify(p.datos) === JSON.stringify(ultimo.datos)) return;
+    const antes = conteos(ultimo.datos || {}), despues = conteos(p.datos || {}), y = window.scrollY;
+    ultimo = p; document.body.classList.add("navegando"); pintar(ultimo); window.scrollTo(0, y);
+    const nb = despues.bandeja - antes.bandeja, nr = despues.recepcion - antes.recepcion, na = despues.atender - antes.atender;
+    const t = [nb > 0 ? `${nb} solicitud${nb > 1 ? "es nuevas" : " nueva"}` : "", nr > 0 ? `${nr} grúa${nr > 1 ? "s" : ""} por revisar` : "", na > 0 ? `${na} aviso${na > 1 ? "s" : ""} de clientes` : ""].filter(Boolean);
+    if (t.length) avisar("Llegó: " + t.join(", ") + ".");
+  } catch (e) { /* sin red: se reintenta en la siguiente vuelta */ }
+  finally { refrescando = false; }
+}
+setInterval(refrescoSilencioso, 90000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) setTimeout(refrescoSilencioso, 400); });
+
 function activarAcciones() {
   document.querySelectorAll("#contenido [data-accion]").forEach((el) => el.addEventListener("click", (ev) => {
     ev.stopPropagation();
@@ -3739,7 +3788,7 @@ async function abrirRevision(id) {
   vista.revision = id;
   const r = await comando("revision_unidad", { p_asset_id: id });
   const hs = r.hallazgos || [], abiertos = hs.filter((h) => h.estado === "open" || h.estado === "in_correction");
-  let h = `<div class="barra-acciones" style="margin-top:18px"><button class="btn btn-cl btn-sm" id="volver">← Volver al panel</button></div>
+  let h = `<div class="barra-acciones" style="margin-top:18px"><button class="btn btn-cl btn-sm" id="volver">← Volver</button></div>
     <section class="oscura aparece" style="margin-top:14px" data-fam="${esc(famUnidad(r.unidad))}">${heroe({ pre: `Revisión ${fol(r.folio)} · protocolo ${esc(r.protocolo || "")}`,
       titulo: esc(r.unidad.nombre), meta: `${fol(r.unidad.folio)}${r.inspector ? " · " + esc(r.inspector) : ""}${r.enviada ? " · " + fecha(r.enviada, true) : ""}`,
       chip: `<span class="chip ${r.estado === "approved" ? "ok" : r.estado === "findings" ? "alta" : "yl"}">${esc(mayus(estadoRevision({ ...r, enviada: r.enviada })))}</span>`, fam: famUnidad(r.unidad) })}
@@ -3759,7 +3808,7 @@ async function abrirRevision(id) {
         `${q.valor != null ? esc(valorLegible(q)) : "Sin respuesta"}${q.nota ? " · " + esc(q.nota) : ""}`,
         (q.fotos || []).map((f, i) => `<button class="btn btn-cl btn-sm" data-accion="ver_foto" data-id="${esc(f)}">Foto ${i + 1}</button>`).join(""))).join("")}</div></div>`).join("")}</div></section>`;
   $("#entrada").classList.add("oculto"); $("#panel").classList.remove("oculto");
-  $("#contenido").innerHTML = h;
+  enLienzo(h, "unidades", "Revisión en sitio", r.unidad.nombre + " · " + (r.folio || ""));
   $("#volver").addEventListener("click", () => { vista.revision = null; vista.pestana = "unidades"; vista.elegida = true; pintar(ultimo); });
   activarAcciones();
 }
@@ -3770,7 +3819,7 @@ async function abrirExpediente(id) {
   e.unidad.id = e.unidad.id || (ultimo && ((ultimo.datos.unidades || []).find((u) => u.folio === e.unidad.folio) || {}).id);
   const pasos = e.pasos || [];
   const i = pasos.findIndex((x) => !x.listo);
-  let h = `<div class="barra-acciones" style="margin-top:18px"><button class="btn btn-cl btn-sm" id="volver">← Volver al panel</button></div>
+  let h = `<div class="barra-acciones" style="margin-top:18px"><button class="btn btn-cl btn-sm" id="volver">← Volver</button></div>
     <section class="oscura aparece" style="margin-top:14px" data-fam="${esc(famUnidad(e.unidad))}">${heroe({ pre: `Operación ${fol(e.folio)}`, titulo: esc(e.unidad.nombre),
       meta: `${esc(e.comprador.razon_social || "")}${e.comprador.rfc ? " · " + esc(e.comprador.rfc) : ""}`, chip: `<span class="chip yl">${esc(estadoOp(e.estado))}</span>`,
       fam: famUnidad(e.unidad), hechos: pasos.filter((x) => x.listo).length, total: pasos.length, texto: "pasos" })}
@@ -3789,7 +3838,7 @@ async function abrirExpediente(id) {
     ${casosEspeciales(e)}
     ${e.puede_cancelar ? `<section class="sec"><button class="btn btn-peligro btn-sm" id="cancelar">Cancelar operación</button></section>` : ""}`;
   $("#entrada").classList.add("oculto"); $("#panel").classList.remove("oculto");
-  $("#contenido").innerHTML = h;
+  enLienzo(h, "operaciones", "Operación " + (e.folio || ""), e.unidad.nombre + (e.comprador.razon_social ? " · " + e.comprador.razon_social : ""));
   $("#volver").addEventListener("click", () => { vista.expediente = null; vista.pestana = "operaciones"; vista.elegida = true; pintar(ultimo); });
   document.querySelectorAll("[data-paso]").forEach((b) => b.addEventListener("click", () => {
     const p = pasos[Number(b.dataset.paso)], f = PASO_FORM[p.comando](e, p);

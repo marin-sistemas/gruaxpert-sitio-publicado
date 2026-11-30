@@ -3134,12 +3134,12 @@ function cajaResumen(d, c) {
 function cajaHallazgos(d, c) {
   const lim = +((d.ajustes || {}).dias_sin_movimiento || 30), un = d.unidades || [], ops = (d.operaciones || []).filter((o) => !["post_sale", "cancelled", "lost"].includes(o.estado));
   const ofA = (d.ofertas || []).filter((o) => o.estado === "received" || o.estado === "countered");
-  const vivas = un.filter((u) => u.publicacion === "published");
+  const vivas = un.filter((u) => u.publicacion === "published"), enVenta = un.filter((u) => u.publicacion === "published" || (rcDe(u.id).en_sitio && !u.publicacion));
   const sinInt = vivas.filter((u) => !(u.interesados || 0) && (diasEnteros(rcDe(u.id).recibida) || 0) >= lim).length;
   const coinc = vivas.reduce((a, u) => a + (!yaAvisado(u.id) && buscabanAsi(u, d).length ? 1 : 0), 0);
   const H = [
     [ofA.length, "i-etiqueta", "Ofertas por responder", `${ofA.length} oferta${ofA.length === 1 ? "" : "s"}`, mxn(ofA.reduce((a, o) => a + (+o.monto || 0), 0)), "ofertas"],
-    [vivas.length, "b-inv", "Inventario a la venta", `${vivas.length} grúa${vivas.length === 1 ? "" : "s"} publicadas`, mxn(vivas.reduce((a, u) => a + (+u.precio_lista || 0), 0)), "unidades"],
+    [enVenta.length, "b-inv", "Inventario a la venta", `${enVenta.length} grúa${enVenta.length === 1 ? "" : "s"} en el sitio`, mxn(enVenta.reduce((a, u) => a + (+u.precio_lista || +((rcDe(u.id).en_sitio || {}).precio) || 0), 0)), "unidades"],
     [ops.length, "i-recibo", "Ganancia esperada", `${ops.length} operaci${ops.length === 1 ? "ón activa" : "ones activas"}`, mxn(ops.reduce((a, o) => a + (+o.margen_esperado || 0), 0)), "operaciones"],
     [ops.some((o) => +o.dinero_en_resguardo > 0), "i-escudo", "Dinero en resguardo", "Apartados y pagos que aún no se liberan", mxn(ops.reduce((a, o) => a + (+o.dinero_en_resguardo || 0), 0)), "operaciones"],
     [sinInt, "i-tendencia", "Grúas sin interesados", `${lim} días o más a la venta`, String(sinInt), "alertas"],
@@ -3179,7 +3179,7 @@ function seccionHoy(d, p, oc) {
       <div class="barra-acciones"><button class="btn btn-cl btn-sm" data-accion="contacto">Registrar contacto</button><button class="btn btn-cl btn-sm" data-accion="busqueda">Registrar búsqueda</button><button class="btn btn-cl btn-sm" data-accion="calculadora" data-id="">Calculadora</button></div></div>
     <div class="kpi3 aparece">${k3("bandeja", "Por contestar", c.bandeja, bHoy ? `+${bHoy} hoy` : "", c.bandeja > 0)}
       ${k3("recepcion", "Grúas por revisar", rc.length, rc.length ? `${rc.filter((r) => !(r.faltan || []).length).length} listas para aceptar` : "")}
-      ${k3("unidades", "En inventario", un.length, `${un.filter((u) => u.publicacion === "published").length} a la venta`)}
+      ${k3("unidades", "En inventario", un.length, `${un.filter((u) => u.publicacion === "published" || (rcDe(u.id).en_sitio && !u.publicacion)).length} a la venta`)}
       ${k3("agenda", "Visitas en 7 días", vis7.length, visHoy ? `${visHoy} hoy` : "", visHoy > 0)}
       ${k3("ofertas", "Ofertas abiertas", ofA.length, ofA.length ? mxnCorto(ofA.reduce((a, o) => a + (+o.monto || 0), 0)) : "", ofA.length > 0)}
       ${k3("operaciones", "Operaciones activas", ops.length, ops.length ? `${mxnCorto(ops.reduce((a, o) => a + (+o.margen_esperado || 0), 0))} esperados` : "")}</div>

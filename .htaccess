@@ -24,6 +24,13 @@ AddDefaultCharset UTF-8
   # 1c · 12 nov 2026: el acceso interno vive en /panel/ (con contraseña).
   RewriteRule ^acceso/?$ /panel/ [R=301,L]
 
+  # 1d · 30 nov 2026: grúa aprobada en el panel que aún no tiene página propia:
+  #      la muestra /gruas/ver/ con sus datos en vivo (vivo.js + gx-sitio).
+  #      Si la página existe, gana la página.
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule ^gruas/([a-z0-9-]+-[0-9]{6})/?$ /gruas/ver/index.html [L]
+  RewriteRule ^gruas/ver/?$ /gruas/ [R=302,L]
+
   # 2 · /ruta  →  /ruta/  (las páginas son carpetas con index.html)
   RewriteCond %{REQUEST_FILENAME} -d
   RewriteCond %{REQUEST_URI} !/$

@@ -2436,6 +2436,8 @@ function abrirUnidad(id) {
   if (u) herr.push(`<button class="btn btn-cl btn-sm" data-accion="fotos_ficha" data-id="${id}">Fotos de la ficha (${(u.fotos_ficha || []).length})</button>`);
   if (rr && rr.telefono && puedeDir() && rr.estado !== "rechazada") herr.push(`<button class="btn btn-cl btn-sm" data-accion="acceso_vendedor" data-id="${id}">Dar acceso al vendedor</button>`);
   if (rr && rr.estado !== "rechazada") herr.push(`<button class="btn btn-cl btn-sm" data-accion="c_promesa" data-id="${id}">Contrato de promesa</button>`);
+  { const enS = rr && rr.en_sitio && rr.en_sitio.ruta, vivo = u && ["published", "reserved"].includes(pub) && (rr || {}).marca;
+    if (enS || vivo) herr.push(`<a class="btn btn-cl btn-sm" href="${enS ? esc(rr.en_sitio.ruta) : "/gruas/" + slugSitio(rr.marca, rr.modelo, rr.anio, folio) + "/"}" target="_blank" rel="noopener">Ver en el sitio</a>`); }
   if (herr.length) h += `<div class="blq"><h4>Herramientas</h4><div class="herr-u">${herr.join("")}</div></div>`;
   if (rr) h += `<div class="blq"><h4>${rr.estado === "recibida" || rr.estado === "en_revision" ? "Revisión previa" : "Vendedor, precio y documentos"}</h4>${tarjetaRecepcion(rr, D.puntos_recepcion || [])}</div>`;
   if (u) h += `<div class="blq"><h4>Inventario y publicación</h4>${detalleUnidad(u, D)}</div>`;
@@ -3384,6 +3386,7 @@ Object.assign(ACCIONES, {
 // Lo que el panel sabe ya va escrito; lo que falta queda resaltado para
 // llenarlo en la misma hoja antes de guardar el PDF. La escritura del poder
 // y la cuenta de GrúaXpert se recuerdan en este dispositivo.
+const slugSitio = (m, mo, a, f) => [m, mo, a].filter(Boolean).join(" ").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") + "-" + String(f || "").slice(-6);
 const GX = { razon: "Marin Crane Xperts S.A. de C.V.", rep: "Benjamín Hernández Marín", rfc: "MCX250604CV3",
   dom: "Calle Maestro Rural No. 23 Int. C, Col. Cooperativo, Texcoco de Mora, Estado de México, C.P. 56227" };
 const recuerdaDoc = (k) => { try { return localStorage.getItem("gx_doc_" + k) || ""; } catch (e) { return ""; } };

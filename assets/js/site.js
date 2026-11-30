@@ -288,3 +288,36 @@ var k=e.target.closest("[data-k]");if(k){var c=k.dataset.k,v=calc[c]+parseFloat(
 document.addEventListener("keydown",function(e){if(e.key==="Escape"&&abierto)cierra();});
 window.addEventListener("pageshow",function(e){if(e.persisted&&abierto)cierra();});
 })();
+/* GX_RASTREO · 30 nov 2026: de qué anuncio o buscador llegó cada visita, y qué
+   hizo (WhatsApp, llamada, formulario). Código de visita al azar de 4 letras;
+   sin datos personales. Las visitas del equipo (gx_interno) no cuentan. */
+(function(){"use strict";
+var EP="https://ybnkmqvrawbgpimtsese.supabase.co/functions/v1/gx-rastreo",A="ABCDEFGHJKMNPQRSTUVWXYZ23456789",TEL="5659002924";
+function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v);}catch(e){return null;}}
+function ss(k,v){try{if(v===undefined)return sessionStorage.getItem(k);sessionStorage.setItem(k,v);}catch(e){return null;}}
+if(window.__gxRastreo)return;window.__gxRastreo=1;
+if(ls("gx_interno")==="1")return;
+var cod=ls("gx_cod")||"";if(!/^[A-Z2-9]{4}$/.test(cod)){cod="";for(var i=0;i<4;i++)cod+=A.charAt(Math.floor(Math.random()*A.length));ls("gx_cod",cod);}
+window.GX_COD=cod;
+var q=new URLSearchParams(location.search),r={},nueva=false;
+["gclid","gbraid","wbraid","utm_source","utm_medium","utm_campaign","utm_term","utm_content"].forEach(function(k){var v=q.get(k);if(v){r[k]=v.slice(0,200);nueva=true;}});
+if(!r.gclid&&(r.gbraid||r.wbraid))r.gclid=r.gbraid||r.wbraid;delete r.gbraid;delete r.wbraid;
+var ref=document.referrer&&!/^https?:\/\/(www\.)?gruaxpert\.com\.mx/i.test(document.referrer)?document.referrer.slice(0,300):"";
+var fuente=null;try{fuente=JSON.parse(ls("gx_rastro")||"null");}catch(e){}
+if(nueva||ref){r.referer=ref;r.landing=location.pathname;r.t=Date.now();ls("gx_rastro",JSON.stringify(r));fuente=r;}
+else if(fuente&&Date.now()-(fuente.t||0)>30*864e5)fuente=null;
+function manda(ev,extra){var o={cod:cod,evento:ev,pagina:location.pathname},k;if(fuente)for(k in fuente)if(k!=="t")o[k]=fuente[k];for(k in(extra||{}))o[k]=extra[k];
+var b=JSON.stringify(o);try{if(navigator.sendBeacon&&navigator.sendBeacon(EP,new Blob([b],{type:"text/plain"})))return;}catch(e){}
+try{fetch(EP,{method:"POST",body:b,keepalive:true,mode:"cors",headers:{"Content-Type":"text/plain"}}).catch(function(){});}catch(e){}}
+var ficha=document.querySelector("[data-asset-folio]"),folio=ficha?ficha.getAttribute("data-asset-folio"):null;
+if(nueva||ref||!ss("gx_visita")){ss("gx_visita","1");manda("visita");}
+if(folio&&!ss("gx_f_"+folio)){ss("gx_f_"+folio,"1");manda("ficha",{folio:folio});}
+function conRef(href){try{var u=new URL(href);if(u.pathname.replace(/\D/g,"").slice(-10)!==TEL)return href;var t=u.searchParams.get("text")||"Hola, vi sus grúas en gruaxpert.com.mx.";
+if(t.indexOf("Ref. ")<0)t+="\n\nRef. "+cod;var o=[];u.searchParams.forEach(function(v,k){if(k!=="text")o.push(encodeURIComponent(k)+"="+encodeURIComponent(v));});o.push("text="+encodeURIComponent(t));return u.origin+u.pathname+"?"+o.join("&");}catch(e){return href;}}
+document.addEventListener("click",function(e){var a=e.target&&e.target.closest?e.target.closest("a[href]"):null;if(!a)return;var h=a.getAttribute("href")||"";
+if(/wa\.me\/|api\.whatsapp\.com/i.test(h)&&h.replace(/\D/g,"").indexOf(TEL)>=0){a.href=conRef(a.href);manda("whatsapp",folio?{folio:folio}:null);}
+else if(/^tel:/i.test(h))manda("llamada",folio?{folio:folio}:null);},true);
+function marcar(){Array.prototype.forEach.call(document.querySelectorAll("form[data-gx-form]"),function(f){if(f.querySelector('[name="rastreo_cod"]'))return;var i=document.createElement("input");i.type="hidden";i.name="rastreo_cod";i.value=cod;f.appendChild(i);
+f.addEventListener("submit",function(){setTimeout(function(){manda("formulario",folio?{folio:folio}:null);},0);});});}
+if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",marcar);else marcar();
+})();

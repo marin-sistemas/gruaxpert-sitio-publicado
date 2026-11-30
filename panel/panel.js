@@ -3033,6 +3033,471 @@ Object.assign(ACCIONES, {
 });
 ACC_PALETA.splice(3, 0, ["Pegar un chat de WhatsApp", "pegar"], ["Catálogo en PDF", "catalogo"]);
 
+// ===== Deploy 109: ventas inteligentes (30 nov 2026) ========================
+// A quién ofrecer cada grúa (marcado para todo el equipo), seguimiento
+// automático por etapas, lo que vas a cobrar en 60 días, precio sugerido con
+// referencias, de qué anuncio llega cada cliente, asistente de IA para
+// contestar y para la ficha, y el WhatsApp de GrúaXpert dentro del panel.
+const diasDesdeF = (f) => f ? (Date.now() - new Date(f)) / 864e5 : 999;
+const demoP = () => demo && !esSitio && window.GX_DEMO;
+async function llamarFn(nombre, body) {
+  if (demoP()) return demoFn(nombre, body || {});
+  const r = await fetch(`${SB}/functions/v1/${nombre}`, { method: "POST",
+    headers: { Authorization: "Bearer " + await token(), "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401) { guardar(null); throw new Error("Tu sesión terminó. Vuelve a entrar."); }
+  if (!r.ok) { const e = new Error(j.mensaje || j.error || "No respondió. Intenta de nuevo."); e.codigo = j.error; throw e; }
+  return j.result;
+}
+// Vista previa: respuestas de ejemplo para mirar las pantallas.
+function demoFn(nombre, b) {
+  const D = window.GX_DEMO || {}, espera = (x) => new Promise((ok) => setTimeout(() => ok(x), 350));
+  if (nombre === "gx-ia" && b.accion === "estado") return espera({ conectada: !!D.ia_conectada });
+  if (nombre === "gx-whatsapp" && b.accion === "estado") return espera({ conectado: !!D.wa_conectado });
+  if (nombre === "gx-ia" && b.accion === "responder" && D.ia_conectada) return espera({ respuesta: "Hola Roberto 👋 Sí, la *Fassi F515RA 2017* sigue disponible en Querétaro, a *$5,250,000*, con revisión en sitio, papeles en regla y 30 días de garantía.\n\n¿Te mando video trabajándola o agendamos para que la veas en persona o por videollamada?",
+    corta: "Sí sigue: Fassi F515RA 2017, $5,250,000. ¿Te mando video o agendamos visita?", temperatura: "caliente", por_que: "Pregunta por una grúa concreta y dice que la necesita este mes.",
+    siguiente_paso: "Mandar video y proponer visita esta semana.", grua_folio: "GX-PR-000002", cliente: { nombre: "Ing. Roberto Salas", ciudad: "Monterrey", quiere: "comprar", tipo: "articulada", capacidad_t: "15", para_cuando: "este mes" }, cuidado: ["Preguntó si hay descuento: el precio es firme."] });
+  const e = new Error("falta_clave"); e.codigo = "falta_clave"; return Promise.reject(e);
+}
+const ESTADO_FN = {};
+async function estadoFn(nombre) {
+  if (ESTADO_FN[nombre] != null) return ESTADO_FN[nombre];
+  try { const r = await llamarFn(nombre, { accion: "estado" }); ESTADO_FN[nombre] = !!(r.conectada || r.conectado); } catch (e) { ESTADO_FN[nombre] = false; }
+  return ESTADO_FN[nombre];
+}
+function hojaLibre(html, ancha) {
+  const f = document.createElement("div"); f.className = "hoja-fondo";
+  f.innerHTML = `<div class="hoja aparece${ancha ? " hoja-ancha" : ""}">${html}</div>`;
+  document.body.appendChild(f);
+  const tecla = (e) => { if (e.key === "Escape") cerrar(); }, cerrar = () => { f.remove(); document.removeEventListener("keydown", tecla); };
+  document.addEventListener("keydown", tecla);
+  f.addEventListener("click", (e) => { if (e.target === f || e.target.closest("[data-cerrar]")) cerrar(); });
+  return { f, h: f.querySelector(".hoja"), cerrar };
+}
+const copiar = async (t, el) => { try { await navigator.clipboard.writeText(t); avisar("Copiado."); if (el) { const a = el.textContent; el.textContent = "Copiado"; setTimeout(() => { el.textContent = a; }, 1600); } } catch (e) { avisar("No se pudo copiar."); } };
+
+// ---- 1. A quién ofrecer: marcado para todo el equipo -------------------------
+const marcaDe = (d, uid, tel) => (d.marcas || {})[`${uid}:${tel}`] || (() => { try { return localStorage.getItem(`gx_ofrecido_${uid}_${tel}`) ? "ofrecida" : null; } catch (e) { return null; } })();
+function porOfrecer(d) {
+  return (d.unidades || []).filter(enVentaU).map((u) => ({ u, cs: candidatos(u, d).filter((c) => !marcaDe(d, u.id, c.tel)) })).filter((x) => x.cs.length);
+}
+async function marcar(uid, tel, estado) {
+  const d = datosP(), clave = `${uid}:${tel}`;
+  await comando("coincidencia_marcar", { p_clave: clave, p_estado: estado, p_firma: firma() }, llaveNueva());
+  d.marcas = Object.assign({}, d.marcas || {}); if (estado === "quitar") delete d.marcas[clave]; else d.marcas[clave] = estado;
+}
+function ofrecer(id) {
+  const d = datosP(), u = (d.unidades || []).find((x) => x.id === id) || {}, cs = candidatos(u, d), url = urlSitio(u);
+  const precio = u.precio_lista || (rcDe(u.id).en_sitio || {}).precio;
+  const msj = (n) => `Hola ${primerNombre(n) || ""} 👋 Te escribimos de *GrúaXpert*. Tenemos una *${u.nombre}*${u.ciudad ? ` en ${u.ciudad}` : ""}${precio ? `, a *${mxn(precio)}*` : ""}, con revisión en sitio, papeles en regla y 30 días de garantía.\n\nPensamos en ti por lo que nos preguntaste. ¿Te mando fotos o agendamos para que la veas trabajar?\n\n${url}`;
+  const fila = (c) => { const m = marcaDe(d, u.id, c.tel);
+    return `<div class="fila3" data-fila="${c.tel}"><span class="tl i"><svg><use href="#i-persona"/></svg></span><div class="t"><b>${esc(c.nombre || c.tel)}</b><small>${esc(c.porque)}</small></div>
+      <div class="r">${m === "ofrecida" ? `<span class="chip ok">Ya se le ofreció</span>` : m === "descartada" ? `<span class="chip">No le interesa</span>` : ""}
+        ${m === "descartada" ? `<button class="btn btn-cl btn-sm" data-quitar="${c.tel}">Volver a mostrar</button>` : `<a class="btn ${m ? "btn-cl" : "btn-yl"} btn-sm" data-tel="${c.tel}" href="${esc(wa(c.tel, msj(c.nombre)))}" target="_blank" rel="noopener"><svg><use href="#i-wa"/></svg>Mandar</a>
+        ${m ? "" : `<button class="btn btn-cl btn-sm" data-no="${c.tel}">No le interesa</button>`}`}</div></div>`; };
+  const { h } = hojaLibre(`<h3>¿A quién se la ofrezco?</h3><p class="nota">${esc(u.nombre || "")}. Gente que preguntó por una grúa de este tipo y capacidad, o que la buscaba. Al tocar «Mandar» se abre WhatsApp con el mensaje listo y queda marcada para todo el equipo.</p>
+    ${cs.length ? `<div class="lista3">${cs.map(fila).join("")}</div>` : `<div class="al-dia"><b>Todavía nadie</b>Cuando alguien pregunte por una grúa de este tipo o registres una búsqueda parecida, aparece aquí.</div>`}
+    <div class="pie"><button type="button" class="btn btn-cl" data-cerrar>Cerrar</button></div>`);
+  h.addEventListener("click", async (e) => {
+    const a = e.target.closest("[data-tel]"), no = e.target.closest("[data-no]"), q = e.target.closest("[data-quitar]");
+    const tel = a ? a.dataset.tel : no ? no.dataset.no : q ? q.dataset.quitar : null; if (!tel) return;
+    try { await marcar(u.id, tel, a ? "ofrecida" : no ? "descartada" : "quitar"); const c = cs.find((x) => x.tel === tel); const vieja = h.querySelector(`[data-fila="${tel}"]`);
+      if (vieja && c) vieja.outerHTML = fila(c); }
+    catch (err) { avisar(err.message); }
+  });
+}
+
+// ---- 2. Seguimiento automático ----------------------------------------------------
+const SEG_DIAS = [2, 5, 10], SEG_DIAS_B = [7, 20, 45];
+function seguimientosDe(d) {
+  const sa = d.seguimientos_auto || {}, out = [], frios = [];
+  const toque = (id, base) => Math.max(new Date(base).getTime() || 0, ...notasDe(id).map((n) => new Date(n.creada).getTime() || 0), ...Object.values(sa[id] || {}).map((t) => new Date(t).getTime() || 0));
+  const hechos = (id) => Object.keys(sa[id] || {}).filter((k) => k !== "9").length;
+  const negocia = (id) => (d.ofertas || []).some((o) => o.lead_id === id && ["received", "countered", "accepted"].includes(o.estado));
+  (d.visitas || []).forEach((v) => {
+    if (!v.telefono || ["converted", "lost", "disqualified"].includes(v.estado_interesado) || (sa[v.id] || {})[9] || negocia(v.id)) return;
+    if (["cancelled"].includes(v.estado) || (v.estado === "scheduled" && v.agendada && new Date(v.agendada) > new Date())) return;
+    const paso = hechos(v.id) + 1, dias = (Date.now() - toque(v.id, v.creado)) / 864e5;
+    const x = { ent: "interesado", id: v.id, paso, dias, nombre: v.contacto || v.cliente, tel: v.telefono, grua: v.nombre_unidad, visitado: v.estado === "completed" };
+    if (paso > 3 || (paso === 1 && dias > 60)) { if (dias >= 10) frios.push(x); return; }
+    if (dias >= SEG_DIAS[paso - 1]) out.push(x);
+  });
+  (d.bandeja || []).filter((x) => x.tipo === "looking_for" && x.atendida && !x.spam && !x.lead_id && x.telefono && !(sa[x.id] || {})[9]).forEach((x) => {
+    const paso = hechos(x.id) + 1, dias = (Date.now() - toque(x.id, x.recibida)) / 864e5;
+    const y = { ent: "solicitud", id: x.id, paso, dias, nombre: x.nombre, tel: x.telefono, busca: x.busca || {} };
+    if (paso > 3) { if (dias >= 30) frios.push(y); return; }
+    if (dias >= SEG_DIAS_B[paso - 1]) out.push(y);
+  });
+  return { hoy: out.sort((a, b) => b.dias - a.dias), frios };
+}
+function msjSeg(s) {
+  const n = primerNombre(s.nombre) || "", h = `Hola${n ? " " + n : ""} 👋 `;
+  if (s.ent === "solicitud") {
+    const f = FAMILIA[(s.busca || {}).familia] || (s.busca || {}).familia, cap = (s.busca || {}).capacidad;
+    const que = f || cap ? `grúa${f ? " " + String(f).toLowerCase() : ""}${cap ? " de " + cap + " t" : ""}` : "grúa";
+    return [`${h}Te escribo de *GrúaXpert*. ¿Sigues buscando ${que}? Si me confirmas la ciudad y para cuándo la necesitas, te aviso en cuanto tengamos una así.`,
+      `${h}Seguimos atentos a tu búsqueda de ${que}. ¿Ya la conseguiste o te sigo avisando?`,
+      `${h}Te escribo una última vez por tu búsqueda de ${que}. Si más adelante la necesitas, aquí estamos: gruaxpert.com.mx/gruas/`][s.paso - 1];
+  }
+  const g = s.grua ? `la *${s.grua}*` : "la grúa";
+  if (s.visitado && s.paso === 1) return `${h}¿Qué te pareció ${g}? Si quieres revisar algo más o platicar una oferta, aquí estoy para ayudarte.`;
+  return [`${h}¿Pudiste ver la información de ${g}? Si quieres te mando video trabajando o agendamos para que la veas en persona o por videollamada.`,
+    `${h}Te escribo por ${g}. ¿Sigue en pie tu proyecto? Te puedo mandar el reporte de revisión con fotos para que la evalúes con calma.`,
+    `${h}¿Sigues buscando grúa? Si ${g} no era lo que necesitabas, dime tipo, toneladas y ciudad, y te aviso en cuanto tengamos una así.`][s.paso - 1];
+}
+const filaSeg = (s) => `<div class="fila3" data-segf="${s.id}"><span class="tl ${s.paso >= 3 ? "a" : "i"}"><svg><use href="#i-reloj"/></svg></span>
+  <div class="t"><b>${esc(s.nombre || s.tel)}</b><small>${s.paso <= 3 ? `Seguimiento ${s.paso} de 3 · ` : ""}${Math.floor(s.dias)} días sin movimiento${s.grua ? " · " + esc(s.grua) : s.ent === "solicitud" ? " · búsqueda" : ""}</small></div>
+  <div class="r"><a class="btn btn-yl btn-sm" data-seg="${s.id}" data-ent="${s.ent}" data-paso="${s.paso > 3 ? 3 : s.paso}" href="${esc(wa(s.tel, msjSeg(s.paso > 3 ? Object.assign({}, s, { paso: 3 }) : s)))}" target="_blank" rel="noopener"><svg><use href="#i-wa"/></svg>Mandar</a>
+    <button class="btn btn-cl btn-sm" data-segno="${s.id}" data-ent="${s.ent}">Ya no le interesa</button></div></div>`;
+document.addEventListener("click", async (e) => {
+  const a = e.target.closest("[data-seg]"), no = e.target.closest("[data-segno]"); if (!a && !no) return;
+  const el = a || no, id = a ? a.dataset.seg : no.dataset.segno, paso = a ? +a.dataset.paso : 9;
+  if (no) no.disabled = true;
+  try { await comando("seguimiento_auto_marcar", { p_ref: id, p_entidad: el.dataset.ent, p_paso: paso, p_firma: firma() }, llaveNueva());
+    const d = datosP(); d.seguimientos_auto = Object.assign({}, d.seguimientos_auto || {}); d.seguimientos_auto[id] = Object.assign({}, d.seguimientos_auto[id] || {}, { [paso]: new Date().toISOString() });
+    document.querySelectorAll(`[data-segf="${id}"]`).forEach((f) => { f.classList.add("hecha3"); f.querySelector(".r").innerHTML = `<span class="chip ok">${paso === 9 ? "Fuera de la lista" : "Mandado"}</span>`; });
+  } catch (err) { avisar(err.message); if (no) no.disabled = false; }
+});
+function verSeguimientos(cual) {
+  const s = seguimientosDe(datosP()), xs = cual === "frios" ? s.frios : s.hoy;
+  hojaLibre(`<h3>${cual === "frios" ? "Se enfriaron" : "Seguimientos de hoy"}</h3><p class="nota">${cual === "frios" ? "Ya se les mandaron los 3 seguimientos y no hubo movimiento. Un último intento o sácalos de la lista." : "Al tocar «Mandar» se abre WhatsApp con el mensaje de su etapa y queda anotado. Si contesta, anota en su bitácora y el conteo vuelve a empezar."}</p>
+    ${xs.length ? `<div class="lista3">${xs.map(filaSeg).join("")}</div>` : `<div class="al-dia"><b>Nadie por ahora</b>Aquí aparecen solos cuando les toca.</div>`}
+    <div class="pie"><button type="button" class="btn btn-cl" data-cerrar>Cerrar</button></div>`, true);
+}
+
+// ---- 3. Lo que vas a cobrar ----------------------------------------------------------
+const PROB = { opened: 25, negotiation: 35, reserved: 60, due_diligence: 70, funding: 80, closing: 90, delivery: 95 };
+function pronosticoDe(d) {
+  const P = d.pronostico || {}, hoy = hoyLocal(), filas = [];
+  (d.operaciones || []).filter((o) => !["post_sale", "lost", "cancelled"].includes(o.estado)).forEach((o) => {
+    const falta = Math.max(0, (+o.monto || 0) - (+o.recibido || 0)); if (!falta) return;
+    const p = P[o.id] || {}, prob = p.prob != null ? +p.prob : (PROB[o.estado] != null ? PROB[o.estado] : 30);
+    let f = p.fecha || hoyLocalDe(new Date(new Date(o.abierta || Date.now()).getTime() + 30 * 864e5)); if (f < hoy) f = hoyLocal(7);
+    filas.push({ id: o.id, t: o.nombre_unidad || o.folio, s: `${o.folio}${o.comprador ? " · " + o.comprador : ""}`, monto: falta, prob, fecha: f, gan: (+o.margen_esperado || 0) * prob / 100, propia: p.prob != null || !!p.fecha, op: true });
+  });
+  (d.ofertas || []).filter((o) => ["received", "countered"].includes(o.estado) && !o.operacion_id).forEach((o) =>
+    filas.push({ id: o.id, t: o.nombre_unidad || o.unidad, s: `Oferta de ${o.comprador || o.nombre || "un cliente"}`, monto: +o.monto || 0, prob: 20, fecha: hoyLocal(30), gan: 0, op: false }));
+  return filas.sort((a, b) => a.fecha < b.fecha ? -1 : 1);
+}
+function cajaCobrar(d) {
+  const fs = pronosticoDe(d), lim = hoyLocal(60), en60 = fs.filter((x) => x.fecha <= lim);
+  const pond = en60.reduce((a, x) => a + x.monto * x.prob / 100, 0), seguro = en60.filter((x) => x.prob >= 90).reduce((a, x) => a + x.monto, 0), gan = en60.reduce((a, x) => a + x.gan, 0);
+  const sem = Array.from({ length: 9 }, (_, i) => ({ i, v: 0 }));
+  en60.forEach((x) => { const i = Math.max(0, Math.min(8, Math.floor((new Date(x.fecha + "T12:00") - new Date(hoyLocal() + "T12:00")) / (7 * 864e5)))); sem[i].v += x.monto * x.prob / 100; });
+  const mx = Math.max(1, ...sem.map((s) => s.v));
+  return `<div class="caja cobrar3" data-cobrar><div class="caja-cab"><div><h3>Lo que vas a cobrar</h3><p class="sub3">Próximos 60 días. Cada peso cuenta según la probabilidad de que se cierre.</p></div></div>
+    <div class="cob-k"><div><small>Esperado</small><b>${mxnCorto(pond)}</b></div><div><small>Casi seguro</small><b>${mxnCorto(seguro)}</b></div><div><small>Ganancia esperada</small><b>${mxnCorto(gan)}</b></div></div>
+    ${en60.length ? `<div class="cob-g" role="img" aria-label="Cobro esperado por semana">${sem.map((s) => `<div class="col" title="Semana ${s.i + 1}: ${mxn(s.v)}"><i style="height:${s.v ? Math.max(5, s.v / mx * 100) : 0}%"></i><span>${s.i === 0 ? "Esta sem." : new Date(Date.now() + s.i * 7 * 864e5).toLocaleDateString("es-MX", { day: "numeric", month: "short" })}</span></div>`).join("")}</div>` : ""}
+    ${fs.length ? `<div class="lista3">${fs.map((x) => fila3({ ic: x.op ? "i-recibo" : "i-etiqueta", n: x.prob >= 80 ? "" : "i", t: `${mxn(x.monto)} · ${x.t || ""}`,
+        s: `${x.s} · ${x.prob} % · ${fecha(x.fecha)}${x.propia ? "" : " (estimado)"}`, r: x.op ? `<button class="btn btn-cl btn-sm" data-accion="pronostico" data-id="${x.id}">Cambiar</button>` : "" })).join("")}</div>`
+      : `<div class="al-dia"><b>Nada por cobrar</b>Cuando se abra una operación o llegue una oferta, aquí ves cuándo entra el dinero.</div>`}</div>`;
+}
+
+// ---- 4. Precio sugerido ------------------------------------------------------------------
+function mercadoDe(u, d) {
+  const ua = +u.anio || +rcDe(u.id).anio || null, uh = +u.horometro || null, cap = +u.capacidad_t || 0;
+  const comp = (d.referencias || []).filter((r) => { if (r.asset_id === u.id) return true; const o = (d.unidades || []).find((x) => x.id === r.asset_id);
+    if (!o || o.familia !== u.familia) return false; return cap && +o.capacidad_t ? Math.abs(+o.capacidad_t - cap) / cap <= 0.35 : true; });
+  const aj = comp.map((r) => { let p = +r.precio; if (ua && r.anio) p *= Math.pow(1.04, ua - +r.anio);
+    if (uh && r.horometro) p *= 1 + Math.max(-0.2, Math.min(0.2, -(uh - +r.horometro) / 1000 * 0.015)); return p; }).filter((p) => p > 0).sort((a, b) => a - b);
+  if (!aj.length) return null;
+  const q = (x) => { const i = (aj.length - 1) * x, lo = Math.floor(i), hi = Math.ceil(i); return aj[lo] + (aj[hi] - aj[lo]) * (i - lo); };
+  const med = q(0.5), p25 = q(0.25), p75 = q(0.75);
+  let sug = med * 1.08; if (aj.length >= 3) sug = Math.min(sug, p75 * 1.05);
+  return { n: aj.length, med, p25, p75, sug: Math.round(sug / 10000) * 10000, otras: comp.filter((r) => r.asset_id !== u.id).length };
+}
+function veredicto(u, d) {
+  const m = mercadoDe(u, d), precio = +(u.precio_lista || (rcDe(u.id).en_sitio || {}).precio) || 0, lim = +((d.ajustes || {}).dias_sin_movimiento || 30);
+  const dias = u.publicada_desde ? Math.floor(diasDesdeF(u.publicada_desde)) : null;
+  const dif = m && precio ? precio / m.med - 1 : null;
+  return { m, precio, dif, dias, cara: dif != null && dif > 0.15, barata: dif != null && dif < -0.1, quieta: dias != null && dias > lim && !(+u.ofertas) && enVentaU(u) };
+}
+function tiempoVenta(d) {
+  const xs = (d.operaciones || []).filter((o) => o.estado === "post_sale" && o.cerrada).map((o) => { const u = (d.unidades || []).find((x) => x.folio === o.unidad);
+    return u && u.publicada_desde ? (new Date(o.cerrada) - new Date(u.publicada_desde)) / 864e5 : null; }).filter((x) => x != null && x >= 0);
+  return xs.length >= 3 ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : null;
+}
+function cajaReferencias(u, id) {
+  if (!u || u.publicacion === "sold") return "";
+  const d = datosP(), rs = (d.referencias || []).filter((r) => r.asset_id === id), v = veredicto(u, d), m = v.m, tv = tiempoVenta(d);
+  const chip = v.dif == null ? "" : v.cara ? `<span class="chip alta">Arriba del mercado</span>` : v.barata ? `<span class="chip yl">Abajo del mercado</span>` : `<span class="chip ok">En precio de mercado</span>`;
+  return `<div class="blq"><h4>Precio de mercado ${rs.length ? `<span class="lp-n">${rs.length} referencia${rs.length > 1 ? "s" : ""}</span>` : ""}</h4>
+    ${m ? `<div class="sug3"><div class="sug3-p"><small>Precio sugerido</small><b>${mxn(m.sug)}</b>${chip}</div>
+      <p>Mediana del mercado ${mxn(m.med)}${m.n >= 3 ? ` (la mitad entre ${mxn(m.p25)} y ${mxn(m.p75)})` : ""}, con ${m.n} referencia${m.n > 1 ? "s" : ""}${m.otras ? `, ${m.otras} de grúas parecidas` : ""}, ajustadas por año y horómetro; más 8 % por revisión, papeles y garantía.${m.n < 3 ? " Con menos de 3 referencias es aproximado." : ""}</p>
+      ${v.precio ? `<div class="ref-res"><div><small>Nuestro precio</small><b>${mxn(v.precio)}</b></div><div><small>Contra la mediana</small><b class="${v.dif > 0 ? "neg" : "pos"}">${(v.dif > 0 ? "+" : "") + Math.round(v.dif * 100)} %</b></div>
+        <div><small>A la venta</small><b>${v.dias != null ? v.dias + " días" : "—"}</b></div></div>` : ""}</div>` : ""}
+    ${v.quieta ? `<p class="aviso3">Lleva ${v.dias} días a la venta sin ofertas${v.cara ? " y está arriba del mercado: conviene hablar del precio con el vendedor" : ": conviene ofrecerla a quien buscaba algo así o revisar las fotos y el precio"}.</p>` : ""}
+    <p class="sub3" style="margin:0 0 10px">${tv ? `Las grúas que has vendido tardaron ${tv} días en promedio desde que se publicaron.` : "Cuando haya 3 ventas cerradas, aquí verás cuánto tarda en venderse una grúa."}</p>
+    ${rs.length ? `<div class="lista3">${rs.map((r) => fila3({ ic: "i-etiqueta", t: `${mxn(r.precio)} · ${r.fuente}`, s: [r.descripcion, r.anio, r.horometro ? new Intl.NumberFormat("es-MX").format(r.horometro) + " h" : "", r.firma, fecha(r.fecha)].filter(Boolean).join(" · "),
+        r: `${r.liga ? `<a class="btn btn-cl btn-sm" href="${esc(r.liga)}" target="_blank" rel="noopener">Ver</a>` : ""}<button class="btn btn-cl btn-sm" data-accion="ref_quitar" data-id="${r.id}">Quitar</button>` })).join("")}</div>`
+      : `<p class="sin" style="margin-bottom:8px">Anota precios de grúas parecidas que veas en Marketplace, Mercado Libre u otros sitios: con 3 o más, el panel te sugiere el precio.</p>`}
+    <div class="acciones"><button class="btn btn-cl btn-sm" data-accion="ref_agregar" data-id="${id}">Agregar referencia</button>
+      <button class="btn btn-cl btn-sm" data-accion="ia_ficha" data-id="${id}"><svg><use href="#i-chispa"/></svg>Ficha con IA</button></div></div>`;
+}
+
+// ---- 5. De dónde llegan los clientes ---------------------------------------------------
+let ATR = null, ATR_cargando = false, ATR_per = "mes";
+async function cargarAtr(forzar) {
+  if (ATR_cargando || (ATR && !forzar)) return; ATR_cargando = true;
+  try { ATR = demoP() ? ((window.GX_DEMO.lecturas || {})["atribucion:"] || { meses: [], codigos: [], refs: {} }) : await comando("atribucion", {}); }
+  catch (e) { ATR = { meses: [], codigos: [], refs: {}, error: e.message }; }
+  ATR_cargando = false; pintarAtr();
+}
+function atribucionDe(d, per) {
+  const A = ATR || { meses: [], codigos: [], refs: {} }, mes = hoyLocal().slice(0, 7), pas = hoyLocalDe(new Date(new Date().getFullYear(), new Date().getMonth() - 1, 15)).slice(0, 7);
+  const enPer = (m) => per === "mes" ? m === mes : per === "pasado" ? m === pas : true;
+  const C = {}; (A.codigos || []).forEach((c) => { C[c.cod] = c; });
+  const F = {}, fila = (fu, ca) => { const k = fu + "|" + (ca || ""); return F[k] = F[k] || { fuente: fu, campana: ca || "", vis: 0, wa: 0, tel: 0, form: 0, cli: [], ven: 0, enp: 0 }; };
+  (A.meses || []).filter((x) => enPer(x.mes)).forEach((x) => { const f = fila(x.fuente, x.campana); f.vis += +x.visitantes; f.wa += +x.whatsapp; f.tel += +x.llamadas; f.form += +x.formularios; });
+  const ref = A.refs || {}, leadsRef = {};
+  (d.bandeja || []).forEach((x) => { const cod = ref[x.id]; if (cod && x.lead_id) leadsRef[x.lead_id] = cod; });
+  const clientes = [];
+  (d.bandeja || []).filter((x) => ref[x.id] && !x.spam).forEach((x) => clientes.push({ id: x.id, lead: x.lead_id, cod: ref[x.id], nombre: x.nombre, f: x.recibida, que: TIPO[x.tipo] || "Solicitud" }));
+  (d.visitas || []).filter((v) => (ref[v.id] || leadsRef[v.id]) && !clientes.some((c) => c.lead === v.id)).forEach((v) => clientes.push({ id: v.id, lead: v.id, cod: ref[v.id] || leadsRef[v.id], nombre: v.contacto || v.cliente, f: v.creado, que: v.nombre_unidad || "Interesado" }));
+  clientes.forEach((c) => { const cc = C[c.cod]; c.fuente = cc ? cc.fuente : "Sin dato"; c.campana = cc ? cc.campana || "" : ""; c.termino = cc ? cc.termino || "" : "";
+    const ofs = (d.ofertas || []).filter((o) => o.lead_id === c.lead), ops = ofs.map((o) => (d.operaciones || []).find((x) => x.id === o.operacion_id)).filter(Boolean);
+    c.vendida = ops.some((o) => o.estado === "post_sale"); c.enproceso = !c.vendida && ops.some((o) => !["lost", "cancelled"].includes(o.estado)); });
+  clientes.filter((c) => enPer(String(c.f || "").slice(0, 7))).forEach((c) => { const f = fila(c.fuente, c.campana); f.cli.push(c); if (c.vendida) f.ven++; if (c.enproceso) f.enp++; });
+  const gasto = (() => { try { return JSON.parse((d.ajustes || {}).gasto_ads || "{}"); } catch (e) { return {}; } })();
+  const g = per === "mes" ? +gasto[mes] || 0 : per === "pasado" ? +gasto[pas] || 0 : Object.entries(gasto).filter(([m]) => m >= hoyLocalDe(new Date(new Date().getFullYear(), new Date().getMonth() - 5, 1)).slice(0, 7)).reduce((a, [, v]) => a + +v, 0);
+  return { filas: Object.values(F).sort((a, b) => (b.cli.length - a.cli.length) || (b.vis - a.vis)), clientes: clientes.sort((a, b) => (b.f || "") > (a.f || "") ? 1 : -1), gasto: g, mes, pas };
+}
+function cajaAtr(d) {
+  if (!ATR) return `<div class="caja" data-atr><div class="caja-cab"><div><h3>De dónde llegan tus clientes</h3><p class="sub3">Cargando…</p></div></div></div>`;
+  const a = atribucionDe(d, ATR_per), G = a.filas.filter((f) => f.fuente === "Google Ads"), gCli = G.reduce((x, f) => x + f.cli.length, 0), gVen = G.reduce((x, f) => x + f.ven, 0);
+  const sinCamp = G.some((f) => !f.campana && f.vis);
+  const por = (t, k) => `<button type="button" class="chip${ATR_per === k ? " az" : ""}" data-atrper="${k}">${t}</button>`;
+  const tot = a.filas.reduce((x, f) => ({ vis: x.vis + f.vis, cli: x.cli + f.cli.length }), { vis: 0, cli: 0 });
+  return `<div class="caja" data-atr><div class="caja-cab"><div><h3>De dónde llegan tus clientes</h3><p class="sub3">Cada visita del sitio lleva un código; si escribe por WhatsApp o manda el formulario, el cliente queda ligado a su anuncio o buscador.</p></div>
+      <div class="per3">${por("Este mes", "mes")}${por("Mes pasado", "pasado")}${por("6 meses", "seis")}</div></div>
+    ${ATR.error ? `<p class="aviso3">${esc(ATR.error)}</p>` : ""}
+    <div class="cob-k"><div><small>Visitantes</small><b>${tot.vis}</b></div><div><small>Clientes registrados</small><b>${tot.cli}</b></div>
+      <div><small>Gasto en Google Ads</small><b>${a.gasto ? mxnCorto(a.gasto) : "—"}</b></div><div><small>Costo por cliente de Google</small><b>${a.gasto && gCli ? mxnCorto(a.gasto / gCli) : "—"}</b></div>
+      <div><small>Costo por grúa vendida</small><b>${a.gasto && gVen ? mxnCorto(a.gasto / gVen) : "—"}</b></div></div>
+    ${a.filas.length ? `<div class="din-t"><table><thead><tr><th>Fuente y campaña</th><th>Visitantes</th><th>WhatsApp</th><th>Llamadas</th><th>Formularios</th><th>Clientes</th><th>Ventas</th></tr></thead><tbody>
+      ${a.filas.map((f) => `<tr><td><b>${esc(f.fuente)}</b>${f.campana ? `<small>${esc(f.campana)}</small>` : f.fuente === "Google Ads" ? `<small>Sin nombre de campaña</small>` : ""}</td><td>${f.vis}</td><td>${f.wa}</td><td>${f.tel}</td><td>${f.form}</td><td><b>${f.cli.length}</b></td><td>${f.ven}${f.enp ? `<small>${f.enp} en proceso</small>` : ""}</td></tr>`).join("")}</tbody></table></div>`
+      : `<div class="al-dia"><b>Todavía sin datos</b>Desde hoy el sitio registra de dónde llega cada visita. En unos días aquí ves qué anuncio trae clientes.</div>`}
+    ${a.clientes.length ? `<h3 class="al3-h">Clientes y su origen</h3><div class="lista3">${a.clientes.slice(0, 12).map((c) => fila3({ ic: c.fuente === "Google Ads" ? "i-tendencia" : "i-persona", n: c.vendida ? "" : "i", t: `${c.nombre || "Sin nombre"} · ${c.que}`,
+        s: [c.fuente, c.campana, c.termino ? "buscó «" + c.termino + "»" : "", c.vendida ? "compró" : c.enproceso ? "en proceso" : "", fecha(c.f)].filter(Boolean).join(" · ") })).join("")}</div>` : ""}
+    ${sinCamp ? `<p class="sub3" style="margin-top:10px">Para ver la campaña y la palabra que buscó cada cliente de Google Ads falta un ajuste en la cuenta de anuncios (sufijo de la URL final).</p>` : ""}
+    <div class="acciones" style="margin-top:12px"><button class="btn btn-cl btn-sm" data-accion="gasto_ads" data-id="x">Anotar gasto en anuncios</button><button class="btn btn-cl btn-sm" data-accion="atr_recargar" data-id="x">Actualizar</button></div></div>`;
+}
+function pintarAtr() { const c = document.querySelector("[data-atr]"); if (c) c.outerHTML = cajaAtr(datosP()); }
+document.addEventListener("click", (e) => { const p = e.target.closest("[data-atrper]"); if (p) { ATR_per = p.dataset.atrper; pintarAtr(); } });
+
+// ---- 6. Asistente de IA: contestar -------------------------------------------------------
+const PASOS_IA = `<div class="ia-off"><b>Falta conectar la IA</b><p>El asistente ya está listo en el panel. Para encenderlo hace falta una clave de Anthropic guardada en Supabase (Edge Functions › Secrets) con el nombre <code>ANTHROPIC_API_KEY</code>. En cuanto esté, este botón contesta solo.</p></div>`;
+function iaResponder(o) {
+  o = o || {};
+  const { h, cerrar } = hojaLibre(`<h3>Contestar con IA</h3><p class="nota">Pega el chat o el último mensaje del cliente. La IA redacta la respuesta con tu inventario, tus precios y tus reglas, y te dice qué tan interesado está. Tú la revisas antes de mandarla.</p>
+    <label class="campo"><span>Chat o mensaje</span><textarea name="chat" rows="6">${esc(o.texto || "")}</textarea></label>
+    <label class="campo"><span>Indicación para esta respuesta (opcional)</span><input name="ind" placeholder="Ej.: ofrécele la Fassi, pídele su ciudad" autocomplete="off"></label>
+    <div class="ia-res"></div><div class="error oculto" role="alert"></div>
+    <div class="pie"><button type="button" class="btn btn-cl" data-cerrar>Cerrar</button><button type="button" class="btn btn-yl" data-ia-ir><svg><use href="#i-chispa"/></svg>Redactar</button></div>`, true);
+  const res = h.querySelector(".ia-res"), err = h.querySelector(".error"), btn = h.querySelector("[data-ia-ir]");
+  h.addEventListener("click", async (e) => {
+    if (e.target.closest("[data-ia-copiar]")) return copiar(h.querySelector("[name=resp]").value, e.target.closest("[data-ia-copiar]"));
+    if (e.target.closest("[data-ia-registrar]")) { const r = h._r || {}, c = r.cliente || {}; cerrar();
+      const fam = (FAM_RE.find(([, re]) => re.test(c.tipo || "")) || [""])[0], tel = digitos(c.telefono || o.tel || leerChat(h.querySelector("[name=chat]").value).tel || "");
+      setTimeout(() => { if (c.quiere === "vender") { ACCIONES.recibir(); llenar({ p_vendedor_nombre: c.nombre, p_vendedor_telefono: tel, p_familia: fam, p_capacidad_t: c.capacidad_t }); }
+        else if (r.grua_folio) { ACCIONES.contacto(); llenar({ p_nombre: c.nombre, p_telefono: tel, p_unidad_folio: r.grua_folio, p_nota: [c.ciudad, c.para_cuando].filter(Boolean).join(" · ") }); }
+        else { ACCIONES.busqueda(); llenar({ p_nombre: c.nombre, p_telefono: tel, p_familia: fam, p_capacidad: c.capacidad_t, p_ciudad: c.ciudad }); } }, 60); return; }
+    if (e.target.closest("[data-ia-wa]")) return;
+    if (!e.target.closest("[data-ia-ir]")) return;
+    const chat = h.querySelector("[name=chat]").value.trim(); if (chat.length < 2) { err.textContent = "Pega el mensaje del cliente."; err.classList.remove("oculto"); return; }
+    err.classList.add("oculto"); btn.disabled = true; btn.innerHTML = "Redactando…"; res.innerHTML = `<div class="ia-carga"><i></i><i></i><i></i></div>`;
+    try {
+      const r = await llamarFn("gx-ia", { accion: "responder", chat, indicacion: h.querySelector("[name=ind]").value }); h._r = r;
+      const c = r.cliente || {}, tel = digitos(c.telefono || o.tel || leerChat(chat).tel || ""), temp = { "caliente": "alta", "tibio": "yl", "frío": "" }[r.temperatura] || "";
+      res.innerHTML = `<div class="ia-out"><div class="ia-cab"><span class="chip ${temp}">${esc(r.temperatura ? r.temperatura.charAt(0).toUpperCase() + r.temperatura.slice(1) : "")}</span><small>${esc(r.por_que || "")}</small></div>
+        <label class="campo"><span>Respuesta (puedes editarla)</span><textarea name="resp" rows="7">${esc(r.respuesta || "")}</textarea></label>
+        <p class="ia-sig"><b>Siguiente paso:</b> ${esc(r.siguiente_paso || "")}</p>
+        ${(r.cuidado || []).length ? `<p class="aviso3">${r.cuidado.map(esc).join(" · ")}</p>` : ""}
+        ${[c.nombre, c.ciudad, c.tipo, c.capacidad_t ? c.capacidad_t + " t" : "", c.para_cuando].filter(Boolean).length ? `<p class="sub3">Cliente: ${[c.nombre, c.empresa, c.ciudad, c.quiere, c.tipo, c.capacidad_t ? c.capacidad_t + " t" : "", c.para_cuando, c.presupuesto].filter(Boolean).map(esc).join(" · ")}</p>` : ""}
+        <div class="acciones"><button type="button" class="btn btn-cl btn-sm" data-ia-copiar>Copiar</button>
+          ${tel.length === 10 ? `<a class="btn btn-yl btn-sm" data-ia-wa href="#" target="_blank" rel="noopener"><svg><use href="#i-wa"/></svg>Abrir en WhatsApp</a>` : ""}
+          ${o.registrado ? "" : `<button type="button" class="btn btn-cl btn-sm" data-ia-registrar>Registrar al cliente</button>`}</div></div>`;
+      const a = res.querySelector("[data-ia-wa]"); if (a) { const act = () => { a.href = wa(tel, res.querySelector("[name=resp]").value); }; act(); res.querySelector("[name=resp]").addEventListener("input", act); }
+      if (o.alListo) o.alListo(r, res);
+    } catch (x) { res.innerHTML = x.codigo === "falta_clave" ? PASOS_IA : ""; if (x.codigo !== "falta_clave") { err.textContent = x.message; err.classList.remove("oculto"); } }
+    btn.disabled = false; btn.innerHTML = `<svg><use href="#i-chispa"/></svg>Redactar de nuevo`;
+  });
+}
+// En «Contestar» de una solicitud: botón para que la IA la redacte.
+const escribir1 = ACCIONES.escribir;
+ACCIONES.escribir = (id, el) => {
+  escribir1(id, el);
+  const d = datosP(), x = el && el.dataset.ctx === "solicitud" ? (d.bandeja || []).find((b) => b.id === id) : el && el.dataset.ctx === "interesado" ? (d.visitas || []).find((v) => v.id === id) : null;
+  const f = [...document.querySelectorAll(".hoja-fondo")].pop(); if (!f || !x) return;
+  const n = f.querySelector(".nota"); if (!n) return;
+  n.insertAdjacentHTML("afterend", `<div class="acciones" style="margin:0 0 10px"><button type="button" class="btn btn-cl btn-sm" data-ia-aqui><svg><use href="#i-chispa"/></svg>Redactar con IA</button></div>`);
+  f.querySelector("[data-ia-aqui]").addEventListener("click", () => { f.remove();
+    const texto = x.mensaje ? `${x.nombre || "Cliente"}: ${x.mensaje}` : `${x.contacto || x.cliente || "Cliente"} preguntó por la ${x.nombre_unidad || "grúa"}.`;
+    iaResponder({ texto, tel: x.telefono, registrado: true }); });
+};
+
+// ---- 7. Ficha a partir de las fotos ---------------------------------------------------------
+function iaFicha(id) {
+  const d = datosP(), u = (d.unidades || []).find((x) => x.id === id) || {}, n = (u.fotos_ficha || []).length;
+  const { h } = hojaLibre(`<h3>Ficha con IA</h3><p class="nota">${esc(u.nombre || "")}. La IA revisa las ${n} foto${n === 1 ? "" : "s"} de la ficha: escribe el texto de venta, elige la portada y te dice qué fotos repetir y cuáles faltan.</p>
+    <div class="ia-res"></div><div class="error oculto" role="alert"></div>
+    <div class="pie"><button type="button" class="btn btn-cl" data-cerrar>Cerrar</button><button type="button" class="btn btn-yl" data-ia-ir${n < 2 ? " disabled" : ""}><svg><use href="#i-chispa"/></svg>Revisar fotos</button></div>`, true);
+  const res = h.querySelector(".ia-res"), err = h.querySelector(".error"), btn = h.querySelector("[data-ia-ir]");
+  if (n < 2) res.innerHTML = `<div class="al-dia"><b>Faltan fotos</b>Sube al menos 2 fotos en «Fotos de la ficha».</div>`;
+  h.addEventListener("click", async (e) => {
+    const cp = e.target.closest("[data-ia-copiar]"); if (cp) return copiar(h._texto || "", cp);
+    const pt = e.target.closest("[data-portada]");
+    if (pt) { const ids = (u.fotos_ficha || []).map((x) => x.id), i = +pt.dataset.portada - 1; if (!ids[i]) return;
+      pt.disabled = true; try { await comando("ficha_fotos_orden", { p_asset_id: id, p_ids: [ids[i]].concat(ids.filter((_, k) => k !== i)) }, llaveNueva()); avisar("Portada cambiada."); pt.textContent = "Ya es la portada"; await cargar(); } catch (x) { avisar(x.message); pt.disabled = false; } return; }
+    if (!e.target.closest("[data-ia-ir]")) return;
+    btn.disabled = true; btn.textContent = "Revisando…"; err.classList.add("oculto"); res.innerHTML = `<div class="ia-carga"><i></i><i></i><i></i></div>`;
+    try {
+      const r = await llamarFn("gx-ia", { accion: "ficha", asset_id: id });
+      h._texto = `${r.titulo}\n\n${r.resumen}\n\n${(r.puntos || []).map((p) => "• " + p).join("\n")}${(r.usos || []).length ? "\n\nIdeal para: " + r.usos.join(", ") + "." : ""}`;
+      res.innerHTML = `<div class="ia-out"><h4 style="margin:0 0 6px">${esc(r.titulo || "")}</h4><p>${esc(r.resumen || "")}</p>
+        <ul class="ia-l">${(r.puntos || []).map((p) => `<li>${esc(p)}</li>`).join("")}</ul>
+        ${(r.usos || []).length ? `<p class="sub3">Ideal para: ${r.usos.map(esc).join(", ")}.</p>` : ""}
+        <div class="acciones" style="margin:8px 0 14px"><button type="button" class="btn btn-cl btn-sm" data-ia-copiar>Copiar texto</button></div>
+        <div class="lista3">${fila3({ ic: "i-camara", t: `Portada: foto ${r.portada}`, s: r.portada === 1 ? "Ya es la primera." : "Es la que mejor muestra la grúa completa.", r: r.portada > 1 ? `<button class="btn btn-yl btn-sm" data-portada="${r.portada}">Usar de portada</button>` : "" })}
+          ${(r.repetir || []).map((x) => fila3({ ic: "i-camara", n: "a", t: `Repetir la foto ${x.foto}`, s: x.motivo })).join("")}
+          ${(r.faltan || []).length ? fila3({ ic: "i-camara", n: "i", t: "Faltan tomas", s: r.faltan.join(", ") }) : ""}</div></div>`;
+    } catch (x) { res.innerHTML = x.codigo === "falta_clave" ? PASOS_IA : ""; if (x.codigo !== "falta_clave") { err.textContent = x.message; err.classList.remove("oculto"); } }
+    btn.disabled = false; btn.innerHTML = `<svg><use href="#i-chispa"/></svg>Revisar de nuevo`;
+  });
+}
+
+// ---- 8. WhatsApp dentro del panel -----------------------------------------------------------
+Object.assign(SECCIONES, { conversaciones: { g: "entradas", t: "WhatsApp", d: "Las conversaciones del WhatsApp de GrúaXpert, con la ficha del cliente al lado.", ic: "i-wa" } });
+RIEL.find((x) => x[0] === "entradas")[3].push("conversaciones");
+GRUPOS_M.find((x) => x[0] === "entradas")[3].push("conversaciones");
+const WA3 = { hilos: null, tel: null, hilo: null, t: null, cargando: false };
+async function waCargar() {
+  if (WA3.cargando) return; WA3.cargando = true;
+  try { WA3.hilos = demoP() ? ((window.GX_DEMO.lecturas || {})["wa_bandeja:"] || []) : await comando("wa_bandeja", {});
+    if (WA3.tel) WA3.hilo = demoP() ? ((window.GX_DEMO.lecturas || {})["wa_hilo:"] || []) : await comando("wa_hilo", { p_tel: WA3.tel }); }
+  catch (e) { WA3.error = e.message; }
+  WA3.cargando = false; waPintar();
+}
+function waPintar() {
+  const c = document.getElementById("wa3"); if (!c) return;
+  const d = datosP(), P = personas(d), on = ESTADO_FN["gx-whatsapp"];
+  if (on == null) { estadoFn("gx-whatsapp").then(waPintar); c.innerHTML = `<div class="ia-carga"><i></i><i></i><i></i></div>`; return; }
+  const hs = WA3.hilos || [];
+  if (!on && !hs.length) {
+    c.innerHTML = `<div class="caja"><div class="wa-off"><span class="tl i"><svg><use href="#i-wa"/></svg></span><div><h3>WhatsApp de GrúaXpert dentro del panel</h3>
+      <p>Ya está construido: cada mensaje del número de GrúaXpert entra aquí, se liga solo al cliente (sus solicitudes, la grúa por la que preguntó, sus ofertas), y contestas desde aquí con la ayuda de la IA. El teléfono y la app de WhatsApp siguen funcionando igual.</p>
+      <p><b>Falta conectar el número</b> en 360dialog (el socio oficial de WhatsApp que ya se contrató para Marín Grúas) y guardar su llave en Supabase como <code>D360_API_KEY</code> y <code>WA_WEBHOOK_KEY</code>. En cuanto estén, esta pantalla se enciende sola.</p></div></div></div>`;
+    return;
+  }
+  if (!WA3.hilos) { c.innerHTML = `<div class="ia-carga"><i></i><i></i><i></i></div>`; waCargar(); return; }
+  const lista = hs.map((x) => { const p = P[digitos(x.tel)], nom = (p && [...p.nombres][0]) || x.nombre || "+" + x.tel;
+    return `<button type="button" class="wa-h${WA3.tel === x.tel ? " on" : ""}" data-watel="${esc(x.tel)}"><b>${esc(nom)}${+x.sin_leer ? `<span class="n3">${x.sin_leer}</span>` : ""}</b>
+      <small>${x.ultimo_de === "sale" ? "Tú: " : ""}${esc(String(x.texto || "").slice(0, 70))}</small><em>${hace(x.ultimo)}</em></button>`; }).join("");
+  let der = `<div class="al-dia"><b>Elige una conversación</b>A la derecha ves el chat y quién es el cliente.</div>`;
+  if (WA3.tel) {
+    const x = hs.find((y) => y.tel === WA3.tel) || {}, p = P[digitos(WA3.tel)], ms = WA3.hilo || [];
+    const ficha = p ? `<div class="wa-cli"><b>${esc([...p.nombres][0] || "")}</b><small>${[p.sol.length ? p.sol.length + " solicitud" + (p.sol.length > 1 ? "es" : "") : "", p.vis.map((v) => v.nombre_unidad).filter(Boolean).slice(0, 2).join(", "), p.op.length ? "con operación" : ""].filter(Boolean).map(esc).join(" · ")}</small>
+        <button class="btn btn-cl btn-sm" data-cliente="${digitos(WA3.tel)}">Ver cliente</button></div>`
+      : `<div class="wa-cli"><b>${esc(x.nombre || "Cliente nuevo")}</b><small>No está registrado todavía.</small><button class="btn btn-cl btn-sm" data-wareg>Registrar</button></div>`;
+    der = `${ficha}<div class="wa-msgs">${ms.map((m) => `<div class="wa-m ${m.de}"><p>${m.texto ? esc(m.texto).replace(/\*([^*\n]+)\*/g, "<b>$1</b>").replace(/\n/g, "<br>") : `<i>[${esc(m.tipo)}]</i>`}</p>${m.media && m.media.id ? `<button class="lnk" data-wamedia="${esc(m.media.id)}">Ver archivo</button>` : ""}<small>${fecha(m.ts, true)}${m.de === "sale" && m.estado ? " · " + ({ sent: "enviado", delivered: "entregado", read: "leído", failed: "falló" }[m.estado] || m.estado) : ""}</small></div>`).join("")}</div>
+      ${x.ventana ? "" : `<p class="aviso3">Pasaron más de 24 horas desde su último mensaje: WhatsApp sólo deja escribirle con una plantilla aprobada. Contéstale desde el teléfono o espera a que escriba.</p>`}
+      <div class="wa-env"><textarea name="wa_txt" rows="2" placeholder="Escribe tu respuesta"></textarea><div class="acciones"><button type="button" class="btn btn-cl btn-sm" data-waia><svg><use href="#i-chispa"/></svg>Con IA</button><button type="button" class="btn btn-yl btn-sm" data-waenv${on ? "" : " disabled"}>Mandar</button></div></div>`;
+  }
+  c.innerHTML = `${WA3.error ? `<p class="aviso3">${esc(WA3.error)}</p>` : ""}<div class="wa3"><div class="wa-l">${lista || `<p class="vacio3">Sin conversaciones todavía.</p>`}</div><div class="wa-r">${der}</div></div>`;
+  const ms = c.querySelector(".wa-msgs"); if (ms) ms.scrollTop = ms.scrollHeight;
+}
+document.addEventListener("click", async (e) => {
+  const h = e.target.closest("[data-watel]"); if (h) { WA3.tel = h.dataset.watel; WA3.hilo = null; waPintar(); return waCargar(); }
+  if (e.target.closest("[data-waia]")) { const ms = (WA3.hilo || []).slice(-30).map((m) => `${m.de === "entra" ? "Cliente" : "GrúaXpert"}: ${m.texto || "[" + m.tipo + "]"}`).join("\n");
+    return iaResponder({ texto: ms, tel: WA3.tel.slice(-10), registrado: !!personas(datosP())[digitos(WA3.tel)], alListo: (r, res) => {
+      const b = document.createElement("button"); b.type = "button"; b.className = "btn btn-yl btn-sm"; b.textContent = "Usar en el chat";
+      b.addEventListener("click", () => { const t = document.querySelector("[name=wa_txt]"); if (t) t.value = res.querySelector("[name=resp]").value; [...document.querySelectorAll(".hoja-fondo")].pop().remove(); });
+      res.querySelector(".acciones").prepend(b); } }); }
+  if (e.target.closest("[data-wareg]")) { const t = (WA3.hilo || []).filter((m) => m.de === "entra").map((m) => m.texto || "").join("\n"); pegarChat(); setTimeout(() => llenar({ t, tel: WA3.tel.slice(-10) }), 60); return; }
+  const md = e.target.closest("[data-wamedia]");
+  if (md) { md.disabled = true; try { const r = await llamarFn("gx-whatsapp", { accion: "media", media_id: md.dataset.wamedia }); const w = window.open(); if (w) w.document.write(`<img src="${r.data}" style="max-width:100%">`); } catch (x) { avisar(x.message); } md.disabled = false; return; }
+  const b = e.target.closest("[data-waenv]"); if (!b) return;
+  const t = document.querySelector("[name=wa_txt]"), texto = t ? t.value.trim() : ""; if (!texto) return avisar("Escribe el mensaje.");
+  b.disabled = true; try { await llamarFn("gx-whatsapp", { accion: "enviar", tel: WA3.tel, texto }); t.value = ""; await waCargar(); } catch (x) { avisar(x.message); } b.disabled = false;
+});
+
+// ---- Pegar un chat: también liga el código «Ref.» del sitio -----------------------------------
+let REF_PEND = null;
+function pegarChat() {
+  hoja({ titulo: "Pegar un chat de WhatsApp", nota: "Pega el chat o el mensaje del cliente. Saco nombre, teléfono, tipo de grúa, capacidad y el código del anuncio, y abro el registro que toca ya lleno para que lo revises.",
+    campos: [{ nombre: "t", etiqueta: "Chat o mensaje", tipo: "texto_largo", requerido: true }, { nombre: "tel", etiqueta: "Su WhatsApp, si no viene en el texto", tipo: "tel" }],
+    boton: "Leer", enviar: async (v) => {
+      const r = leerChat(v.t); r.tel = r.tel || digitos(v.tel);
+      const m = String(v.t).match(/\bRef\.?\s*([A-HJ-NP-Z2-9]{4})\b/i); if (m && r.tel.length === 10) REF_PEND = { cod: m[1].toUpperCase(), tel: r.tel, t: Date.now() };
+      setTimeout(() => {
+        if (r.vende) { ACCIONES.recibir(); llenar({ p_vendedor_nombre: r.nombre, p_vendedor_telefono: r.tel, p_familia: r.familia, p_capacidad_t: r.cap, p_nota: r.texto }); }
+        else if (r.unidad) { ACCIONES.contacto(); llenar({ p_nombre: r.nombre, p_telefono: r.tel, p_unidad_folio: r.unidad, p_nota: r.texto }); }
+        else { ACCIONES.busqueda(); llenar({ p_nombre: r.nombre, p_telefono: r.tel, p_familia: r.familia, p_capacidad: r.cap, p_nota: r.texto }); }
+      }, 60);
+      return r.vende ? "Quiere vender: revisa y completa la recepción." : r.unidad ? "Pregunta por una grúa nuestra: revisa el contacto." : "Busca una grúa: revisa la búsqueda.";
+    } });
+}
+async function ligarRefPendiente() {
+  if (!REF_PEND || Date.now() - REF_PEND.t > 15 * 60e3) { REF_PEND = null; return; }
+  const d = datosP(), p = REF_PEND, cand = [...(d.bandeja || []).map((x) => ({ id: x.id, tel: x.telefono, f: x.recibida })), ...(d.visitas || []).map((v) => ({ id: v.id, tel: v.telefono, f: v.creado }))]
+    .filter((x) => digitos(x.tel) === p.tel && Date.now() - new Date(x.f) < 20 * 60e3).sort((a, b) => (b.f > a.f ? 1 : -1))[0];
+  if (!cand) return; REF_PEND = null;
+  try { await comando("ref_ligar", { p_entidad_id: cand.id, p_cod: p.cod, p_origen: "chat" }, llaveNueva()); if (ATR) cargarAtr(true); } catch (e) { /* el cliente ya quedó registrado; el código se puede ligar después */ }
+}
+
+// ---- Hoy: «Para vender más» ------------------------------------------------------------------
+function cajaVender(d) {
+  const s = seguimientosDe(d), po = porOfrecer(d), pr = (d.unidades || []).filter(enVentaU).map((u) => ({ u, v: veredicto(u, d) })).filter((x) => x.v.cara || x.v.quieta);
+  if (!s.hoy.length && !po.length && !pr.length && !s.frios.length) return "";
+  const bloque = (t, n, cont, mas) => `<div class="pv3"><div class="pv3-h"><b>${t}</b>${n ? `<span class="n3">${n}</span>` : ""}${mas || ""}</div>${cont}</div>`;
+  return `<div class="caja"><div class="caja-cab"><div><h3>Para vender más</h3><p class="sub3">Lo que el sistema encontró hoy: a quién escribir, a quién ofrecer y qué grúa revisar.</p></div></div>
+    ${s.hoy.length ? bloque("Seguimientos de hoy", s.hoy.length, `<div class="lista3">${s.hoy.slice(0, 4).map(filaSeg).join("")}</div>`, s.hoy.length > 4 ? `<button class="lnk" data-accion="ver_seg" data-id="hoy">Ver los ${s.hoy.length}</button>` : "") : ""}
+    ${po.length ? bloque("Clientes para ofrecer", po.reduce((a, x) => a + x.cs.length, 0), `<div class="lista3">${po.slice(0, 4).map((x) => fila3({ ic: "i-persona", t: x.u.nombre, s: `${x.cs.length} persona${x.cs.length > 1 ? "s" : ""}: ${x.cs.slice(0, 3).map((c) => primerNombre(c.nombre) || c.tel).join(", ")}${x.cs.length > 3 ? "…" : ""}`,
+        r: `<button class="btn btn-yl btn-sm" data-accion="ofrecer" data-id="${x.u.id}">Ofrecer</button>` })).join("")}</div>`) : ""}
+    ${pr.length ? bloque("Grúas para revisar", pr.length, `<div class="lista3">${pr.slice(0, 4).map((x) => fila3({ ic: "i-etiqueta", n: "a", t: x.u.nombre,
+        s: [x.v.cara ? `${Math.round(x.v.dif * 100)} % arriba del mercado` : "", x.v.quieta ? `${x.v.dias} días sin ofertas` : ""].filter(Boolean).join(" · "), r: `<button class="btn btn-cl btn-sm" data-accion="unidad" data-id="${x.u.id}">Abrir</button>` })).join("")}</div>`) : ""}
+    ${s.frios.length ? `<div class="acciones" style="margin-top:10px"><button class="btn btn-cl btn-sm" data-accion="ver_seg" data-id="frios">Se enfriaron (${s.frios.length})</button></div>` : ""}</div>`;
+}
+
+// ---- Enganches ----------------------------------------------------------------------------------
+ganchosH.push((h, d) => {
+  const a = `<div class="caja"><div class="caja-cab"><div><h3>Movimiento de 14 días</h3>`;
+  if (h.split(a).length === 2) h = h.replace(a, cajaVender(d) + a);
+  const p = `<button class="btn btn-cl btn-sm" data-accion="pegar" data-id="x">Pegar un chat de WhatsApp</button>`;
+  h = h.split(p).join(`<button class="btn btn-yl btn-sm" data-accion="ia_responder" data-id="x"><svg><use href="#i-chispa"/></svg>Contestar con IA</button>${p}`);
+  return h + `<section class="sec${vista.pestana === "conversaciones" ? "" : " oculto"}" data-panel="conversaciones"><div id="wa3"></div></section>`;
+});
+// Después de pintar: Dinero, Resultados, WhatsApp y el código pendiente de ligar.
+function tras109() {
+  const d = datosP(); if (!d.unidades) return;
+  const din = document.querySelector('[data-panel="dinero"]');
+  if (din && !din.querySelector("[data-cobrar]")) { const k = din.querySelector(".kpi3"); (k || din.firstChild) && (k ? k.insertAdjacentHTML("afterend", cajaCobrar(d)) : din.insertAdjacentHTML("afterbegin", cajaCobrar(d))); }
+  const res = document.querySelector('[data-panel="resultados"]');
+  if (res && !res.querySelector("[data-atr]")) { res.insertAdjacentHTML("afterbegin", cajaAtr(d)); if (vista.pestana === "resultados") cargarAtr(); }
+  if (vista.pestana === "conversaciones" && document.getElementById("wa3") && !document.getElementById("wa3").firstChild) { waPintar(); }
+  document.querySelectorAll('[data-tab="conversaciones"]').forEach((b) => { if (+d.wa_sin_leer && !b.querySelector(".n")) b.insertAdjacentHTML("beforeend", `<span class="n">${d.wa_sin_leer}</span>`); });
+  ligarRefPendiente();
+}
+new MutationObserver(() => queueMicrotask(tras109)).observe(document.getElementById("contenido"), { childList: true });
+setInterval(() => { if (vista.pestana === "conversaciones" && !document.hidden && ESTADO_FN["gx-whatsapp"]) waCargar(); }, 20000);
+Object.assign(ACCIONES, {
+  ver_seg: (cual) => verSeguimientos(cual),
+  ia_responder: () => iaResponder({}),
+  ia_ficha: (id) => iaFicha(id),
+  atr_recargar: () => cargarAtr(true),
+  pronostico: (id) => { const p = (datosP().pronostico || {})[id] || {}, f = pronosticoDe(datosP()).find((x) => x.id === id) || {};
+    hoja({ titulo: "¿Cuándo y qué tan seguro?", nota: "Para calcular lo que vas a cobrar. Lo que no cambies se estima por la etapa de la operación.",
+      campos: [{ nombre: "f", etiqueta: "Fecha en que esperas cobrar lo que falta", tipo: "fecha", valor: p.fecha || f.fecha || "" },
+        { nombre: "p", etiqueta: "Probabilidad de que se cierre", tipo: "select", valor: String(p.prob != null ? p.prob : f.prob || 50), opciones: [10, 25, 50, 75, 90, 100].map((x) => ({ v: String(x), t: x + " %" })) }],
+      boton: "Guardar", enviar: async (v, k) => { await comando("pronostico_guardar", { p_deal_id: id, p_fecha: v.f || null, p_prob: +v.p, p_firma: firma() }, k); return "Guardado."; } }); },
+  gasto_ads: () => { const d = datosP(); let g = {}; try { g = JSON.parse((d.ajustes || {}).gasto_ads || "{}"); } catch (e) { g = {}; }
+    const meses = [0, 1, 2, 3, 4, 5].map((i) => { const x = new Date(new Date().getFullYear(), new Date().getMonth() - i, 15); return { v: hoyLocalDe(x).slice(0, 7), t: x.toLocaleDateString("es-MX", { month: "long", year: "numeric" }) }; });
+    hoja({ titulo: "Gasto en anuncios", nota: "Lo que se pagó en Google Ads ese mes (viene en la factura o en el resumen de la cuenta). Con eso el panel calcula cuánto cuesta cada cliente y cada grúa vendida.",
+      campos: [{ nombre: "m", etiqueta: "Mes", tipo: "select", valor: meses[0].v, opciones: meses }, { nombre: "g", etiqueta: "Gasto, en pesos", tipo: "dinero", requerido: true, valor: +g[meses[0].v] || "" }],
+      boton: "Guardar", enviar: async (v, k) => { g[v.m] = String(Math.round(+v.g || 0)); await comando("ajuste_guardar", { p_clave: "gasto_ads", p_valor: JSON.stringify(g) }, k); return "Gasto guardado."; } }); },
+});
+ACC_PALETA.splice(2, 0, ["Contestar con IA", "ia_responder"], ["Seguimientos de hoy", "ver_seg"]);
+
 function activarAcciones() {
   document.querySelectorAll("#contenido [data-accion]").forEach((el) => el.addEventListener("click", (ev) => {
     ev.stopPropagation();

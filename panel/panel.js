@@ -3796,6 +3796,355 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
   finally { b.disabled = false; b.textContent = "Guardar y entrar"; }
 });
 
+// GX_COT_INI
+/* GrúaXpert · Cotizador formal dentro del panel (30 nov 2026).
+   Sección «Cotizaciones» en Ventas, editor con vista previa en vivo del documento carta,
+   liga privada para el cliente con aviso cuando la abre o elige, y PDF.
+   Se carga después de panel.js y usa sus piezas (comando, cargar, hoja, avisar, irA...). */
+(function () {
+  "use strict";
+  if (typeof SECCIONES === "undefined" || !window.GXCot) return;
+  const G = window.GXCot, { esc, ic, mxn, miles } = G;
+  const LIGA = "https://gruaxpert.com.mx/cotizacion/?t=";
+  const FAM = { rough_terrain: "Todo terreno", articulated_hiab: "Articulada tipo HIAB", telescopic: "Telescópica", titan: "Titán", carry_deck: "Carry deck" };
+  const TIPO1 = { "Articuladas tipo HIAB": "Articulada tipo HIAB", "Telescópicas": "Telescópica", "Titanes": "Titán" };
+  const ESTADO = { vigente: ["Vigente", "ct-azul"], vencida: ["Vencida", "ct-gris"], aceptada: ["Aceptada", "ct-verde"], cancelada: ["Cancelada", "ct-gris"] };
+  const VIG = [7, 15, 30, 45];
+  const sumaDias = (n) => { const d = new Date(Date.now() + n * 864e5); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-"); };
+  const diasA = (f) => Math.round((new Date(String(f).slice(0, 10) + "T12:00:00") - new Date(G.hoyISO() + "T12:00:00")) / 864e5);
+  const tel10 = (t) => String(t || "").replace(/\D/g, "").slice(-10);
+  const copiar = async (t) => { try { await navigator.clipboard.writeText(t); return true; } catch (e) {
+    const x = document.createElement("textarea"); x.value = t; document.body.appendChild(x); x.select(); let ok = false; try { ok = document.execCommand("copy"); } catch (e2) {} x.remove(); return ok; } };
+  const lista = () => (datosP().cotizaciones || []);
+  // Quién firma la cotización: el nombre completo de Dirección; del equipo, como se presenta.
+  const firmaDoc = () => { const f = firma(); return /^mar[ií]n$/i.test(f) ? "Benjamín Marín" : f; };
+  const cotDe = (id) => lista().find((c) => c.id === id);
+
+  // ---- Lugar en el panel: Ventas › Cotizaciones ---------------------------
+  SECCIONES.cotizaciones = { g: "ventas", t: "Cotizaciones", d: "Cotizaciones formales: ármala en minutos, mándala por WhatsApp y entérate cuando tu cliente la abre.", ic: "i-recibo" };
+  [RIEL, GRUPOS_M].forEach((L) => { const v = L.find((x) => x[0] === "ventas"); if (v && !v[3].includes("cotizaciones")) v[3].splice(1, 0, "cotizaciones"); });
+  ACC_PALETA.splice(1, 0, ["Nueva cotización formal", "cotizar"]);
+
+  function seccion(d, oc) {
+    const L = d.cotizaciones || [], vig = L.filter((c) => c.estado === "vigente");
+    const abiertas = vig.filter((c) => c.vistas > 0), eleg = L.filter((c) => c.elegida != null && c.estado !== "cancelada");
+    const monto = vig.reduce((a, c) => a + Math.max(0, ...(c.opciones || []).map((o) => +o.precio || 0)), 0);
+    const k = (t, n, s) => `<div class="ct-k"><small>${t}</small><b>${n}</b>${s ? `<span>${s}</span>` : ""}</div>`;
+    return `<section class="sec${oc}" data-panel="cotizaciones">
+      <div class="ct-heroe aparece"><div><h2>Cotizaciones formales</h2><p>Con fotos, desglose, condiciones y PDF. Tu cliente la abre en su celular y tú ves cuándo la abre y qué grúa elige.</p></div>
+        <button type="button" class="btn btn-yl" data-accion="cotizar" data-id="">${ic("mas", "ct-i")}Nueva cotización</button></div>
+      <div class="ct-kpis aparece">${k("Vigentes", vig.length)}${k("Ya la abrió el cliente", abiertas.length, vig.length ? Math.round(abiertas.length / vig.length * 100) + " %" : "")}
+        ${k("Eligió una grúa", eleg.length)}${k("Cotizado vigente", mxnCorto(monto), "más IVA")}</div>
+      ${L.length ? `<div class="rejilla r2">${L.map(tarjeta).join("")}</div>`
+        : `<div class="ct-vacio"><span class="ct-vacio-i">${ic("recibo")}</span><b>Aún no hay cotizaciones</b><p>Elige una grúa del inventario, escribe para quién es y en un minuto tienes la cotización lista para mandar por WhatsApp.</p>
+            <button type="button" class="btn btn-yl" data-accion="cotizar" data-id="">Hacer la primera</button></div>`}
+    </section>`;
+  }
+  function tarjeta(c) {
+    const k = c.cliente || {}, e = ESTADO[c.estado] || ESTADO.vigente, ops = c.opciones || [];
+    const act = c.estado === "cancelada" ? "Cancelada." : c.vistas ? `La abrió ${c.vistas} ${c.vistas === 1 ? "vez" : "veces"} · la última ${hace(c.ultima_vista)}` : "Aún no la abre.";
+    const dv = diasA(c.vence), vence = c.estado === "vigente" ? (dv <= 0 ? "vence hoy" : dv === 1 ? "vence mañana" : `vence en ${dv} días`) : "";
+    return `<article class="tarjeta ct-t aparece" data-key="${c.id}">
+      <div class="ct-cab"><div><small>${esc(c.folio)}${c.version > 1 ? " · v" + c.version : ""}${c.firma ? " · " + esc(c.firma) : ""}</small><h4>${esc(k.nombre || "Cliente")}</h4>
+        <p class="sub">${esc([k.empresa, k.ciudad].filter(Boolean).join(" · ") || "—")}</p></div>
+        <span class="ct-chip ${c.elegida != null && c.estado === "vigente" ? "ct-verde" : e[1]}">${c.elegida != null && c.estado === "vigente" ? "Eligió" : e[0]}</span></div>
+      <div class="ct-ops">${ops.map((o, i) => { const t = G.totales(o); return `<div class="ct-op${c.elegida === i ? " sel" : ""}">
+        <span class="ct-mini">${(o.fotos || [])[0] ? `<img src="${esc(o.fotos[0])}" alt="" loading="lazy">` : ic("grua")}</span>
+        <div><b>${ops.length > 1 ? G.LETRA[i] + " · " : ""}${esc(o.titulo)}</b><span>${mxn(o.precio)} más IVA · total ${mxn(t.total)}</span></div>
+        ${c.elegida === i ? `<em>${ic("ok")}La eligió</em>` : ""}</div>`; }).join("")}</div>
+      <p class="ct-act${c.vistas ? " si" : ""}">${ic(c.vistas ? "ojo" : "reloj")}<span>${act}${vence ? " · " + vence : ""}</span></p>
+      <div class="acciones">${c.estado !== "cancelada" ? `<button class="btn btn-yl btn-sm" data-accion="cot_compartir" data-id="${c.id}">Mandar</button>` : ""}
+        ${c.estado !== "cancelada" ? `<button class="btn btn-cl btn-sm" data-accion="cot_editar" data-id="${c.id}">Editar</button>` : ""}
+        <button class="btn btn-cl btn-sm" data-accion="cot_pdf" data-id="${c.id}">PDF</button>
+        <button class="btn btn-cl btn-sm" data-accion="cot_duplicar" data-id="${c.id}">Duplicar</button>
+        <button class="btn btn-cl btn-sm" data-accion="cot_estado" data-id="${c.id}">Estado</button></div></article>`;
+  }
+  ganchosH.push((h, d) => h + seccion(d, vista.pestana === "cotizaciones" ? "" : " oculto"));
+  // «Cotizar» en cada interesado: trae su nombre, WhatsApp y la grúa que preguntó.
+  ganchosH.push((h) => h.replace(/data-accion="nota" data-ent="interesado" data-id="([^"]+)">Nota<\/button>/g,
+    '$&<button class="btn btn-cl btn-sm" data-accion="cotizar_lead" data-id="$1">Cotizar</button>'));
+
+  // ---- Inventario para elegir grúas -------------------------------------------
+  let INV = null;
+  async function inventario() {
+    if (INV) return INV;
+    let pub = [];
+    try { const r = await fetch("/feeds/inventario.json", { cache: "no-store" }); pub = (await r.json()).unidades || []; } catch (e) { pub = []; }
+    const porFolio = Object.fromEntries(pub.map((x) => [x.folio, x]));
+    const lst = [];
+    (datosP().unidades || []).forEach((u) => { const x = porFolio[u.folio]; lst.push(Object.assign({ u }, x ? { x } : {})); delete porFolio[u.folio]; });
+    Object.values(porFolio).forEach((x) => lst.push({ x }));
+    INV = lst; return INV;
+  }
+  function opcionDe(it) {
+    const x = it.x || {}, u = it.u || {};
+    return { folio_unidad: x.folio || u.folio || "", titulo: x.titulo || u.nombre || "", tipo: TIPO1[x.tipo] || x.tipo || FAM[u.familia] || "",
+      marca: x.marca || "", modelo: x.modelo || "", anio: x.anio || u.anio || "", capacidad: x.capacidad_t || +u.capacidad_t || "",
+      horometro: x.horometro_h || u.horometro || "", ubicacion: x.ubicacion || [u.ciudad, u.estado].filter((v, i, a) => v && a.indexOf(v) === i).join(", "),
+      precio: x.precio_mxn || u.precio_lista || "", url: x.url || "", fotos: (x.fotos || []).slice(0, 6), puntos: null,
+      ficha: (x.ficha || []).map((f) => [f.dato, f.unidad ? `${typeof f.valor === "number" ? miles(f.valor) : f.valor} ${f.unidad}` : String(f.valor)]), extras: [], nota: "" };
+  }
+  // Fotos grandes y puntos revisados: se leen de la ficha pública de la grúa.
+  async function completarDeFicha(o) {
+    if (!o.url) return o;
+    try {
+      const t = await (await fetch(o.url.replace(/^https:\/\/(www\.)?gruaxpert\.com\.mx/, ""), { cache: "no-store" })).text();
+      const m = t.match(/"image":\s*\[([^\]]*)\]/);
+      const fs = m ? [...m[1].matchAll(/"(https:[^"]+)"/g)].map((y) => y[1]) : [];
+      if (fs.length) o.fotos = fs.slice(0, 6);
+      const p = t.match(/(\d{2})\s*puntos/); if (p) o.puntos = +p[1];
+    } catch (e) {}
+    return o;
+  }
+
+  // ---- Editor ---------------------------------------------------------------
+  let E = null, raiz = null, tPrev = 0;
+  const vacia = () => ({ id: null, folio: null, version: 1, firma: firmaDoc(), creada: G.hoyISO(), vence: sumaDias(15), vig: 15, lead_ref: null,
+    cliente: { nombre: "", empresa: "", atencion: "", rfc: "", ciudad: "", telefono: "", correo: "" }, opciones: [],
+    condiciones: { apartado: true, incluye: G.INCLUYE_BASE.slice(), entrega: "", traslado: "", notas: "" } });
+  const DIN = (v) => v === "" || v == null ? "" : miles(v);
+  function campo(k, et, v, o) {
+    o = o || {};
+    const tipo = o.tipo || "text", im = o.din ? ' inputmode="numeric"' : tipo === "tel" ? ' inputmode="tel"' : "";
+    return `<label class="ce-c${o.ancho ? " ce-w" : ""}"><span>${et}</span>${o.area ? `<textarea data-k="${k}" rows="${o.filas || 3}" placeholder="${esc(o.ph || "")}">${esc(v)}</textarea>`
+      : `<input data-k="${k}"${o.din ? ' data-din="1"' : ""} type="${tipo}"${im} value="${esc(o.din ? DIN(v) : v)}" placeholder="${esc(o.ph || "")}" autocomplete="off">`}</label>`;
+  }
+  function htmlCliente() {
+    const k = E.cliente, vis = (datosP().visitas || []).slice(0, 40), sol = (datosP().bandeja || []).filter((x) => !x.spam && x.tipo !== "sell_crane").slice(0, 20);
+    const ops = vis.map((v) => `<option value="v:${v.id}">${esc((v.contacto || v.cliente || "Interesado") + (v.nombre_unidad ? " · " + v.nombre_unidad : ""))}</option>`)
+      .concat(sol.map((x) => `<option value="s:${x.id}">${esc((x.nombre || "Solicitud") + (x.unidad ? " · " + x.unidad : ""))}</option>`));
+    return `<section class="ce-card"><div class="ce-h"><span class="ce-n">1</span><div><h3>¿Para quién es?</h3><p>Lo que pongas aquí sale en la portada.</p></div></div>
+      ${ops.length ? `<label class="ce-c ce-w"><span>Tomar los datos de</span><select data-tomar><option value="">Escribirlos a mano</option>${ops.join("")}</select></label>` : ""}
+      <div class="ce-g2">${campo("cliente.nombre", "Nombre o empresa *", k.nombre, { ancho: 1, ph: "Ej. Constructora del Bajío" })}
+        ${campo("cliente.atencion", "Atención (persona)", k.atencion, { ph: "Ej. Ing. Ricardo Salas" })}${campo("cliente.empresa", "Razón social", k.empresa)}
+        ${campo("cliente.rfc", "RFC", k.rfc)}${campo("cliente.ciudad", "Ciudad", k.ciudad, { ph: "Ej. León, Gto." })}
+        ${campo("cliente.telefono", "WhatsApp (10 dígitos)", k.telefono, { tipo: "tel" })}${campo("cliente.correo", "Correo", k.correo, { tipo: "email" })}</div></section>`;
+  }
+  function htmlOpcion(o, i) {
+    const multi = E.opciones.length > 1, t = G.totales(o);
+    return `<div class="ce-op" data-op="${i}"><div class="ce-op-cab">
+        <span class="ce-op-f">${(o.fotos || [])[0] ? `<img src="${esc(o.fotos[0])}" alt="">` : ic("grua")}</span>
+        <div><small>${multi ? "Opción " + G.LETRA[i] + " · " : ""}${esc(o.folio_unidad || "Grúa escrita a mano")}</small><b>${esc(o.titulo || "Grúa sin nombre")}</b>
+          <span>${o.precio ? `${mxn(o.precio)} más IVA · total ${mxn(t.total)}` : "Falta el precio"}</span></div>
+        <div class="ce-op-b">${i > 0 ? `<button type="button" class="ce-ib" data-subir="${i}" title="Subir">${ic("flecha")}</button>` : ""}<button type="button" class="ce-ib" data-quitar="${i}" title="Quitar">${ic("borrar")}</button></div></div>
+      <div class="ce-g2">${campo(`op.${i}.precio`, "Precio de la grúa, sin IVA *", o.precio, { din: 1 })}${campo(`op.${i}.titulo`, "Nombre de la grúa *", o.titulo)}</div>
+      <div class="ce-extras"><div class="ce-sub">Conceptos adicionales <small>traslado, accesorios, capacitación…</small></div>
+        ${(o.extras || []).map((x, j) => `<div class="ce-ex"><input data-k="op.${i}.extras.${j}.concepto" value="${esc(x.concepto || "")}" placeholder="Concepto" autocomplete="off">
+          <input data-k="op.${i}.extras.${j}.monto" data-din="1" inputmode="numeric" value="${esc(DIN(x.monto))}" placeholder="Monto"${x.incluido ? " disabled" : ""}>
+          <label class="ce-chk"><input type="checkbox" data-k="op.${i}.extras.${j}.incluido"${x.incluido ? " checked" : ""}>Incluido</label>
+          <button type="button" class="ce-ib" data-qex="${i}.${j}" title="Quitar">${ic("x")}</button></div>`).join("")}
+        <div class="ce-rap">${["Traslado a ", "Capacitación del operador", "Inspección especializada antes de pagar", "Eslingas y grilletes Elevant"].map((s) =>
+          `<button type="button" data-ex="${i}" data-txt="${esc(s)}">${ic("mas")}${esc(s.trim())}</button>`).join("")}</div></div>
+      <details class="ce-mas"><summary>Datos de la grúa ${ic("abajo")}</summary><div class="ce-g2">
+        ${campo(`op.${i}.tipo`, "Tipo", o.tipo)}${campo(`op.${i}.anio`, "Año", o.anio, { din: 1 })}${campo(`op.${i}.marca`, "Marca", o.marca)}${campo(`op.${i}.modelo`, "Modelo", o.modelo)}
+        ${campo(`op.${i}.capacidad`, "Capacidad (t)", o.capacidad)}${campo(`op.${i}.horometro`, "Horómetro (h)", o.horometro, { din: 1 })}
+        ${campo(`op.${i}.ubicacion`, "Dónde está", o.ubicacion, { ancho: 1 })}${campo(`op.${i}.puntos`, "Puntos revisados", o.puntos || "", { din: 1 })}
+        ${campo(`op.${i}.nota`, "Nota de esta grúa (sale en su hoja)", o.nota, { area: 1, ancho: 1, filas: 2, ph: "Ej. Incluye juego de eslingas y llantas nuevas." })}</div></details></div>`;
+  }
+  function htmlGruas() {
+    return `<section class="ce-card" data-gruas><div class="ce-h"><span class="ce-n">2</span><div><h3>${E.opciones.length > 1 ? "Las opciones" : "La grúa"}</h3><p>Hasta 3 opciones para que tu cliente compare.</p></div></div>
+      ${E.opciones.map(htmlOpcion).join("")}
+      ${E.opciones.length < 3 ? `<button type="button" class="ce-agregar" data-elegir>${ic("mas")}${E.opciones.length ? "Agregar otra opción" : "Elegir la grúa"}</button>` : ""}</section>`;
+  }
+  function htmlCond() {
+    const k = E.condiciones, todo = G.INCLUYE_TODO(E);
+    return `<section class="ce-card"><div class="ce-h"><span class="ce-n">3</span><div><h3>Condiciones</h3><p>Lo demás ya va escrito en la cotización.</p></div></div>
+      <div class="ce-c ce-w"><span>Vigencia</span><div class="ce-seg">${VIG.map((n) => `<button type="button" data-vig="${n}" aria-pressed="${E.vig === n}">${n} días</button>`).join("")}</div>
+        <small class="ce-ay">Hasta el ${esc(G.fechaLarga(E.vence))}.</small></div>
+      <label class="ce-sw"><input type="checkbox" data-k="cond.apartado"${k.apartado !== false ? " checked" : ""}><span class="ce-sw-t"></span><span><b>Ofrecer apartado</b><small>Depósito de seriedad de 2 % (mínimo ${mxn(G.APARTADO_MIN)}), se devuelve completo al entregar.</small></span></label>
+      <div class="ce-c ce-w"><span>Lo que incluye</span><div class="ce-incl">${Object.keys(todo).map((key) =>
+        `<label><input type="checkbox" data-incl="${key}"${(k.incluye || []).includes(key) ? " checked" : ""}><span>${ic(todo[key][0])}${esc(todo[key][1])}</span></label>`).join("")}</div></div>
+      ${campo("cond.entrega", "Entrega", k.entrega, { area: 1, ancho: 1, filas: 2, ph: "Si lo dejas vacío: «Entrega en (ubicación). Si la necesitas en otro lugar, cotizamos el traslado.»" })}
+      ${campo("cond.notas", "Notas para el cliente", k.notas, { area: 1, ancho: 1, filas: 3, ph: "Ej. La visita puede ser este sábado en Chihuahua o por videollamada." })}</section>`;
+  }
+  function pintarForm() {
+    const f = raiz.querySelector(".ce-form"), y = f.scrollTop;
+    f.innerHTML = htmlCliente() + htmlGruas() + htmlCond() + `<div class="ce-error oculto" role="alert"></div>`;
+    f.scrollTop = y; previa();
+  }
+  function datosDoc() {
+    const ops = E.opciones.map((o) => Object.assign({}, o, { precio: +o.precio || 0, anio: o.anio ? +o.anio : "", horometro: o.horometro ? +o.horometro : "",
+      capacidad: o.capacidad ? +String(o.capacidad).replace(",", ".") || o.capacidad : "", puntos: o.puntos ? +o.puntos : null,
+      extras: (o.extras || []).filter((x) => String(x.concepto || "").trim()).map((x) => ({ concepto: String(x.concepto).trim(), monto: x.incluido ? 0 : +x.monto || 0, incluido: !!x.incluido })) }));
+    return { folio: E.folio, version: E.version, creada: E.creada, vence: E.vence, firma: E.firma, cliente: E.cliente, opciones: ops,
+      condiciones: Object.assign({}, E.condiciones, { entrega: String(E.condiciones.entrega || "").trim(), notas: String(E.condiciones.notas || "").trim() }) };
+  }
+  function previa() {
+    clearTimeout(tPrev);
+    tPrev = setTimeout(() => {
+      const p = raiz && raiz.querySelector(".ce-zoom"); if (!p) return;
+      const d = datosDoc();
+      if (!d.opciones.length) { p.innerHTML = `<div class="ce-prev-vacio">${ic("recibo")}<b>Aquí ves la cotización mientras la armas</b><span>Empieza por elegir la grúa.</span></div>`; return; }
+      p.innerHTML = G.hojas(d); ajustarZoom();
+      const tot = raiz.querySelector("[data-tot]"); if (tot) { const t = d.opciones.map((o) => G.totales(o).total); tot.textContent = t.length > 1 ? `${t.length} opciones` : mxn(t[0]) + " con IVA"; }
+    }, 180);
+  }
+  function ajustarZoom() {
+    const pv = raiz && raiz.querySelector(".ce-prev"), z = raiz && raiz.querySelector(".ce-zoom"); if (!pv || !z) return;
+    z.style.zoom = Math.min(1, Math.max(0.3, (pv.clientWidth - 40) / 816)).toFixed(3);
+  }
+  function poner(path, val) {
+    const p = path.split("."); let o = p[0] === "op" ? E.opciones : p[0] === "cond" ? E.condiciones : E.cliente;
+    const r = p[0] === "op" ? p.slice(1) : p.slice(1);
+    for (let i = 0; i < r.length - 1; i++) o = o[isNaN(r[i]) ? r[i] : +r[i]];
+    o[r[r.length - 1]] = val;
+  }
+  function abrir(base, opts) {
+    opts = opts || {};
+    E = Object.assign(vacia(), base ? JSON.parse(JSON.stringify(base)) : {});
+    if (base && base.vence) E.vig = null;
+    E.firma = firmaDoc();
+    raiz = document.createElement("div"); raiz.className = "ce-fondo";
+    raiz.innerHTML = `<div class="ce" role="dialog" aria-modal="true" aria-label="Cotización">
+      <header class="ce-top"><button type="button" class="ce-ib ce-cerrar" data-cerrar title="Cerrar">${ic("x")}</button>
+        <div class="ce-tit"><b>${E.folio ? esc(E.folio) + " · versión " + (E.version + 1) : "Nueva cotización"}</b><span data-tot>${E.folio ? "Al guardar, tu cliente ve la versión nueva en la misma liga." : "Se guarda con folio y liga para tu cliente."}</span></div>
+        <button type="button" class="btn btn-cl btn-sm ce-solo-m" data-vprev>${ic("ojo")}<span class="ce-tx">Vista previa</span></button>
+        <button type="button" class="btn btn-yl" data-guardar><span class="ce-largo">${E.folio ? "Guardar cambios" : "Guardar cotización"}</span><span class="ce-corto">Guardar</span></button></header>
+      <div class="ce-cuerpo"><div class="ce-form"></div><div class="ce-prev"><div class="ce-zoom"></div></div></div></div>`;
+    document.body.appendChild(raiz); document.body.style.overflow = "hidden"; G.montarSprite();
+    pintarForm();
+    raiz.addEventListener("input", alEscribir); raiz.addEventListener("change", alCambiar); raiz.addEventListener("click", alClic);
+    document.addEventListener("keydown", tecla); window.addEventListener("resize", ajustarZoom);
+    if (opts.elegir) setTimeout(() => elegirGrua(), 60);
+  }
+  function cerrar() {
+    if (!raiz) return; raiz.remove(); raiz = null; E = null; document.body.style.overflow = "";
+    document.removeEventListener("keydown", tecla); window.removeEventListener("resize", ajustarZoom);
+  }
+  const tecla = (e) => { if (e.key === "Escape" && !document.querySelector(".ce-pick,.ce-comp,.hoja-fondo")) cerrar(); };
+  function alEscribir(e) {
+    const t = e.target, k = t.dataset && t.dataset.k; if (!k || t.type === "checkbox") return;
+    let v = t.value;
+    if (t.dataset.din) { const n = String(v).replace(/[^0-9.]/g, ""); v = n === "" ? "" : +n; }
+    poner(k, v);
+    if (/^op\.\d+\.(titulo|precio)$/.test(k) || /extras/.test(k)) { const i = +k.split(".")[1], c = raiz.querySelector(`[data-op="${i}"] .ce-op-cab span:not(.ce-op-f)`);
+      const o = E.opciones[i], tt = G.totales(o); if (c) c.textContent = o.precio ? `${mxn(o.precio)} más IVA · total ${mxn(tt.total)}` : "Falta el precio";
+      const b = raiz.querySelector(`[data-op="${i}"] .ce-op-cab b`); if (b && k.endsWith("titulo")) b.textContent = o.titulo || "Grúa sin nombre"; }
+    previa();
+  }
+  function alCambiar(e) {
+    const t = e.target;
+    if (t.dataset.din && t.value) { const n = String(t.value).replace(/[^0-9.]/g, ""); if (n) t.value = miles(+n); }
+    if (t.matches("[data-tomar]")) return tomar(t.value);
+    if (t.matches("[data-incl]")) { E.condiciones.incluye = [...raiz.querySelectorAll("[data-incl]:checked")].map((x) => x.dataset.incl); return previa(); }
+    if (t.type === "checkbox" && t.dataset.k) { poner(t.dataset.k, t.checked); if (/incluido$/.test(t.dataset.k)) return pintarForm(); previa(); }
+  }
+  function alClic(e) {
+    const t = e.target.closest("button,[data-cerrar]"); if (!t) return;
+    if (t.matches("[data-cerrar]")) return cerrar();
+    if (t.matches("[data-guardar]")) return guardar(t);
+    if (t.matches("[data-vprev]")) { raiz.classList.toggle("ver-prev"); t.innerHTML = raiz.classList.contains("ver-prev") ? `${ic("editar")}<span class="ce-tx">Editar</span>` : `${ic("ojo")}<span class="ce-tx">Vista previa</span>`; return ajustarZoom(); }
+    if (t.matches("[data-elegir]")) return elegirGrua();
+    if (t.matches("[data-vig]")) { E.vig = +t.dataset.vig; E.vence = sumaDias(E.vig); return pintarForm(); }
+    if (t.matches("[data-quitar]")) { E.opciones.splice(+t.dataset.quitar, 1); return pintarForm(); }
+    if (t.matches("[data-subir]")) { const i = +t.dataset.subir; [E.opciones[i - 1], E.opciones[i]] = [E.opciones[i], E.opciones[i - 1]]; return pintarForm(); }
+    if (t.matches("[data-ex]")) { const o = E.opciones[+t.dataset.ex]; if ((o.extras || []).length >= 8) return avisar("Hasta 8 conceptos por grúa.");
+      const s = t.dataset.txt; (o.extras = o.extras || []).push({ concepto: s, monto: "", incluido: /Inspección/.test(s) }); pintarForm();
+      const ins = raiz.querySelectorAll(`[data-k^="op.${t.dataset.ex}.extras."][data-k$=".concepto"]`), u = ins[ins.length - 1];
+      if (u) { u.focus(); u.setSelectionRange(u.value.length, u.value.length); } return; }
+    if (t.matches("[data-qex]")) { const [i, j] = t.dataset.qex.split(".").map(Number); E.opciones[i].extras.splice(j, 1); return pintarForm(); }
+  }
+  function tomar(v) {
+    if (!v) return; const [tp, id] = v.split(":"), D = datosP();
+    if (tp === "v") { const x = (D.visitas || []).find((y) => y.id === id) || {};
+      Object.assign(E.cliente, { nombre: x.empresa || x.cliente || x.contacto || E.cliente.nombre, atencion: x.contacto || x.cliente || "", empresa: x.empresa || "", rfc: x.rfc || E.cliente.rfc, telefono: tel10(x.telefono) });
+      E.lead_ref = "interesado:" + id; if (x.unidad && !E.opciones.some((o) => o.folio_unidad === x.unidad)) return agregarPorFolio(x.unidad); }
+    if (tp === "s") { const x = (D.bandeja || []).find((y) => y.id === id) || {};
+      Object.assign(E.cliente, { nombre: x.empresa || x.nombre || E.cliente.nombre, atencion: x.nombre || "", empresa: x.empresa || "", telefono: tel10(x.telefono), correo: x.correo || "" });
+      E.lead_ref = "solicitud:" + id; }
+    pintarForm();
+  }
+  async function agregarPorFolio(folio) {
+    const inv = await inventario(), it = inv.find((y) => (y.x && y.x.folio === folio) || (y.u && y.u.folio === folio));
+    if (it && E.opciones.length < 3) { const o = opcionDe(it); E.opciones.push(o); pintarForm(); await completarDeFicha(o); if (E) pintarForm(); } else pintarForm();
+  }
+  async function elegirGrua() {
+    const inv = await inventario(), ya = new Set(E.opciones.map((o) => o.folio_unidad));
+    const p = document.createElement("div"); p.className = "ce-pick";
+    p.innerHTML = `<div class="ce-pick-c" role="dialog" aria-label="Elegir grúa"><div class="ce-pick-t"><div><h3>Elige la grúa</h3><p>Del inventario, con sus fotos, ficha y precio. O escríbela si aún no está en el sitio.</p></div>
+        <button type="button" class="ce-ib" data-x>${ic("x")}</button></div>
+      <div class="ce-pick-g">${inv.map((it, k) => { const o = opcionDe(it), usado = ya.has(o.folio_unidad);
+        return `<button type="button" class="ce-u" data-i="${k}"${usado ? " disabled" : ""}><span class="ce-u-f">${o.fotos[0] ? `<img src="${esc(o.fotos[0])}" alt="" loading="lazy">` : ic("grua")}</span>
+          <span class="ce-u-t"><small>${esc(o.tipo || "Grúa")}${o.ubicacion ? " · " + esc(o.ubicacion) : ""}</small><b>${esc(o.titulo)}</b>
+          <em>${o.precio ? mxn(o.precio) + " más IVA" : "Sin precio en el sitio"}${usado ? " · ya está en la cotización" : ""}</em></span></button>`; }).join("")}
+        <button type="button" class="ce-u ce-u-mano" data-mano><span class="ce-u-f">${ic("editar")}</span><span class="ce-u-t"><small>Una grúa que no está en el sitio</small><b>Escribir los datos</b><em>Nombre, tipo, año, precio…</em></span></button></div></div>`;
+    document.body.appendChild(p);
+    const fuera = () => p.remove();
+    p.addEventListener("click", async (e) => {
+      if (e.target === p || e.target.closest("[data-x]")) return fuera();
+      if (e.target.closest("[data-mano]")) { fuera(); E.opciones.push({ titulo: "", tipo: "", precio: "", fotos: [], extras: [], ficha: [] }); pintarForm();
+        const d = raiz.querySelectorAll(".ce-mas"); if (d.length) d[d.length - 1].open = true;
+        const i = raiz.querySelector(`[data-k="op.${E.opciones.length - 1}.titulo"]`); if (i) i.focus(); return; }
+      const b = e.target.closest("[data-i]"); if (!b || b.disabled) return;
+      fuera(); const o = opcionDe(inv[+b.dataset.i]); E.opciones.push(o); pintarForm();
+      await completarDeFicha(o); if (E) pintarForm();
+    });
+  }
+  async function guardar(btn) {
+    const d = datosDoc(), err = raiz.querySelector(".ce-error");
+    const falta = !String(d.cliente.nombre || "").trim() ? "Escribe para quién es la cotización." : !d.opciones.length ? "Elige al menos una grúa."
+      : d.opciones.some((o) => !String(o.titulo || "").trim()) ? "A una grúa le falta el nombre." : d.opciones.some((o) => !(o.precio > 0)) ? "A una grúa le falta el precio." : "";
+    if (falta) { err.textContent = falta; err.classList.remove("oculto"); err.scrollIntoView({ block: "center", behavior: "smooth" }); return; }
+    err.classList.add("oculto"); btn.disabled = true; const t0 = btn.innerHTML; btn.textContent = "Guardando…";
+    const cli = Object.fromEntries(Object.entries(d.cliente).map(([k, v]) => [k, String(v || "").trim()]).filter(([, v]) => v));
+    if (cli.telefono) cli.telefono = tel10(cli.telefono);
+    try {
+      const r = await comando("cotizacion_guardar", { p_id: E.id, p_cliente: cli, p_opciones: d.opciones, p_condiciones: d.condiciones, p_vence: E.vence,
+        p_lead_ref: E.lead_ref, p_firma: firmaDoc() }, llaveNueva());
+      const c = Object.assign({}, d, { id: r.id, folio: r.folio, token: r.token, version: r.version, cliente: cli });
+      cerrar(); vista.pestana = "cotizaciones"; vista.elegida = true; await cargar(); compartir(c, true);
+    } catch (e) { err.textContent = e.message; err.classList.remove("oculto"); btn.disabled = false; btn.innerHTML = t0; }
+  }
+
+  // ---- Mandar al cliente ------------------------------------------------------
+  function compartir(c, nueva) {
+    const liga = LIGA + c.token, msg = G.mensajeWA(c, liga), t = tel10((c.cliente || {}).telefono);
+    const p = document.createElement("div"); p.className = "ce-comp";
+    p.innerHTML = `<div class="ce-comp-c" role="dialog" aria-label="Mandar cotización">
+      <div class="ce-comp-ok">${ic(nueva ? "ok" : "enviar")}<div><b>${nueva ? `Cotización ${esc(c.folio)} lista` : `Mandar ${esc(c.folio)}`}</b><span>${esc((c.cliente || {}).nombre || "")}</span></div>
+        <button type="button" class="ce-ib" data-x>${ic("x")}</button></div>
+      <p class="ce-comp-n">Tu cliente la abre en su celular, con fotos, desglose y PDF. Te avisamos por correo cuando la abra y cuando elija una grúa.</p>
+      <div class="ce-msg"><small>Mensaje para WhatsApp</small><pre>${esc(msg)}</pre></div>
+      <div class="ce-comp-b">${t ? `<a class="btn btn-yl" href="https://wa.me/52${t}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">${ic("wa")}Mandar por WhatsApp</a>` : ""}
+        <button type="button" class="btn ${t ? "btn-cl" : "btn-yl"}" data-copiar="msg">${ic("copiar")}Copiar mensaje</button>
+        <button type="button" class="btn btn-cl" data-copiar="liga">${ic("liga")}Copiar liga</button>
+        <a class="btn btn-cl" href="${liga}" target="_blank" rel="noopener">${ic("abrir")}Ver como cliente</a>
+        <a class="btn btn-cl" href="${liga}&pdf=1" target="_blank" rel="noopener">${ic("bajar")}PDF</a></div></div>`;
+    document.body.appendChild(p);
+    p.addEventListener("click", async (e) => {
+      if (e.target === p || e.target.closest("[data-x]")) return p.remove();
+      const b = e.target.closest("[data-copiar]"); if (b) avisar((await copiar(b.dataset.copiar === "msg" ? msg : liga)) ? "Copiado." : "No se pudo copiar.");
+    });
+  }
+
+  // ---- Acciones del panel --------------------------------------------------------
+  Object.assign(ACCIONES, {
+    cotizar: () => abrir(null, { elegir: true }),
+    cotizar_lead: (id) => { abrir(null); tomar("v:" + id); },
+    cot_editar: (id) => { const c = cotDe(id); if (c) abrir(c); },
+    cot_duplicar: (id) => { const c = cotDe(id); if (!c) return;
+      abrir(Object.assign({}, c, { id: null, folio: null, version: 1, creada: G.hoyISO(), vence: sumaDias(15), vig: 15, elegida: null, lead_ref: c.lead_ref })); E.vig = 15; pintarForm(); },
+    cot_compartir: (id) => { const c = cotDe(id); if (c) compartir(c, false); },
+    cot_pdf: (id) => { const c = cotDe(id); if (c) window.open(LIGA + c.token + "&pdf=1", "_blank", "noopener"); },
+    cot_estado: (id) => { const c = cotDe(id); if (!c) return;
+      hoja({ titulo: "Estado de la cotización", nota: `${esc(c.folio)} · ${esc((c.cliente || {}).nombre || "")}. Si la cancelas, la liga deja de mostrarla.`,
+        campos: [{ nombre: "e", etiqueta: "Estado", tipo: "opciones", requerido: true, valor: c.estado === "vencida" ? "vigente" : c.estado,
+          opciones: [{ v: "vigente", t: "Vigente", d: "Tu cliente la ve y puede elegir." }, { v: "aceptada", t: "Aceptada", d: "El cliente dijo que sí: sigue la visita o el apartado." },
+            { v: "cancelada", t: "Cancelada", d: "Ya no aplica. La liga avisa que no está vigente." }] }],
+        boton: "Guardar", enviar: async (v, k) => { await comando("cotizacion_estado", { p_id: c.id, p_estado: v.e, p_firma: firma() }, k); return "Estado guardado."; } }); },
+  });
+
+  // Desde el correo de aviso: gruaxpert.com.mx/panel/#cotizaciones
+  const pintar0 = pintar;
+  let primera = true;
+  pintar = function (p) {
+    if (primera && p && p.perfil === "interno" && location.hash === "#cotizaciones") { primera = false; vista.pestana = "cotizaciones"; vista.elegida = true; history.replaceState(null, "", location.pathname); }
+    return pintar0(p);
+  };
+})();
+
+// GX_COT_FIN
+
 // Si la liga se abre en una pestaña donde el panel ya estaba abierto, sólo
 // cambia el #: se recarga para leer el código.
 addEventListener("hashchange", () => { if (/recuperar=/.test(location.hash)) location.reload(); });

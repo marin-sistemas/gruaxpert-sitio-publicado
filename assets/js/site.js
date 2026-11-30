@@ -288,15 +288,22 @@ var k=e.target.closest("[data-k]");if(k){var c=k.dataset.k,v=calc[c]+parseFloat(
 document.addEventListener("keydown",function(e){if(e.key==="Escape"&&abierto)cierra();});
 window.addEventListener("pageshow",function(e){if(e.persisted&&abierto)cierra();});
 })();
-/* GX_CF · contacto flotante: aparece al bajar de la portada, se hace a un lado mientras lees
-   y regresa al detenerte o al subir; se oculta cuando el pie (con los mismos contactos) está a la vista. */
+/* GX_CF · contacto flotante: aparece al bajar de la portada, se oculta cuando el pie (con los
+   mismos contactos) está a la vista y cambia a tono oscuro sobre secciones oscuras. */
 (function(){"use strict";var c=document.querySelector(".cf");if(!c)return;
-var pie=document.querySelector("footer"),enPie=false,ultimo=window.scrollY,t=0;
+var pie=document.querySelector("footer"),enPie=false,pend=false;
 function umbral(){return Math.min(window.innerHeight*0.6,520);}
-function pinta(){var y=window.scrollY;c.classList.toggle("ver",y>umbral()&&!enPie);}
-addEventListener("scroll",function(){var y=window.scrollY,d=y-ultimo;ultimo=y;pinta();
-  if(d>4)c.classList.add("quieto");else if(d<-4)c.classList.remove("quieto");
-  clearTimeout(t);t=setTimeout(function(){c.classList.remove("quieto");},900);},{passive:true});
+function rgb(s){var m=String(s).match(/rgba?\(([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)(?:[ ,/]+([\d.]+))?/);return m?{r:+m[1],g:+m[2],b:+m[3],a:m[4]==null?1:+m[4]}:null;}
+function fondoOscuro(){var r=c.getBoundingClientRect(),n=0;[0.2,0.5,0.8].forEach(function(f){if(oscuroEn(Math.max(2,r.left-6),r.top+r.height*f))n++;});return n>=2;}
+function oscuroEn(x,y){var el=document.elementFromPoint(x,y);
+  while(el&&el!==document.documentElement){var cs=getComputedStyle(el),k=rgb(cs.backgroundColor);
+    if(k&&k.a>0.5)return(0.2126*k.r+0.7152*k.g+0.0722*k.b)<110;
+    if(cs.backgroundImage&&cs.backgroundImage!=="none"){var g=rgb(cs.backgroundImage);if(g)return(0.2126*g.r+0.7152*g.g+0.0722*g.b)<110;if(/url\(/.test(cs.backgroundImage))return true;}
+    if(el.tagName==="IMG"||el.tagName==="VIDEO")return true;el=el.parentElement;}
+  return false;}
+function pinta(){pend=false;var v=window.scrollY>umbral()&&!enPie;c.classList.toggle("ver",v);if(v)c.classList.toggle("oscuro",fondoOscuro());}
+addEventListener("scroll",function(){if(!pend){pend=true;requestAnimationFrame(pinta);}},{passive:true});
+addEventListener("resize",pinta,{passive:true});
 if(pie&&"IntersectionObserver"in window)new IntersectionObserver(function(e){enPie=e[0].isIntersecting;pinta();},{threshold:0.05}).observe(pie);
 pinta();
 /* Conteo de grúas en el encabezado (antes lo hacía el botón de la X). */

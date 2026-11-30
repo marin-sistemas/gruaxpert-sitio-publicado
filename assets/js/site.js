@@ -288,6 +288,22 @@ var k=e.target.closest("[data-k]");if(k){var c=k.dataset.k,v=calc[c]+parseFloat(
 document.addEventListener("keydown",function(e){if(e.key==="Escape"&&abierto)cierra();});
 window.addEventListener("pageshow",function(e){if(e.persisted&&abierto)cierra();});
 })();
+/* GX_CF · contacto flotante: aparece al bajar de la portada, se hace a un lado mientras lees
+   y regresa al detenerte o al subir; se oculta cuando el pie (con los mismos contactos) está a la vista. */
+(function(){"use strict";var c=document.querySelector(".cf");if(!c)return;
+var pie=document.querySelector("footer"),enPie=false,ultimo=window.scrollY,t=0;
+function umbral(){return Math.min(window.innerHeight*0.6,520);}
+function pinta(){var y=window.scrollY;c.classList.toggle("ver",y>umbral()&&!enPie);}
+addEventListener("scroll",function(){var y=window.scrollY,d=y-ultimo;ultimo=y;pinta();
+  if(d>4)c.classList.add("quieto");else if(d<-4)c.classList.remove("quieto");
+  clearTimeout(t);t=setTimeout(function(){c.classList.remove("quieto");},900);},{passive:true});
+if(pie&&"IntersectionObserver"in window)new IntersectionObserver(function(e){enPie=e[0].isIntersecting;pinta();},{threshold:0.05}).observe(pie);
+pinta();
+/* Conteo de grúas en el encabezado (antes lo hacía el botón de la X). */
+if(window.gxCat&&window.matchMedia("(max-width:899px)").matches){var ok=false;try{ok=!!sessionStorage.getItem("gx-cat-v1");}catch(e){}
+ if(ok||location.pathname==="/gruas/")window.gxCat().then(function(us){if(!us||!us.length)return;var n=us.length;
+  [].forEach.call(document.querySelectorAll(".hd-cnt b"),function(b){b.textContent=n;});[].forEach.call(document.querySelectorAll(".hd-cnt"),function(a){a.lastChild.textContent=n===1?" grúa a la venta":" grúas a la venta";});}).catch(function(){});}
+})();
 /* GX_RASTREO · 30 nov 2026: de qué anuncio o buscador llegó cada visita, y qué
    hizo (WhatsApp, llamada, formulario). Código de visita al azar de 4 letras;
    sin datos personales. Las visitas del equipo (gx_interno) no cuentan. */

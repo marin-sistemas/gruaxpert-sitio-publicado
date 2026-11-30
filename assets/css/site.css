@@ -580,3 +580,21 @@ img{color:transparent}
 .hvende-l .ic{width:18px;height:18px;flex:none;margin-top:2px;color:var(--azul)}
 .hvende .btn-row{margin-top:var(--e5)}
 @media (min-width:860px){.hvende{grid-template-columns:320px minmax(0,1fr);gap:var(--e7);padding:var(--e6) var(--e7)}.hvende-img{max-width:none}.hvende .btn{width:auto}}
+/* GX_CF · 30 nov 2026: contacto flotante (WhatsApp, llamar, correo) en lugar del botón de la X */
+.globo,.gl-velo{display:none!important}
+.cf{display:none}
+@media (max-width:899px){
+.cf{display:flex;flex-direction:column;gap:2px;position:fixed;z-index:70;right:12px;bottom:calc(20px + env(safe-area-inset-bottom,0px) + var(--tapa,0px));padding:4px;background:#fff;border-radius:17px;
+  box-shadow:0 10px 28px rgba(4,30,70,.16),0 2px 6px rgba(4,30,70,.08),0 0 0 1px rgba(4,53,109,.06);
+  opacity:0;transform:translateX(calc(100% + 16px));pointer-events:none;transition:transform .38s cubic-bezier(.2,.8,.2,1),opacity .25s}
+.cf.ver{opacity:1;transform:none;pointer-events:auto}
+.cf.ver.quieto{transform:translateX(calc(100% - 22px));opacity:.92}
+.cf-b{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;color:var(--azul);-webkit-tap-highlight-color:transparent;transition:background .2s,transform .15s}
+.cf-b:active{transform:scale(.92);background:#EEF3F9}
+.cf-b svg{width:21px;height:21px;fill:currentColor;stroke:none}
+.cf-wa{background:#E6F6EC;color:#14954B}
+.cf-b[hidden]{display:none}
+body.escribiendo .cf,body.ib-on .cf,body:has(.menu-movil:not([hidden])) .cf{opacity:0;pointer-events:none;transform:translateX(calc(100% + 16px))}
+}
+@media (max-width:899px) and (prefers-reduced-motion:reduce){.cf{transition:opacity .2s}.cf.ver.quieto{transform:none}}
+@media print{.cf{display:none!important}}

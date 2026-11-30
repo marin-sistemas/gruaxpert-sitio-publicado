@@ -620,7 +620,7 @@ body.app-interno .marco{max-width:1320px}
 .app-main .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
 @media (min-width:640px){.app-main .kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (min-width:1240px){.app-main .kpis{grid-template-columns:repeat(6,minmax(0,1fr))}.app-main .kpi b{font-size:32px}}
-.cajon .det>.arriba{display:none}
+.cajon .det>.arriba,.cajon .rc>.rc-cab{display:none}
 .cajon .det>.cifras{margin-top:0!important}
 .cifras.dos{grid-template-columns:repeat(2,minmax(0,1fr))}
 .tablero{align-items:start}
@@ -2182,7 +2182,7 @@ function seccionHoy(d, p, oc) {
   const kp = (k, ic, cls, t, n, navy) => `<button type="button" class="kpi kpi-btn${navy ? " navy" : ""}" data-tab="${k}"><span class="ic ${cls}"><svg><use href="#${ic}"/></svg></span><small>${t}</small><b>${n}</b></button>`;
   const cols = colsTablero(d);
   return `<section class="sec${oc}" data-panel="hoy">
-    <div class="hoy-saludo aparece"><h1>${saludoHora()}, ${esc(primerNombre(p.nombre))}.</h1>
+    <div class="hoy-saludo aparece"><h1>${saludoHora()}, ${esc(firma())}.</h1>
       <p>${items.length ? `Tienes ${items.length} pendiente${items.length > 1 ? "s" : ""}. Empieza por los de arriba.` : "Todo al día."}</p>
       <div class="barra-acciones"><button class="btn btn-yl btn-sm" data-accion="recibir">Recibir unidad</button><button class="btn btn-cl btn-sm" data-accion="contacto">Registrar contacto</button><button class="btn btn-cl btn-sm" data-accion="busqueda">Registrar búsqueda</button></div></div>
     <div class="kpis aparece">${kp("bandeja", "i-bandeja", "", "Por contestar", c.bandeja, true)}${kp("recepcion", "i-carpeta", "na", "Grúas por revisar", c.recepcion)}${kp("unidades", "i-escudo", "ve", "Grúas en inventario", c.unidades)}${kp("interesados", "i-cal", "", "Visitas próximas", proxV)}${kp("ofertas", "i-etiqueta", "vi", "Ofertas por responder", c.ofertas)}${kp("operaciones", "i-recibo", "ve", "Operaciones activas", c.operaciones)}</div>

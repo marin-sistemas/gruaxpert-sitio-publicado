@@ -1,8 +1,8 @@
 {
-  "built_at": "2026-11-30T05:37:43+00:00",
+  "built_at": "2026-11-30T05:42:26+00:00",
   "pages": 29,
   "listings": 3,
   "css_fingerprint": "bb12e9e5",
   "js_fingerprint": "1631049a",
-  "nota": "Deploy 100: panel con menú por secciones, Hoy, expediente de cada grúa, tablero, buscador, filtros, mensajes listos y bitácora con seguimientos"
+  "nota": "Deploy 101: saludo con el nombre de quien atiende; expediente sin encabezado repetido"
 }

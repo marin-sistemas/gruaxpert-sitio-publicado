@@ -1,0 +1,3336 @@
+
+(() => {
+"use strict";
+
+// ---- Configuración pública (la clave publicable no es secreta) -------
+const SB  = "https://ybnkmqvrawbgpimtsese.supabase.co";
+const PUB = "sb_publishable_EN3AQB3GdgZYS-jnwKODgA_egpBCMXa";
+const WA  = "525659002924";
+const SESION = "gx_panel_sesion";
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const mxn = (n) => n == null ? "—" : new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN", maximumFractionDigits: 0 }).format(n);
+const fecha = (s, conHora) => {
+  if (!s) return "—";
+  const d = new Date(s.length === 10 ? s + "T12:00:00" : s);
+  const o = { day: "numeric", month: "short" };
+  if (d.getFullYear() !== new Date().getFullYear()) o.year = "numeric";
+  if (conHora) { o.hour = "numeric"; o.minute = "2-digit"; }
+  // La hora no se parte en dos renglones («10:45 / p.m.»).
+  return d.toLocaleString("es-MX", o).replace(".", "").replace(/(\d) ([ap])/g, "$1\u00a0$2").replace(/([ap])\. m\./g, "$1.\u00a0m.");
+};
+// Un folio no se parte en el guion.
+const fol = (f) => `<span class="nw">${esc(f)}</span>`;
+const hace = (s) => {
+  const m = Math.round((Date.now() - new Date(s)) / 60000);
+  if (m < 60) return `hace ${Math.max(m, 1)} min`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `hace ${h} h`;
+  const d = Math.round(h / 24);
+  return `hace ${d} día${d === 1 ? "" : "s"}`;
+};
+const wa = (tel, texto) => {
+  const d = String(tel || "").replace(/\D/g, "").slice(-10);
+  return d.length === 10 ? `https://wa.me/52${d}?text=${encodeURIComponent(texto || "")}` : null;
+};
+const FAMILIA = { rough_terrain: "Todo terreno", telescopic: "Telescópica", titan: "Titán",
+                  articulated_hiab: "Articulada", carry_deck: "Carry deck" };
+const TIPO = { visit_request: "Quiere visitar", looking_for: "Busca una grúa",
+               configuration: "No sabe qué grúa", sell_crane: "Quiere vender", unit_interest: "Interés en unidad" };
+
+$("#ayuda-wa").href = `https://wa.me/${WA}?text=${encodeURIComponent("Hola, necesito acceso a mi panel de GrúaXpert.")}`;
+
+// ---- Sesión --------------------------------------------------------
+let sesion = null;
+try { sesion = JSON.parse(localStorage.getItem(SESION) || "null"); } catch (e) { sesion = null; }
+const guardar = (s) => { sesion = s; try { s ? localStorage.setItem(SESION, JSON.stringify(s)) : localStorage.removeItem(SESION); } catch (e) {} };
+
+async function auth(grant, body) {
+  const r = await fetch(`${SB}/auth/v1/token?grant_type=${grant}`, {
+    method: "POST", headers: { apikey: PUB, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error_code === "invalid_credentials" || j.error === "invalid_grant"
+    ? "Correo o contraseña incorrectos." : (j.msg || j.error_description || "No pudimos entrar. Intenta de nuevo."));
+  return { access: j.access_token, refresh: j.refresh_token, vence: Date.now() + (j.expires_in - 60) * 1000 };
+}
+async function token() {
+  if (!sesion) throw new Error("sin sesión");
+  if (Date.now() > sesion.vence) guardar(await auth("refresh_token", { refresh_token: sesion.refresh }));
+  return sesion.access;
+}
+async function comando(command, args, llave) {
+  if (demo && !esSitio && window.GX_DEMO) return demoComando(command, args);
+  const r = await fetch(`${SB}/functions/v1/gx-command`, {
+    method: "POST",
+    headers: { Authorization: "Bearer " + await token(), "Content-Type": "application/json" },
+    body: JSON.stringify(llave ? { command, args: args || {}, idempotency_key: llave } : { command, args: args || {} }) });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401) { guardar(null); throw new Error("Tu sesión terminó. Vuelve a entrar."); }
+  if (!r.ok) throw new Error(j.error || "No pudimos cargar tu panel.");
+  return j.result;
+}
+
+// ---- Vista previa sin sesión (sólo fuera del dominio real) ----------
+const demo = new URLSearchParams(location.search).get("demo");
+const esSitio = /(^|\.)gruaxpert\.com\.mx$/.test(location.hostname);
+
+// En la vista previa sólo se puede mirar: expedientes y revisiones vienen
+// guardados con los datos de prueba; nada se registra.
+function demoComando(command, args) {
+  const l = (window.GX_DEMO.lecturas || {})[command + ":" + ((args || {}).p_deal_id || (args || {}).p_asset_id || "")];
+  if (l) return Promise.resolve(l);
+  return Promise.reject(new Error("Vista previa: aquí se puede mirar todo, pero no se guarda nada."));
+}
+
+// ---- Flujo ---------------------------------------------------------
+function mostrarEntrada(msg) {
+  $("#panel").classList.add("oculto");
+  $("#entrada").classList.remove("oculto");
+  const e = $("#error");
+  e.textContent = msg || ""; e.classList.toggle("oculto", !msg);
+}
+async function cargar() {
+  if (demo && !esSitio && window.GX_DEMO && window.GX_DEMO[demo]) { ultimo = window.GX_DEMO[demo]; return pintar(ultimo); }
+  if (!sesion) return mostrarEntrada();
+  $("#contenido").innerHTML = `<div class="vacio" style="margin-top:20px">Cargando tu panel…</div>`;
+  $("#entrada").classList.add("oculto"); $("#panel").classList.remove("oculto");
+  try { ultimo = await comando("mi_panel");
+    if (vista.expediente) await abrirExpediente(vista.expediente);
+    else if (vista.revision) await abrirRevision(vista.revision);
+    else pintar(ultimo); }
+  catch (err) { if (!sesion) mostrarEntrada(err.message); else $("#contenido").innerHTML = `<div class="vacio" style="margin-top:20px">${esc(err.message)}</div>`; }
+}
+$("#form-entrar").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const b = $("#btn-entrar"); b.disabled = true; b.textContent = "Entrando…";
+  try { guardar(await auth("password", { email: $("#correo").value.trim(), password: $("#clave").value })); $("#clave").value = ""; await cargar(); }
+  catch (err) { mostrarEntrada(err.message); }
+  finally { b.disabled = false; b.textContent = "Entrar"; }
+});
+$("#btn-salir").addEventListener("click", () => { guardar(null); if (demo) location.search = ""; else mostrarEntrada(); });
+$("#btn-recargar").addEventListener("click", cargar);
+
+// ---- Pintado común -------------------------------------------------
+let ultimo = null;
+const vista = { pestana: "bandeja", expediente: null, revision: null };
+const PERFIL = { interno: "Equipo GrúaXpert", vendedor: "Vendes con nosotros", comprador: "Compras con nosotros", inspector: "Inspección" };
+function pintar(p) {
+  $("#entrada").classList.add("oculto"); $("#panel").classList.remove("oculto");
+  $("#quien-nombre").textContent = p.nombre || "";
+  $("#quien-perfil").textContent = PERFIL[p.perfil] || "";
+  $("#aviso-prueba").classList.toggle("oculto", !p.prueba);
+  const v = { interno: vInterno, vendedor: vVendedor, comprador: vComprador, inspector: vInspector }[p.perfil];
+  $("#contenido").innerHTML = v ? v(p.datos || {}, p) : `<div class="vacio">Tu cuenta no tiene panel asignado.</div>`;
+  document.body.classList.toggle("app-interno", p.perfil === "interno");
+  $("#btn-firma").classList.toggle("oculto", p.perfil !== "interno");
+  if (p.perfil === "interno") { $("#btn-firma").textContent = "Atiende: " + firma(); activarApp(); }
+  // 14 nov 2026: este navegador es del equipo; el sitio deja de contar
+  // sus clics como conversión de Ads (ver conversion() en site.js).
+  if (p.perfil === "interno") { try { localStorage.setItem("gx_interno", "1"); } catch (e) {} }
+  activarAcciones();
+  if (p.perfil === "interno" && vista.unidad) abrirUnidad(vista.unidad);
+}
+// Con volumen (decenas de interesados) cada pestaña larga lleva buscador y
+// enseña doce; «Ver todos» o buscar muestran el resto.
+const LISTA_CORTA = 12;
+function activarListas() {
+  document.querySelectorAll("#contenido section[data-panel]").forEach((sec) => {
+    const tarjetas = [...sec.querySelectorAll(":scope > .rejilla > article")];
+    if (tarjetas.length <= LISTA_CORTA) return;
+    const cab = document.createElement("div"); cab.className = "lista-cab";
+    cab.innerHTML = `<label class="campo lista-busca"><span>Buscar en ${tarjetas.length}</span>
+      <input type="search" placeholder="Nombre, empresa, unidad o folio" autocomplete="off"></label>
+      <button class="btn btn-cl btn-sm lista-todos" type="button">Ver los ${tarjetas.length}</button>`;
+    sec.prepend(cab);
+    const input = cab.querySelector("input"), todos = cab.querySelector(".lista-todos");
+    let abierta = false;
+    const aplicar = () => {
+      const q = input.value.trim().toLowerCase();
+      tarjetas.forEach((t, i) => t.classList.toggle("oculto",
+        q ? !t.textContent.toLowerCase().includes(q) : (!abierta && i >= LISTA_CORTA)));
+      todos.classList.toggle("oculto", abierta || Boolean(q));
+    };
+    input.addEventListener("input", aplicar);
+    todos.addEventListener("click", () => { abierta = true; aplicar(); });
+    aplicar();
+  });
+}
+// El primer nombre, sin el título («Ing.», «Lic.»): «Hola, Adriana.»
+const primerNombre = (n) => { const p = String(n || "").trim().split(/\s+/); return (p.length > 1 && /\.$/.test(p[0]) ? p[1] : p[0]).replace(/\.$/, ""); };
+// El paso de «ahora» es el siguiente al último hecho. Un paso anterior que
+// sigue sin hacerse (p. ej. documentos de una grúa ya publicada en vitrina)
+// dice «Falta», no se marca como el actual.
+function ruta(pasos) {
+  let ult = -1; pasos.forEach((x, k) => { if (x.listo) ult = k; });
+  const i = pasos.findIndex((x, k) => !x.listo && k > ult);
+  return `<ol class="ruta">${pasos.map((x, k) =>
+    `<li class="${x.listo ? "listo" : k === i ? "ahora" : k < ult ? "falta" : ""}"><span class="pt">${x.listo ? "✓" : k + 1}</span>${esc(x.paso)}</li>`).join("")}</ol>`;
+}
+function ayudaFinal(texto) {
+  return `<section class="pie-ayuda"><div class="oscura"><div><h3>¿Dudas? Te contestamos hoy.</h3>
+    <p style="margin-top:6px">Escríbenos por WhatsApp y te atiende una persona del equipo.</p></div>
+    <a class="btn btn-yl" href="https://wa.me/${WA}?text=${encodeURIComponent(texto)}"><svg><use href="#i-wa"/></svg>Escribir por WhatsApp</a></div></section>`;
+}
+
+// ---- Ilustración de cada tipo de grúa -------------------------------
+// La misma pieza que build.py dibuja en el sitio (ilustracion()): volumen
+// con luz arriba a la izquierda, rines con birlos y gancho con su bloque.
+// Cada llamada usa ids propios para sus degradados.
+let iluN = 0;
+const ILU_TIPO = { articulated_hiab: "articulada", titan: "titan", telescopic: "telescopica", rough_terrain: "todo_terreno", carry_deck: "carry_deck" };
+function ilu(fam) {
+  const k = "p" + (++iluN), f = ILU_TIPO[fam] || fam;
+  const C = `url(#${k}c)`, S = `url(#${k}s)`, V = `url(#${k}v)`, Y = `url(#${k}y)`;
+  const R = (x, y, w, h, rx, col) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="${col}"/>`;
+  const brillo = (x, y, w) => `<rect x="${x}" y="${y}" width="${w}" height="2" rx="1" fill="#fff" fill-opacity=".9"/>`;
+  const L = (x1, y1, x2, y2, col, w) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="${w}" stroke-linecap="round"/>`;
+  const pluma = (x1, y1, x2, y2, w) => L(x1, y1, x2, y2, S, w + 2) + L(x1, y1 - 1, x2, y2 - 1, C, w) + L(x1, y1 - w / 2 + 1.5, x2, y2 - w / 2 + 1.5, "#fff", 1.2);
+  const rueda = (x, y, r) => {
+    let b = "";
+    for (let i = 0; i < 5; i++) b += `<circle cx="${(x + Math.cos(i * 1.2566 - 1.57) * r * .28).toFixed(1)}" cy="${(y + Math.sin(i * 1.2566 - 1.57) * r * .28).toFixed(1)}" r="${(r * .06).toFixed(1)}" fill="#7D8DA8"/>`;
+    return `<circle cx="${x}" cy="${y}" r="${r}" fill="url(#${k}r)"/><circle cx="${x}" cy="${y}" r="${(r * .5).toFixed(1)}" fill="#E2E9F4"/>`
+      + `<circle cx="${x}" cy="${y}" r="${(r * .5).toFixed(1)}" fill="none" stroke="#B9C7DD" stroke-width="1.5"/>${b}<circle cx="${x}" cy="${y}" r="${(r * .14).toFixed(1)}" fill="#9AA9C2"/>`;
+  };
+  const gancho = (x, y1, y2) => L(x - 1.5, y1, x - 1.5, y2, "#C9D4E6", 1.2) + L(x + 1.5, y1, x + 1.5, y2, "#C9D4E6", 1.2) + R(x - 6, y2, 12, 9, 3, Y)
+    + `<path d="M${x} ${y2 + 9} v4 a4 4 0 1 0 4 4" fill="none" stroke="#C9D4E6" stroke-width="2.4" stroke-linecap="round"/>`;
+  const ventana = (x, y, w, h) => R(x, y, w, h, 4, V) + `<path d="M${x + 3} ${y + h - 3} L${(x + w * .55).toFixed(1)} ${y + 3}" stroke="#fff" stroke-opacity=".45" stroke-width="3" stroke-linecap="round"/>`;
+  const faro = (x, y) => R(x, y, 5, 4, 1.5, Y);
+  const g = ({
+    articulada: () => R(26, 97, 188, 13, 5, S) + R(26, 60, 46, 44, 10, C) + brillo(32, 62, 30) + ventana(47, 67, 20, 17) + faro(26, 92) + R(78, 85, 136, 15, 5, C) + brillo(84, 86, 120) + R(80, 56, 14, 34, 5, S) + L(97, 80, 123, 51, "#9AAAC4", 4.5) + pluma(87, 62, 145, 28, 10) + pluma(145, 28, 191, 52, 8) + `<circle cx="145" cy="28" r="5.5" fill="#E2E9F4" stroke="#B9C7DD" stroke-width="2"/>` + gancho(191, 55, 70) + rueda(52, 114, 14) + rueda(150, 114, 14) + rueda(184, 114, 14),
+    titan: () => R(22, 99, 198, 12, 5, S) + R(22, 79, 34, 25, 8, C) + R(46, 54, 36, 50, 9, C) + brillo(51, 56, 26) + ventana(55, 62, 20, 18) + faro(22, 96) + R(146, 74, 48, 28, 7, C) + brillo(150, 76, 40) + pluma(196, 84, 76, 44, 13) + pluma(76, 44, 40, 32, 8) + gancho(40, 35, 52) + rueda(46, 116, 14) + rueda(152, 116, 14) + rueda(186, 116, 14),
+    telescopica: () => R(20, 88, 200, 21, 8, C) + brillo(28, 89, 184) + R(20, 69, 36, 23, 7, C) + ventana(28, 74, 19, 12) + R(116, 63, 64, 27, 8, S) + R(92, 58, 30, 32, 7, C) + ventana(97, 63, 17, 14) + pluma(172, 74, 142, 34, 15) + pluma(142, 34, 120, 8, 10) + gancho(120, 11, 36) + R(14, 106, 20, 6, 2, S) + R(206, 106, 20, 6, 2, S) + rueda(52, 117, 12.5) + rueda(84, 117, 12.5) + rueda(160, 117, 12.5) + rueda(192, 117, 12.5),
+    todo_terreno: () => R(36, 77, 168, 30, 12, C) + brillo(44, 78, 150) + R(56, 50, 34, 32, 8, C) + ventana(62, 56, 20, 16) + R(108, 57, 64, 25, 8, S) + pluma(162, 66, 62, 24, 14) + pluma(62, 24, 38, 16, 8) + gancho(38, 19, 40) + rueda(72, 110, 21) + rueda(170, 110, 21),
+    carry_deck: () => R(40, 91, 160, 16, 7, C) + brillo(46, 92, 148) + R(100, 73, 46, 21, 8, S) + R(150, 72, 30, 22, 7, C) + L(154, 72, 176, 56, "#9AAAC4", 4) + pluma(126, 80, 66, 38, 11) + gancho(66, 41, 62) + faro(195, 96) + rueda(68, 115, 11.5) + rueda(172, 115, 11.5),
+  }[f] || (() => ""))();
+  if (!g) return "";
+  return `<svg class="ilu" viewBox="0 0 240 150" aria-hidden="true" focusable="false"><defs>`
+    + `<linearGradient id="${k}c" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#DCE5F4"/></linearGradient>`
+    + `<linearGradient id="${k}s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#E9EFF8"/><stop offset="1" stop-color="#B9C7DD"/></linearGradient>`
+    + `<linearGradient id="${k}v" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7FA6D9"/><stop offset=".55" stop-color="#2B4E80"/><stop offset="1" stop-color="#1A3459"/></linearGradient>`
+    + `<radialGradient id="${k}r" cx=".5" cy=".5" r=".5"><stop offset=".55" stop-color="#1A2740"/><stop offset="1" stop-color="#0B1426"/></radialGradient>`
+    + `<radialGradient id="${k}o" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#000" stop-opacity=".3"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>`
+    + `<linearGradient id="${k}y" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE45C"/><stop offset="1" stop-color="#E8B800"/></linearGradient></defs>`
+    + `<ellipse cx="120" cy="134" rx="112" ry="9" fill="url(#${k}o)"/>${g}</svg>`;
+}
+// Anillo de avance: cuántos pasos lleva de cuántos.
+function anillo(hechos, total, texto) {
+  const c = 2 * Math.PI * 26, p = total ? Math.min(1, hechos / total) : 0;
+  return `<span class="anillo" role="img" aria-label="${hechos} de ${total}"><svg viewBox="0 0 64 64" aria-hidden="true">
+    <circle cx="32" cy="32" r="26" fill="none" stroke="#E9EDF5" stroke-width="6"/>
+    <circle class="anillo-v" cx="32" cy="32" r="26" fill="none" stroke="var(--f2,#1F55BE)" stroke-width="6" stroke-linecap="round"
+      stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${(c * (1 - p)).toFixed(1)}" transform="rotate(-90 32 32)" style="--total:${c.toFixed(1)}"/></svg>
+    <b>${hechos}/${total}</b>${texto ? `<small>${texto}</small>` : ""}</span>`;
+}
+// Cabecera de color de una grúa: nombre, avance y su ilustración.
+function heroe({ pre, titulo, meta, chip, fam, hechos, total, texto }) {
+  return `<div class="cab heroe"><div class="heroe-t"><p class="pre">${pre}</p><h3>${titulo}</h3>${meta ? `<p class="meta">${meta}</p>` : ""}</div>
+    ${total ? anillo(hechos, total, texto) : ""}
+    <div class="heroe-pie">${chip || ""}<span class="heroe-ilu">${ilu(fam)}</span></div></div>`;
+}
+const conf = (ic, c, t, d) => `<div><span class="ic ${c}"><svg><use href="#${ic}"/></svg></span><b>${t}</b>${d}</div>`;
+
+// ---- Comprador -----------------------------------------------------
+// Estrategia: seguridad. Que vea que cada paso está cubierto, cuánto
+// lleva y cuánto falta, y que lo que le toca hacer lo hace aquí mismo:
+// declarar el uso, mandar su comprobante y reportar una falla por escrito.
+function vComprador(d, p) {
+  const compras = d.compras || [], sol = d.solicitudes || [];
+  const activa = compras.find((c) => c.etapa !== "concluida");
+  let h = `<section class="saludo aparece"><h1>Hola, ${esc(primerNombre(p.nombre))}.</h1>
+    <p>${compras.length ? "Aquí ves cada paso de tu compra y haces lo que te toca: declarar el uso, mandar comprobantes y reportar cualquier detalle." : "Aquí verás tus solicitudes y, cuando apartes una grúa, cada paso de tu compra."}</p></section>
+    <div class="confianza aparece">
+      ${conf("i-escudo", "", "Te vende GrúaXpert", "Una sola empresa te vende, te factura y responde.")}
+      ${conf("i-lupa", "vi", "Revisada antes de pagar", "Inspección completa y papeles en regla.")}
+      ${conf("i-reloj", "ve", "Garantía de 30 días", "Desde el día de la entrega.")}
+      ${conf("i-recibo", "na", "Tu dinero, documentado", "Cada pago con su comprobante.")}
+    </div>`;
+  if (compras.length) {
+    h += `<section class="sec"><h2>Tus compras</h2><div class="rejilla">`;
+    for (const c of compras) {
+      const uso = c.uso || {}, pagos = c.pagos_reportados || [], reps = c.reportes || [];
+      const acc = [];
+      if (uso.puede_declarar) acc.push(`<button class="btn ${uso.valor ? "btn-cl" : "btn-yl"} btn-sm" data-accion="c_uso" data-id="${c.id}">${uso.valor ? "Cambiar uso declarado" : "Declarar el uso"}</button>`);
+      if (c.etapa !== "garantia" && c.etapa !== "concluida") acc.push(`<button class="btn btn-cl btn-sm" data-accion="c_pago" data-id="${c.id}">Mandar comprobante de pago</button>`);
+      if (!c.constancia || c.constancia.estado === "rechazado") acc.push(`<button class="btn btn-cl btn-sm" data-accion="c_constancia" data-id="${c.id}">Mandar constancia fiscal</button>`);
+      if (c.puede_reportar) acc.push(`<button class="btn ${c.etapa === "garantia" ? "btn-yl" : "btn-cl"} btn-sm" data-accion="c_falla" data-id="${c.id}">Reportar una falla</button>`);
+      const cp = c.pasos || [];
+      h += `<article class="oscura aparece" data-fam="${esc(c.familia || "")}"><div class="dos"><div>
+        ${heroe({ pre: `${esc(FAMILIA[c.familia] || "Grúa")} · ${esc(c.ciudad || "")}`, titulo: esc(c.nombre_unidad), meta: `Operación ${fol(c.folio)}`,
+          chip: `<span class="chip yl">${esc(etapaComprador(c.etapa))}</span>`, fam: c.familia, hechos: cp.filter((x) => x.listo).length, total: cp.length, texto: "pasos" })}
+        <div class="cifras">
+          <div class="cifra grande"><small>${c.saldo > 0 ? "Saldo por pagar" : "Pagada"}</small><b>${c.saldo > 0 ? mxn(c.saldo) : mxn(c.precio)}</b></div>
+          <div class="cifra"><small>Precio</small><b>${mxn(c.precio)}</b></div>
+          <div class="cifra"><small>${c.apartado_devuelto > 0 ? "Apartado devuelto" : "Apartado"}</small><b>${mxn(c.apartado_devuelto > 0 ? c.apartado_devuelto : c.apartado)}</b></div>
+        </div>
+        <p class="siguiente">${esc(c.siguiente)}</p>
+        ${c.garantia_hasta ? `<p class="siguiente" style="margin-top:8px">Garantía vigente hasta el <b>${fecha(c.garantia_hasta)}</b>.</p>` : ""}
+        ${acc.length ? `<div class="barra-acciones">${acc.join("")}</div>` : ""}
+      </div><div>${ruta(c.pasos || [])}</div></div></article>`;
+      // Lo que ya hizo y en qué va cada cosa
+      const filas = [];
+      if (c.uso) filas.push(fila("Uso declarado", uso.valor ? esc(uso.texto) : "Todavía no lo declaras. Lo necesitamos antes de comprarle la grúa al vendedor.",
+        uso.valor ? `<span class="chip ok">Declarado</span>` : `<span class="chip yl">Pendiente</span>`));
+      for (const x of pagos) filas.push(fila(`Comprobante ${x.concepto === "apartado" ? "del apartado" : "de pago"} · ${mxn(x.monto)}`,
+        x.estado === "rechazado" ? `<span class="motivo">${esc(x.motivo)}</span>` : x.estado === "aceptado" ? "Lo vimos en el banco; se refleja en tu saldo al registrarlo." : `Enviado ${fecha(x.fecha)}`, chipArchivo(x.estado, "Visto en el banco")));
+      if (c.constancia) filas.push(fila("Constancia de situación fiscal",
+        c.constancia.estado === "rechazado" ? `<span class="motivo">${esc(c.constancia.motivo)}</span>` : `Enviada ${fecha(c.constancia.fecha)}`, chipArchivo(c.constancia.estado, "Aceptada")));
+      for (const r of reps) filas.push(fila(`Reporte ${fol(r.folio)} · ${esc(TIPO_FALLA[r.tipo] ? TIPO_FALLA[r.tipo].t : "Falla")}`,
+        `Avisado el ${fecha(r.fecha, true)}${r.fotos ? ` · ${r.fotos} foto${r.fotos > 1 ? "s" : ""}` : ""}`,
+        `<span class="chip ${r.estado === "Cerrado" ? "ok" : "yl"}">${esc(r.estado)}</span>${r.estado !== "Cerrado" ? `<button class="btn btn-cl btn-sm" data-accion="c_fotos" data-id="${r.id}">Agregar fotos</button>` : ""}`));
+      if (filas.length) h += `<div class="pieza aparece"><p class="pre">Lo que nos has mandado</p><div class="lista">${filas.join("")}</div></div>`;
+      if ((c.documentos || []).length) {
+        h += `<div class="pieza aparece"><p class="pre">Documentos de tu grúa</p><div class="lista">${c.documentos.map((x) =>
+          `<div class="fila"><div class="t"><b>${esc(x.documento)}</b><span>Disponible${x.disponible_hasta ? " hasta el " + fecha(x.disponible_hasta) : ""}</span></div>
+           <a class="btn btn-cl btn-sm" href="https://wa.me/${WA}?text=${encodeURIComponent(`Hola, quiero el documento «${x.documento}» de la operación ${c.folio}.`)}">Pedir</a></div>`).join("")}</div></div>`;
+      }
+    }
+    h += `</div></section>`;
+  }
+  if (sol.length) {
+    h += `<section class="sec"><h2>Tus solicitudes</h2><div class="rejilla r2">${sol.map((s) => {
+      // Con la compra en curso (o cerrada) la visita ya no se mueve.
+      const v = /Compra en curso|Cerrada/.test(s.estado || "") ? null : s.visita, acc = [];
+      if (v && v.puede_confirmar && !v.confirmada) acc.push(`<button class="btn btn-yl btn-sm" data-accion="c_visita_si" data-id="${s.id}">Confirmo mi visita</button>`);
+      if (v && v.puede_mover && !v.otra_fecha_pedida) acc.push(`<button class="btn btn-cl btn-sm" data-accion="c_visita_otra" data-id="${s.id}">Necesito otra fecha</button>`);
+      return `<div class="tarjeta aparece"><div class="arriba"><div><h4>${esc(s.nombre_unidad || TIPO[s.tipo] || "Solicitud")}</h4>
+        <p class="sub">${esc(TIPO[s.tipo] || "")}${s.ciudad ? " · " + esc(s.ciudad) : ""} · ${fecha(s.creada)}</p></div>
+        <span class="chip">${esc(s.estado)}</span></div>
+        ${v ? `<div class="datos"><span class="chip ${v.estado === "Agendada" ? "yl" : v.estado === "Realizada" ? "ok" : ""}">Visita: ${esc(v.estado)}${v.fecha ? " · " + fecha(v.fecha, true) : ""}</span>
+          ${v.confirmada ? `<span class="chip ok">Confirmaste</span>` : ""}${v.otra_fecha_pedida ? `<span class="chip yl">Pediste otra fecha</span>` : ""}</div>` : ""}
+        ${acc.length ? `<div class="acciones">${acc.join("")}</div>` : ""}
+      </div>`; }).join("")}</div></section>`;
+  }
+  if ((d.ofertas || []).length) {
+    h += `<section class="sec"><h2>Tus ofertas</h2><div class="pieza"><div class="lista">${d.ofertas.map((o) => `
+      <div class="fila"><div class="t"><b>${esc(o.nombre_unidad)}</b><span>${fecha(o.fecha)}</span></div>
+      <div style="text-align:right"><div class="monto">${mxn(o.monto)}</div><span class="chip ${o.estado === "Aceptada" ? "ok" : ""}">${esc(o.estado)}</span></div></div>`).join("")}</div></div></section>`;
+  }
+  if (!compras.length && !sol.length) h += `<div class="vacio sec">Todavía no tienes solicitudes. <a href="/gruas/">Ver grúas disponibles</a></div>`;
+  h += misAvisos(d.avisos);
+  return h + ayudaFinal(activa ? `Hola, tengo una duda sobre mi compra ${activa.folio}.` : "Hola, tengo una duda sobre mi solicitud.");
+}
+const etapaComprador = (e) => ({ apartada: "Apartada", papeles: "Revisión y papeles", pago: "Pago",
+  entrega: "Entrega", garantia: "En garantía", concluida: "Concluida" }[e] || e);
+// Unidades a la venta que le sirven a quien escribió «Busco una grúa».
+function coincidencias(x) {
+  if (x.tipo !== "looking_for") return "";
+  const co = x.coincidencias || [], bu = x.busca || {};
+  const pide = [FAMILIA[bu.familia] || bu.familia, bu.capacidad ? bu.capacidad + (/(t|ton|toneladas?)\s*$/i.test(bu.capacidad) ? "" : " t") : "", bu.ciudad].filter(Boolean).join(" · ");
+  if (!co.length) return `<div class="datos">${pide ? `<span class="chip">Busca: ${esc(pide)}</span>` : ""}<span class="chip">Ninguna a la venta le sirve hoy</span></div>`;
+  return `<div class="datos"><span class="chip">Busca: ${esc(pide)}</span><span class="chip ok">Tenemos ${co.length} que le ${co.length === 1 ? "sirve" : "sirven"}</span></div>
+    <div class="lista">${co.slice(0, 3).map((c) => fila(esc(c.nombre), `Folio ${fol(c.folio)}${c.ciudad ? " · " + esc(c.ciudad) : ""}`,
+      `<span class="monto">${mxn(c.precio)}</span>`)).join("")}</div>`;
+}
+const fila = (titulo, detalle, derecha) => `<div class="fila"><div class="t"><b>${titulo}</b><span>${detalle}</span></div><div class="acc">${derecha || ""}</div></div>`;
+const chipArchivo = (e, ok) => e === "aceptado" ? `<span class="chip ok">${ok}</span>` : e === "rechazado" ? `<span class="chip alta">Revisa el motivo</span>` : `<span class="chip">En revisión</span>`;
+
+// ---- Vendedor ------------------------------------------------------
+// Estrategia: avance y certeza de cobro. Lo primero que ve es en qué va
+// su grúa y lo que va a recibir; lo que falta lo resuelve aquí mismo
+// (subir documentos, confirmar que sigue disponible, decir dónde se ve).
+function vVendedor(d, p) {
+  const us = d.unidades || [];
+  let h = `<section class="saludo aparece"><h1>Hola, ${esc(primerNombre(p.nombre))}.</h1>
+    <p>Así va tu grúa con nosotros. Lo que nos falta lo mandas aquí mismo.</p></section>
+    <div class="confianza aparece">
+      ${conf("i-etiqueta", "", "Precio acordado", "Lo que recibes queda firmado desde el inicio.")}
+      ${conf("i-persona", "vi", "Tú no atiendes curiosos", "Nosotros filtramos y mostramos la grúa.")}
+      ${conf("i-recibo", "ve", "Pago documentado", "Con factura y fecha de cada movimiento.")}
+      ${conf("i-campana", "na", "Siempre informado", "Cada avance queda en tu panel.")}
+    </div>`;
+  if (!us.length) return h + `<div class="vacio sec">Todavía no hay grúas registradas a tu nombre.</div>` + ayudaFinal("Hola, quiero vender mi grúa con GrúaXpert.");
+  h += `<section class="sec"><h2>${us.length === 1 ? "Tu grúa" : "Tus grúas"}</h2><div class="rejilla">`;
+  for (const u of us) {
+    const docs = u.documentos || [], obs = (u.revision && u.revision.observaciones) || [], conf = u.confirmacion, vl = u.visitas_lugar;
+    const acc = [];
+    if (u.puede_confirmar) acc.push(`<button class="btn ${conf && diasDesde(conf.fecha) < 30 ? "btn-cl" : "btn-yl"} btn-sm" data-accion="v_confirmar" data-id="${u.id}">¿Sigue disponible?</button>`);
+    if (u.puede_confirmar) acc.push(`<button class="btn btn-cl btn-sm" data-accion="v_horario" data-id="${u.id}">${vl ? "Cambiar lugar y horario" : "Lugar y horario para visitas"}</button>`);
+    const up = u.pasos || [];
+    h += `<article class="oscura aparece" data-fam="${esc(u.familia || "")}"><div class="dos"><div>
+      ${heroe({ pre: `${esc(FAMILIA[u.familia] || "Grúa")} · ${esc(u.ciudad || "")}`, titulo: esc(u.nombre), meta: `Folio ${fol(u.folio)}`,
+        chip: `<span class="chip yl">${esc(etapaVendedor(u.etapa))}</span>`, fam: u.familia, hechos: up.filter((x) => x.listo).length, total: up.length, texto: "pasos" })}
+      <div class="cifras">
+        <div class="cifra grande"><small>${u.pago ? "Te pagamos" : "Lo que recibes"}</small>${u.pago ? `<b>${mxn(u.pago.monto)}</b>` : u.recibes ? `<b>${mxn(u.recibes)}</b>` : `<b class="suave">Lo fijamos tras la revisión</b>`}</div>
+        <div class="cifra"><small>Interesados</small><b>${u.interes ? u.interes.personas : 0}</b></div>
+        <div class="cifra"><small>Visitas</small><b>${u.interes ? u.interes.visitas : 0}</b></div>
+      </div>
+      <p class="siguiente">${esc(u.siguiente)}</p>
+      ${u.pago && u.pago.retencion ? `<p class="siguiente" style="margin-top:8px">Retención de ${mxn(u.pago.retencion)}: se libera el <b>${fecha(u.pago.retencion_libera)}</b>, al cerrar la garantía.</p>` : ""}
+      ${conf || vl ? `<div class="estado-mini">${conf ? `<span class="chip ${conf.estado === "disponible" ? "ok" : "yl"}">${conf.estado === "disponible" ? "Confirmaste que sigue disponible" : conf.estado === "con_cambios" ? "Avisaste cambios" : "Avisaste que ya no está disponible"} · ${hace(conf.fecha)}</span>` : ""}
+        ${vl ? `<span class="chip">Se muestra en ${esc(vl.lugar)} · ${esc(vl.horario)}</span>` : ""}</div>` : ""}
+      ${acc.length ? `<div class="barra-acciones">${acc.join("")}</div>` : ""}
+    </div><div>${ruta(u.pasos || [])}</div></div></article>`;
+    const oblig = docs.filter((x) => x.obligatorio), opc = docs.filter((x) => !x.obligatorio);
+    const faltan = oblig.filter((x) => x.puede_subir && x.estado !== "approved" && x.estado !== "received" && x.estado !== "under_review").length;
+    const docFila = (x) => fila(esc(x.documento),
+      x.motivo ? `<span class="motivo">${esc(x.texto)}: ${esc(x.motivo)}</span>` : esc(x.texto),
+      x.estado === "approved" ? `<span class="casilla ok" aria-label="Aprobado"></span>`
+      : x.puede_subir && x.estado !== "received" && x.estado !== "under_review"
+        ? `<button class="btn ${x.obligatorio ? "btn-yl" : "btn-cl"} btn-sm" data-accion="v_doc" data-id="${u.id}" data-clase="${esc(x.clave)}">Subir</button>`
+        : `<span class="casilla"></span>`);
+    if (oblig.length) {
+      h += `<div class="pieza aparece"><div class="cab"><div><p class="pre">Documentos de ${esc(u.nombre)}</p>
+        <h3 style="margin-top:4px;font-size:20px">${faltan ? `Te falta${faltan > 1 ? "n" : ""} ${faltan} documento${faltan > 1 ? "s" : ""}` : "Lo tuyo está completo"}</h3></div></div>
+        <div class="lista">${oblig.map(docFila).join("")}</div>
+        ${opc.length ? `<p class="pre" style="margin-top:18px">Opcionales que ayudan a vender</p><div class="lista">${opc.map(docFila).join("")}</div>` : ""}
+        <p class="nota" style="margin-top:12px;font-size:13.5px;color:var(--tinta-3)">Foto clara o PDF. Si prefieres, también nos los puedes mandar por <a href="https://wa.me/${WA}?text=${encodeURIComponent(`Hola, les mando documentos de mi grúa ${u.folio}.`)}">WhatsApp</a>.</p></div>`;
+    }
+    if (obs.length) {
+      h += `<div class="pieza aparece"><p class="pre">Lo que vimos en la revisión</p><div class="lista">${obs.map((o) =>
+        `<div class="fila"><div class="t"><b>${esc(o.texto)}</b><span>${o.bloquea ? "Hay que resolverlo antes de la entrega" : "Se informa al comprador; no frena la venta"}</span></div></div>`).join("")}</div></div>`;
+    }
+  }
+  return h + `</div></section>` + misAvisos(d.avisos) + ayudaFinal("Hola, tengo una duda sobre la venta de mi grúa.");
+}
+const etapaVendedor = (e) => ({ documentos: "Documentos", revision: "Revisión", publicada: "A la venta", pausada: "Fuera de venta",
+  apartada: "Apartada", vendida: "Vendida", pagada: "Pagada" }[e] || e);
+// Lo que le hemos avisado: el mismo texto que le llegó por correo o WhatsApp.
+function misAvisos(av) {
+  if (!(av || []).length) return "";
+  return `<section class="sec"><h2>Tus avisos</h2><div class="pieza"><div class="lista">${av.slice(0, 8).map((m) =>
+    fila(esc(m.asunto), `${esc(String(m.texto || "").split(/\n\n/)[0])} · ${fecha(m.fecha, true)}`, "")).join("")}</div></div></section>`;
+}
+const diasDesde = (f) => (Date.now() - new Date(f)) / 864e5;
+
+// ---- Interno -------------------------------------------------------
+// Estrategia: que nada se quede sin contestar. Primero lo urgente,
+// luego cada frente en su pestaña. Cada tarjeta trae su siguiente
+// acción; la base valida todo y responde en lenguaje claro.
+function vInterno(d, p) {
+  const b = d.bandeja || [], al = d.alertas || [], vis = d.visitas || [], of = d.ofertas || [], op = d.operaciones || [], un = d.unidades || [];
+  const nuevas = b.filter((x) => !x.atendida && !x.spam);
+  const prox = vis.filter((v) => v.estado === "scheduled" && new Date(v.agendada) > new Date());
+  const ofAb = of.filter((o) => o.estado === "received" || o.estado === "countered");
+  const pa = d.por_atender || [];
+  const famDe = Object.fromEntries(un.map((u) => [u.folio, u.familia]));
+  const rc = d.recepcion || [], rcPend = rc.filter((r) => r.estado === "recibida" || r.estado === "en_revision");
+  const rcSub = Object.fromEntries(rc.filter((r) => r.submission_id).map((r) => [r.submission_id, r]));
+  if (!vista.elegida || !SECCIONES[vista.pestana]) vista.pestana = "hoy";
+  const oculto = (k) => k === vista.pestana ? "" : " oculto";
+  let h = seccionHoy(d, p, oculto("hoy"));
+
+  // Por atender: lo que mandaron vendedores y compradores desde su panel
+  h += `<section class="sec${oculto("atender")}" data-panel="atender"><div class="rejilla r2">${pa.map((a) => {
+    const x = a.archivo, acc = [];
+    if (x) acc.push(`<button class="btn btn-cl btn-sm" data-accion="ver_archivo" data-id="${x.id}">Ver ${x.mime === "application/pdf" ? "PDF" : "foto"}</button>`);
+    if (x && x.estado === "recibido") acc.push(x.tipo === "comprobante_pago"
+        ? `<button class="btn btn-yl btn-sm" data-accion="pago_visto" data-id="${x.id}" data-op="${a.operacion_id || ""}">Ya lo vi en el banco</button>`
+        : `<button class="btn btn-yl btn-sm" data-accion="archivo_ok" data-id="${x.id}">Aceptar</button>`,
+                                            `<button class="btn btn-cl btn-sm" data-accion="archivo_no" data-id="${x.id}">Rechazar</button>`);
+    if (a.operacion_id) acc.push(`<button class="btn btn-cl btn-sm" data-accion="expediente" data-id="${a.operacion_id}">Ver operación</button>`);
+    if (!x || x.estado !== "recibido") acc.push(`<button class="btn ${x ? "btn-cl" : "btn-yl"} btn-sm" data-accion="atendido" data-id="${a.id}">Atendido</button>`);
+    return `<article class="tarjeta aparece"><div class="arriba"><div><h4>${esc(TIPO_AVISO[a.tipo] || "Aviso")}</h4>
+      <p class="sub">${esc(a.quien || "")} · ${hace(a.creado)}${a.nombre_unidad ? " · " + esc(a.nombre_unidad) : ""}</p></div>
+      <span class="chip ${a.urgente ? "alta" : "yl"}">${a.urgente ? "Urgente" : "Pendiente"}</span></div>
+      <p class="msg">${esc(a.texto)}</p>${a.nota ? `<p class="msg">«${esc(a.nota)}»</p>` : ""}
+      ${x && x.datos && x.datos.referencia ? `<div class="datos"><span class="chip">Referencia ${esc(x.datos.referencia)}</span></div>` : ""}
+      <div class="acciones">${acc.join("")}</div></article>`;
+  }).join("") || `<div class="vacio">Nada pendiente de vendedores ni compradores.</div>`}</div></section>`;
+
+  // Recepción: las grúas que mandan los vendedores, antes de entrar al inventario
+  h += `<section class="sec${oculto("recepcion")}" data-panel="recepcion">${rcPend.length ? "" : `<div class="vacio" style="margin-bottom:14px">No hay unidades por revisar. Cuando un vendedor mande una grúa por WhatsApp o por el formulario, dala de alta con «Recibir unidad».</div>`}
+    <div class="rejilla r2">${rc.map((r) => tarjetaRecepcion(r, d.puntos_recepcion || [])).join("")}</div></section>`;
+
+  // Bandeja
+  const orden = b.filter((x) => !x.spam).sort((x, y) => (x.atendida - y.atendida) || (new Date(y.recibida) - new Date(x.recibida)));
+  h += `<section class="sec${oculto("bandeja")}" data-panel="bandeja"><div class="filtros-sec" data-filtros></div><div class="rejilla r2">${orden.map((x) => {
+    const co = x.coincidencias || [];
+    // Si busca algo que ya tenemos, el primer mensaje lleva las fichas.
+    const link = wa(x.telefono, co.length
+      ? `Hola ${primerNombre(x.nombre)}, te escribimos de GrúaXpert por tu búsqueda. Tenemos ${co.length === 1 ? "una que te puede servir" : "estas que te pueden servir"}:\n${co.slice(0, 3).map((c) => `${c.nombre}${c.ciudad ? " en " + c.ciudad : ""}: ${c.url}`).join("\n")}`
+      : `Hola ${primerNombre(x.nombre)}, te escribimos de GrúaXpert por tu solicitud.`);
+    return `<article class="tarjeta aparece${x.atendida ? " apagada" : ""}" data-key="${x.id}" data-f="${x.atendida ? "hechas" : "pend"}"><div class="arriba"><div>
+      <h4>${esc(x.nombre || "Sin nombre")}</h4><p class="sub">${esc(TIPO[x.tipo] || x.tipo)}${x.empresa ? " · " + esc(x.empresa) : ""} · ${hace(x.recibida)}</p></div>
+      <span class="chip ${x.atendida ? "ok" : "yl"}">${x.atendida ? "Atendida" : "Nueva"}</span></div>
+      ${x.mensaje ? `<p class="msg">${esc(x.mensaje)}</p>` : ""}
+      <div class="datos">${x.unidad ? `<span class="chip">Unidad ${esc(x.unidad)}</span>` : ""}${x.fecha_preferida ? `<span class="chip">Prefiere ${fecha(x.fecha_preferida)}</span>` : ""}${x.telefono ? `<span class="chip">${esc(x.telefono)}</span>` : ""}</div>
+      ${coincidencias(x)}
+      ${rcSub[x.id] ? `<div class="datos"><span class="chip ok">Recibida como ${fol(rcSub[x.id].folio)}</span></div>` : ""}
+      ${notaLinea(x.id)}
+      ${x.atendida ? `<div class="acciones">${btnNota("solicitud", x.id)}</div>` : `<div class="acciones">${x.tipo === "sell_crane" && !rcSub[x.id] ? `<button class="btn btn-yl btn-sm" data-accion="recibir" data-id="${x.id}">Recibir unidad</button>` : ""}<button class="btn ${x.tipo === "sell_crane" && !rcSub[x.id] ? "btn-cl" : "btn-yl"} btn-sm" data-accion="escribir" data-ctx="solicitud" data-id="${x.id}"><svg><use href="#i-wa"/></svg>Contestar</button>
+        <button class="btn btn-cl btn-sm" data-accion="atendida" data-id="${x.id}">Ya le contestamos</button>${btnNota("solicitud", x.id)}</div>`}</article>`;
+  }).join("") || `<div class="vacio">Sin solicitudes.</div>`}</div></section>`;
+
+  // Interesados: visitas y personas interesadas en una unidad
+  h += `<section class="sec${oculto("interesados")}" data-panel="interesados"><div class="filtros-sec" data-filtros></div><div class="rejilla r2">${vis.filter((v) => v.estado_interesado !== "converted").map((v) => {
+    const vendidaAOtro = v.publicacion_estado === "sold", apartadaPorOtro = v.publicacion_estado === "reserved";
+    // A quien preguntó por una grúa que ya se vendió se le ofrece otra, no se le agenda visita.
+    if (vendidaAOtro) {
+      const otra = wa(v.telefono, `Hola, te escribimos de GrúaXpert. La ${v.nombre_unidad} ya se vendió; tenemos otras parecidas que te pueden servir.`);
+      return `<article class="tarjeta aparece" data-key="${v.id}" data-f="cerrada"><div class="arriba"><div><h4>${esc(v.cliente || v.contacto || "Cliente")}</h4>
+        <p class="sub">${esc(v.nombre_unidad || "")}${v.empresa && v.contacto ? " · " + esc(v.contacto) : ""}</p></div>
+        <span class="chip">Se vendió</span></div>
+        <div class="acciones">${otra ? `<a class="btn btn-yl btn-sm" href="${otra}" target="_blank" rel="noopener"><svg><use href="#i-wa"/></svg>Ofrecerle otra</a>` : ""}</div></article>`;
+    }
+    const link = wa(v.telefono, `Hola, te escribimos de GrúaXpert por la ${v.nombre_unidad}.`);
+    const vendible = v.publicacion_estado === "published";
+    const acc = [];
+    if (v.estado === "requested" || v.estado === "contacted") acc.push(`<button class="btn btn-yl btn-sm" data-accion="agendar" data-id="${v.id}">Agendar visita</button>`);
+    if (v.estado === "scheduled") acc.push(`<button class="btn btn-yl btn-sm" data-accion="realizada" data-id="${v.id}">Visita realizada</button>`,
+                                           `<button class="btn btn-cl btn-sm" data-accion="no_llego" data-id="${v.id}">No llegó</button>`);
+    if (vendible && v.estado !== "requested" && v.estado !== "scheduled") acc.push(`<button class="btn ${v.estado === "completed" || !v.estado ? "btn-yl" : "btn-cl"} btn-sm" data-accion="oferta" data-id="${v.id}">Registrar oferta</button>`);
+    if (!v.rfc) acc.push(`<button class="btn btn-cl btn-sm" data-accion="facturacion" data-id="${v.id}">Datos de facturación</button>`);
+    if (v.unidad && (v.estado === "requested" || v.estado === "contacted" || v.estado === "scheduled")) acc.push(`<button class="btn btn-cl btn-sm" data-accion="reg_visita" data-id="${v.id}">${v.registro ? "Registro de visita" : "Registrar visita"}</button>`);
+    if (v.unidad && v.estado === "scheduled") acc.push(`<button class="btn btn-cl btn-sm" data-accion="c_registro" data-id="${v.id}">Hoja de registro</button>`);
+    if (v.unidad && v.estado_interesado !== "converted" && (v.ofertas > 0 || v.estado === "scheduled" || v.estado === "completed")) acc.push(`<button class="btn btn-cl btn-sm" data-accion="c_deposito_lead" data-id="${v.id}">Convenio de depósito</button>`);
+    acc.push(`<button class="btn btn-cl btn-sm" data-accion="escribir" data-ctx="interesado" data-id="${v.id}"><svg><use href="#i-wa"/></svg>WhatsApp</button>`, btnNota("interesado", v.id));
+    if (v.unidad && (vendible || enVentaFolio(v.unidad))) acc.splice(acc.length - 1, 0, `<button class="btn btn-cl btn-sm" data-accion="propuesta" data-id="${v.id}">Propuesta</button>`);
+    if (sinSiguientePaso(v)) acc.pop(), acc.unshift(`<button class="btn btn-yl btn-sm" data-accion="sig_paso" data-ent="interesado" data-id="${v.id}">Poner siguiente paso</button>`);
+    const fv = v.estado === "scheduled" ? "agendada" : v.estado === "completed" ? "realizada" : "agendar";
+    return `<article class="tarjeta aparece" data-key="${v.id}" data-f="${fv}${sinSiguientePaso(v) ? " sinpaso" : ""}"><div class="arriba"><div><h4>${esc(v.cliente || v.contacto || "Cliente")}</h4>
+      <p class="sub">${esc(v.nombre_unidad || "")}${v.empresa && v.contacto ? " · " + esc(v.contacto) : ""}</p></div>
+      <span class="chip ${v.estado === "scheduled" ? "yl" : v.estado === "completed" ? "ok" : ""}">${v.estado ? esc(estadoVisita(v.estado)) : "Interesado"}</span></div>
+      <div class="datos">${v.agendada ? `<span class="chip">${fecha(v.agendada, true)}</span>` : v.preferida ? `<span class="chip">Prefiere ${fecha(v.preferida)}</span>` : ""}
+        ${sinSiguientePaso(v) ? `<span class="chip yl">Sin siguiente paso</span>` : ""}${v.rfc ? `<span class="chip ok">RFC ${esc(v.rfc)}</span>` : `<span class="chip">Sin datos de facturación</span>`}
+        ${v.ofertas ? `<span class="chip">${v.ofertas} oferta${v.ofertas > 1 ? "s" : ""}</span>` : ""}
+        ${apartadaPorOtro ? `<span class="chip yl">Apartada por otro: es el siguiente</span>` : ""}
+        ${v.unidad && v.estado === "scheduled" ? (regCompleto(v) ? `<span class="chip ok">Registro completo</span>` : `<span class="chip yl">Falta su registro</span>`) : ""}
+        ${v.confirmo && v.estado === "scheduled" ? `<span class="chip ok">Confirmó asistencia</span>` : ""}
+        ${v.visitas_lugar ? `<span class="chip largo">Se muestra en ${esc(v.visitas_lugar.lugar)} · ${esc(v.visitas_lugar.horario)}</span>` : ""}</div>
+      ${notaLinea(v.id)}
+      ${accionesCortas(acc)}</article>`;
+  }).join("") || `<div class="vacio">Sin interesados. Registra a quien te escribe por WhatsApp o te llama.</div>`}</div></section>`;
+
+  // Ofertas
+  h += `<section class="sec${oculto("ofertas")}" data-panel="ofertas"><div class="filtros-sec" data-filtros></div><div class="rejilla r2">${of.map((o) => {
+    const acc = [];
+    // Precio firme (0052): debajo de la lista no hay «Aceptar»; se contesta con la lista.
+    if (o.estado === "received" || o.estado === "countered") acc.push(
+      o.debajo_lista ? "" : `<button class="btn btn-yl btn-sm" data-accion="aceptar" data-id="${o.id}">Aceptar</button>`,
+      `<button class="btn ${o.debajo_lista ? "btn-yl" : "btn-cl"} btn-sm" data-accion="contraoferta" data-id="${o.id}">${o.debajo_lista ? "Contestar con el precio" : "Contraoferta"}</button>`,
+      `<button class="btn btn-cl btn-sm" data-accion="rechazar" data-id="${o.id}">Rechazar</button>`);
+    if (o.estado === "accepted" && !o.operacion_id) acc.push(o.rfc
+      ? `<button class="btn btn-yl btn-sm" data-accion="abrir" data-id="${o.id}">Abrir operación</button>`
+      : `<button class="btn btn-yl btn-sm" data-accion="facturacion" data-id="${o.lead_id}">Datos de facturación</button>`);
+    if (o.operacion_id) acc.push(`<button class="btn btn-cl btn-sm" data-accion="expediente" data-id="${o.operacion_id}">Ver operación</button>`);
+    return `<article class="tarjeta aparece" data-key="${o.id}" data-f="${o.estado === "received" || o.estado === "countered" ? "abiertas" : "cerradas"}"><div class="arriba"><div><h4>${esc(o.nombre_unidad)}</h4>
+      <p class="sub">${esc(o.comprador || "Comprador sin razón social")} · ${fecha(o.recibida)}</p></div>
+      <div style="text-align:right"><div class="monto">${mxn(o.monto)}</div><span class="chip ${o.estado === "accepted" ? "ok" : o.estado === "rejected" ? "" : "yl"}">${esc(estadoOferta(o))}</span></div></div>
+      <div class="datos">${o.precio_lista ? `<span class="chip">${Math.round(o.monto / o.precio_lista * 100)} % del precio</span>` : ""}
+        ${o.debajo_lista ? `<span class="chip alta">Debajo del precio firme</span>` : o.piso != null && !d.precio_firme ? `<span class="chip ${o.monto < o.piso ? "alta" : "ok"}">${o.monto < o.piso ? "Debajo del mínimo" : "Cumple el mínimo"}</span>` : ""}</div>
+      ${acc.length ? `<div class="acciones">${acc.join("")}</div>` : ""}</article>`;
+  }).join("") || `<div class="vacio">Sin ofertas.</div>`}</div></section>`;
+
+  // Operaciones
+  h += `<section class="sec${oculto("operaciones")}" data-panel="operaciones"><div class="filtros-sec" data-filtros></div><div class="rejilla r2">${op.map((o) => `
+    <article class="tarjeta aparece clic" data-accion="expediente" data-id="${o.id}" data-key="${o.id}" data-f="${["post_sale", "cancelled", "lost"].includes(o.estado) ? "cerrada" : "activas"}"${famDe[o.unidad] ? ` data-fam="${esc(famDe[o.unidad])}"` : ""}><div class="arriba">${famDe[o.unidad] ? `<span class="mini">${ilu(famDe[o.unidad])}</span>` : ""}<div><h4>${esc(o.nombre_unidad)}</h4>
+      <p class="sub">${fol(o.folio)} · ${esc(o.comprador || "")}</p></div><span class="chip ${o.estado === "post_sale" ? "ok" : o.estado === "cancelled" || o.estado === "lost" ? "" : "yl"}">${esc(estadoOp(o.estado))}</span></div>
+      <div class="cifras" style="margin-top:12px">
+        <div class="cifra"><small>Precio</small><b style="font-size:18px">${mxn(o.monto)}</b></div>
+        <div class="cifra"><small>Cobrado</small><b style="font-size:18px">${mxn(o.recibido)}</b></div>
+        ${o.margen != null ? `<div class="cifra"><small>Margen</small><b style="font-size:18px">${mxn(o.margen)}</b></div>` : o.margen_esperado != null ? `<div class="cifra"><small>Margen esperado</small><b style="font-size:18px">${mxn(o.margen_esperado)}</b></div>` : ""}
+      </div>
+      <div class="datos">${o.apartado_por_liquidar ? `<span class="chip ${o.entregada || o.estado === "cancelled" || o.estado === "lost" ? "alta" : ""}">${o.entregada || o.estado === "cancelled" || o.estado === "lost" ? "Apartado por devolver" : "Apartado en resguardo"} ${mxn(o.apartado_por_liquidar)}</span>` : ""}
+        ${o.garantia_hasta ? `<span class="chip">Garantía al ${fecha(o.garantia_hasta)}</span>` : ""}<span class="chip az">Ver expediente</span></div>
+      ${etapas(o.estado)}
+      ${["cancelled", "lost"].includes(o.estado) ? "" : `<div class="datos">${pldFaltan(o) ? `<span class="chip yl">Antilavado: faltan ${pldFaltan(o)}</span>` : `<span class="chip ok">Antilavado completo</span>`}
+        ${(o.monto || 0) >= umbralAviso() ? (o.pld && o.pld.aviso_folio ? `<span class="chip ok">Aviso SAT ${esc(o.pld.aviso_folio)}</span>` : venceAviso(o) ? `<span class="chip alta">Aviso SAT vence el ${fecha(venceAviso(o))}</span>` : `<span class="chip">Aviso SAT al cerrar</span>`) : ""}</div>
+      <div class="acciones"><button class="btn btn-cl btn-sm" data-accion="c_deposito" data-id="${o.id}">Convenio de depósito</button><button class="btn btn-cl btn-sm" data-accion="pld" data-id="${o.id}">Antilavado</button>${puedeDir() ? `<button class="btn btn-cl btn-sm" data-accion="acceso_comprador" data-id="${o.id}">Acceso del comprador</button>` : ""}</div>`}
+    </article>`).join("") || `<div class="vacio">Sin operaciones.</div>`}</div></section>`;
+
+  // Avisos: bandeja de salida (lo que se le dice a cada quien)
+  const av = d.avisos || [], filtro = vista.filtroAvisos || "todos";
+  const visibles = av.filter((m) => filtro === "todos" || m.rol === filtro);
+  h += `<section class="sec${oculto("avisos")}" data-panel="avisos">
+    <p class="nota-modo ${d.avisos_modo === "real" ? "real" : ""}">${d.avisos_modo === "real"
+      ? `<b>Modo real.</b> Los avisos de clientes reales salen por correo${d.avisos_whatsapp ? " y WhatsApp" : "; WhatsApp todavía no está conectado"}.`
+      : "<b>Modo simulación.</b> Ningún aviso sale a la calle: aquí ves exactamente qué recibiría cada persona."}</p>
+    <div class="filtros">${[["todos", "Todos"], ["equipo", "Equipo"], ["vendedor", "Vendedores"], ["comprador", "Compradores"], ["inspector", "Inspectores"]].map(([k, t]) =>
+      `<button class="chip ${filtro === k ? "az" : ""}" data-accion="filtro_avisos" data-id="${k}">${t}</button>`).join("")}</div>
+    <div class="rejilla r2" style="margin-top:12px">${visibles.map((m) => `
+      <article class="tarjeta aparece clic" data-accion="ver_aviso" data-id="${m.id}"><div class="arriba"><div>
+        <h4>${esc(m.asunto)}</h4><p class="sub">${esc(ROL_AVISO[m.rol] || m.rol)}${m.nombre ? " · " + esc(m.nombre) : ""} · ${hace(m.creado)}</p></div>
+        <span class="chip ${ESTADO_AVISO[m.estado] ? ESTADO_AVISO[m.estado][1] : ""}">${esc(ESTADO_AVISO[m.estado] ? ESTADO_AVISO[m.estado][0] : m.estado)}</span></div>
+        <div class="datos"><span class="chip">${m.canal === "whatsapp" ? "WhatsApp" : "Correo"}</span>${m.para ? `<span class="chip largo">${esc(m.para)}</span>` : ""}</div>
+      </article>`).join("") || `<div class="vacio">Sin avisos todavía.</div>`}</div></section>`;
+
+  // Unidades
+  h += `<section class="sec${oculto("unidades")}" data-panel="unidades"><div class="filtros-sec" data-filtros></div><div class="rejilla r2">${un.filter((u) => !u.recepcion || u.recepcion === "aceptada").map((u) => tarjetaUnidad(u)).join("") || `<div class="vacio">Sin unidades.</div>`}</div></section>`;
+  h += seccionTablero(d, oculto("tablero"));
+  h += seccionResultados(d, oculto("resultados"));
+  // Herramientas: sólo se pintan con la sesión de un usuario del equipo.
+  h += `<section class="sec${oculto("herramientas")}" data-panel="herramientas">${HERRAMIENTAS.map(([t, fs]) =>
+    `<h2 class="herr-h">${esc(t)}</h2><div class="rejilla r2">${fs.map(([u, ic, n, dsc]) => {
+      const ext = /^https?:/.test(u);
+      return `<a class="herr aparece" href="${esc(u)}"${ext ? ' target="_blank" rel="noopener noreferrer"' : ""}>
+        <span class="ic"><svg><use href="#${ic}"/></svg></span><span class="t"><b>${esc(n)}</b><small>${esc(dsc)}</small></span>
+        ${ext ? '<svg class="ext"><use href="#i-externo"/></svg>' : ""}</a>`; }).join("")}</div>`).join("")}</section>`;
+  return armarApp(h, conteos(d));
+}
+// Detalle de la unidad en el expediente: precio, documentos, revisión, publicación y todas sus acciones.
+function detalleUnidad(u, d) {
+  return `    <article class="tarjeta det"${u.familia ? ` data-fam="${esc(u.familia)}"` : ""}><div class="arriba">${u.familia ? `<span class="mini">${ilu(u.familia)}</span>` : ""}<div><h4>${esc(u.nombre)}</h4>
+      <p class="sub">${fol(u.folio)} · ${esc(FAMILIA[u.familia] || "")} · ${esc(u.ciudad || "")}</p></div>
+      <span class="chip ${u.publicacion === "published" ? "ok" : u.publicacion === "reserved" ? "yl" : u.publicacion === "sold" ? "az" : ""}">${esc(estadoPub(u))}</span></div>
+      <div class="cifras" style="margin-top:12px">
+        <div class="cifra"><small>Precio</small><b style="font-size:18px">${mxn(u.precio_lista)}</b></div>
+        ${u.neto_vendedor != null ? `<div class="cifra"><small>Neto vendedor</small><b style="font-size:18px">${mxn(u.neto_vendedor)}</b></div>` : ""}
+        <div class="cifra"><small>Interesados · ofertas</small><b style="font-size:18px">${u.interesados} · ${u.ofertas}</b></div>
+      </div>
+      <div class="datos">${u.documentos_pendientes ? `<span class="chip alta">Faltan ${u.documentos_pendientes} documentos</span>` : `<span class="chip ok">Documentos completos</span>`}
+        ${u.inspeccion_vigente_hasta ? `<span class="chip">Revisión vigente al ${fecha(u.inspeccion_vigente_hasta)}</span>` : u.inspeccion === "scheduled" ? `<span class="chip yl">Revisión agendada</span>` : ""}
+        ${u.hallazgos_abiertos ? `<span class="chip">${u.hallazgos_abiertos} observación${u.hallazgos_abiertos > 1 ? "es" : ""}</span>` : ""}
+        ${u.publicacion === "published" ? (u.confirmacion ? `<span class="chip ${u.confirmacion.estado === "disponible" ? "ok" : "alta"}">${u.confirmacion.estado === "disponible" ? "Vendedor confirmó" : "Vendedor avisó cambios"} ${hace(u.confirmacion.fecha)}</span>` : `<span class="chip yl">Sin confirmación del vendedor</span>`) : ""}
+        ${u.visitas_lugar ? `<span class="chip largo">Se muestra en ${esc(u.visitas_lugar.lugar)}${u.visitas_lugar.telefono ? " · " + esc(u.visitas_lugar.telefono) : ""}</span>` : ""}
+        ${u.excepcion ? `<span class="chip largo yl">Excepción al mínimo de ${mxn(u.excepcion.minimo)}: ${esc(u.excepcion.motivo)}</span>` : ""}
+        ${u.revisada_pedida ? `<span class="chip largo yl">Revisada pedida por ${esc(u.revisada_pedida.por || "el equipo")}${u.revisada_pedida.puedo_aprobar ? "" : ": la aprueba otra persona de Dirección"}</span>` : ""}
+        ${(u.publicacion === "published" || u.publicacion === "reserved") && u.nivel ? `<span class="chip ${u.nivel === "revisada" ? "ok" : ""}">${u.nivel === "revisada" ? "Ficha revisada en sitio" : "Ficha en vitrina"}</span>` : ""}</div>
+      ${u.solicitud ? `<div class="datos"><span class="chip largo yl">Publicación ${u.solicitud.nivel === "revisada" ? "revisada" : "en vitrina"} pedida por ${esc(u.solicitud.por || "el equipo")}</span>
+        ${u.solicitud.falta ? `<span class="chip largo alta">Falta: ${esc(u.solicitud.falta)}</span>` : `<span class="chip ok">Todo listo para publicar</span>`}</div>` : ""}
+      ${u.revision ? `<div class="datos"><span class="chip largo ${u.revision.estado === "approved" ? "ok" : u.revision.estado === "findings" ? "alta" : estadoRevision(u.revision) === "cancelada" ? "" : "yl"}">Revisión ${fol(u.revision.folio)} · ${esc(estadoRevision(u.revision))}</span>
+        ${u.revision.bloqueantes ? `<span class="chip alta">${u.revision.bloqueantes} hallazgo${u.revision.bloqueantes > 1 ? "s" : ""} que bloquea${u.revision.bloqueantes > 1 ? "n" : ""}</span>` : ""}</div>` : ""}
+      <div class="acciones">
+        ${u.puede_programar ? `<button class="btn ${u.revision ? "btn-cl" : "btn-yl"} btn-sm" data-accion="programar" data-id="${u.id}">${u.revision ? "Programar otra revisión" : "Programar revisión"}</button>` : ""}
+        ${u.revision && u.revision.enviada ? `<button class="btn btn-cl btn-sm" data-accion="ver_revision" data-id="${u.id}">Ver revisión</button>` : ""}
+        ${u.revision && !u.revision.enviada && ["scheduled", "in_progress", "draft"].includes(u.revision.estado) ? `<button class="btn btn-cl btn-sm" data-accion="mover_revision" data-id="${u.id}">Mover o cancelar revisión</button>` : ""}
+        ${d.soy_direccion !== false && u.publicacion !== "sold" && u.publicacion !== "reserved" ? `<button class="btn btn-cl btn-sm" data-accion="precio" data-id="${u.id}">Autorizar precio</button>
+          <button class="btn btn-cl btn-sm" data-accion="excepcion" data-id="${u.id}">Excepción al mínimo</button>` : ""}
+        ${u.puede_pedir ? `<button class="btn btn-cl btn-sm" data-accion="pub_pedir" data-id="${u.id}">Pedir publicación</button>` : ""}
+        ${u.solicitud && u.solicitud.puedo_aprobar ? `<button class="btn btn-yl btn-sm" data-accion="pub_aprobar" data-id="${u.id}">Aprobar y publicar</button>
+          <button class="btn btn-cl btn-sm" data-accion="pub_rechazar" data-id="${u.id}">Rechazar</button>` : ""}
+        ${u.revisada_pedida && u.revisada_pedida.puedo_aprobar ? `<button class="btn btn-yl btn-sm" data-accion="pub_revisada" data-id="${u.id}">Aprobar revisada</button>
+          <button class="btn btn-cl btn-sm" data-accion="rev_rechazar" data-id="${u.id}">Rechazar revisada</button>`
+          : u.puede_revisada && !u.revisada_pedida ? `<button class="btn btn-yl btn-sm" data-accion="rev_pedir" data-id="${u.id}">Pedir pasar a revisada</button>` : ""}
+      </div>
+    </article>`;
+}
+// Cuentas y paneles del equipo. Cada una pide su propio inicio de sesión.
+const HERRAMIENTAS = [
+  ["Medición y anuncios", [
+    ["https://metricas.maringruas.com.mx/", "i-grafica", "Panel de métricas", "Search Console, Analytics y Ads de las tres marcas"],
+    ["https://ads.google.com/", "i-etiqueta", "Google Ads", "Campañas de GrúaXpert"],
+    ["https://analytics.google.com/", "i-grafica", "Google Analytics", "Visitas, de dónde llegan y qué hacen en el sitio"],
+    ["https://search.google.com/search-console", "i-lupa", "Search Console", "Cómo aparece el sitio en Google"],
+    ["https://tagmanager.google.com/", "i-codigo", "Tag Manager", "Etiquetas de medición del sitio"]]],
+  ["Operación", [
+    ["/inspect/", "i-escudo", "App del inspector", "Revisión en campo punto por punto; funciona sin señal"]]],
+  ["Infraestructura", [
+    ["https://supabase.com/dashboard/project/ybnkmqvrawbgpimtsese", "i-base", "Base de datos", "Supabase: unidades, solicitudes y usuarios"],
+    ["https://cliente.hostgator.mx/", "i-servidor", "HostGator", "Hospedaje, cPanel y correos del dominio"],
+    ["https://resend.com/emails", "i-correo", "Resend", "Correos de aviso que manda el sitio"],
+    ["https://github.com/marin-sistemas", "i-codigo", "GitHub", "Código del sitio y cada versión que sube al servidor"]]],
+];
+const mayus = (t) => String(t || "").charAt(0).toUpperCase() + String(t || "").slice(1);
+const estadoRevision = (r) => r.enviada ? ({ approved: "aprobada", findings: "con hallazgos", expired: "vencida" }[r.estado] || "enviada")
+  : r.cancelada || !["scheduled", "in_progress", "draft"].includes(r.estado) ? "cancelada"
+  : r.estado === "in_progress" ? `en curso con ${r.inspector || "el inspector"}` : `agendada con ${r.inspector || "el inspector"}`;
+const ROL_AVISO = { equipo: "Equipo", vendedor: "Vendedor", comprador: "Comprador", inspector: "Inspector" };
+const ESTADO_AVISO = { simulado: ["Simulado", ""], pendiente: ["Por enviar", "yl"], enviando: ["Enviando", "yl"], enviado: ["Enviado", "ok"],
+  fallido: ["Falló", "alta"], sin_contacto: ["Sin contacto", "alta"], sin_canal: ["WhatsApp sin conectar", "yl"] };
+// Cómo se ve el aviso en el correo o en el WhatsApp de quien lo recibe.
+function vistaAviso(m) {
+  if (m.canal === "whatsapp") return `<div class="wa-fondo"><div class="wa-burbuja">${esc(m.whatsapp || m.texto).replace(/\n/g, "<br>")}
+    <span class="wa-hora">${new Date(m.enviar_desde || m.creado).toLocaleTimeString("es-MX", { hour: "numeric", minute: "2-digit" })}</span></div></div>`;
+  return `<div class="correo"><p class="pre">GrúaXpert</p><h3>${esc(m.asunto)}</h3>
+    ${String(m.texto || "").split(/\n\n+/).map((x) => `<p>${esc(x).replace(/\n/g, "<br>")}</p>`).join("")}
+    ${(m.detalle || []).length ? `<div class="lista">${m.detalle.map(([k, v]) => `<div class="fila"><div class="t"><span>${esc(k)}</span><b>${esc(v)}</b></div></div>`).join("")}</div>` : ""}
+    ${m.boton && m.boton.texto ? `<span class="btn btn-yl btn-sm" style="margin-top:14px">${esc(m.boton.texto)}</span>` : ""}</div>`;
+}
+const TIPO_AVISO = { documento_subido: "Documento del vendedor", pago_reportado: "Comprobante de pago", constancia_subida: "Constancia fiscal",
+  falla_reportada: "Falla reportada", unidad_con_cambios: "Cambios en la unidad", unidad_no_disponible: "Unidad no disponible",
+  visita_otra_fecha: "Piden otra fecha", uso_declarado: "Consumidor final", visita_confirmada: "Visita confirmada", cobranza: "Cobranza" };
+const estadoPub = (u) => ({ published: "A la venta", reserved: "Apartada", sold: "Vendida", paused: "Pausada", draft: "Borrador" }[u.publicacion]
+  || (u.documentos_pendientes ? "Documentos" : u.inspeccion ? "Revisión" : "Recibida"));
+const estadoVisita = (e) => ({ requested: "Pedida", contacted: "Contactado", scheduled: "Agendada", completed: "Realizada", no_show: "No llegó" }[e] || e);
+const estadoOferta = (o) => ({ received: "Por responder", countered: "Contrapropuesta", accepted: "Aceptada",
+  rejected: o.motivo === "below_floor" ? "Rechazada · bajo piso" : "Rechazada", expired: "Venció", withdrawn: "Retirada" }[o.estado] || o.estado);
+// Barra de etapas de una operación: cuántas de las ocho lleva.
+const ETAPAS = ["opened", "negotiation", "reserved", "due_diligence", "funding", "closing", "delivery", "post_sale"];
+const etapas = (e) => { const i = ETAPAS.indexOf(e); return i < 0 ? "" :
+  `<div class="etapas" role="img" aria-label="Etapa ${i + 1} de ${ETAPAS.length}">${ETAPAS.map((_, k) => `<i${k <= i ? ' class="si"' : ""}></i>`).join("")}</div>`; };
+const estadoOp = (e) => ({ opened: "Abierta", negotiation: "Negociación", reserved: "Apartada", due_diligence: "Papeles",
+  funding: "Pago", closing: "Cierre", delivery: "Entrega", post_sale: "Vendida", cancelled: "Cancelada", lost: "Perdida" }[e] || e);
+function activarPestanas() {
+  document.querySelectorAll(".pestanas button").forEach((b) => b.addEventListener("click", () => {
+    vista.pestana = b.dataset.tab; vista.elegida = true;
+    document.querySelectorAll(".pestanas button").forEach((x) => x.setAttribute("aria-selected", x === b));
+    document.querySelectorAll("[data-panel]").forEach((s) => s.classList.toggle("oculto", s.dataset.panel !== b.dataset.tab));
+  }));
+}
+
+// ---- Formularios ----------------------------------------------------
+// Una hoja (abajo en el teléfono, al centro en escritorio) con los campos
+// del comando. Cada hoja abre con su llave de idempotencia: dos toques al
+// botón son una sola orden.
+const MOTIVOS = { price_too_low: "Precio muy bajo", below_floor: "Debajo del mínimo", buyer_withdrew: "El comprador se retiró",
+  financing_denied: "Le negaron el financiamiento", condition_not_met: "No se cumplió una condición", unit_reserved: "La unidad ya está apartada",
+  unit_sold: "La unidad ya se vendió", seller_declined: "El vendedor no aceptó", timeline_mismatch: "Los tiempos no coinciden", other: "Otro" };
+const USOS = { production: "La usará en su propia producción", rental_to_third_parties: "La rentará a terceros",
+  services_to_third_parties: "Dará servicios a terceros con ella", commercialization: "La revenderá",
+  final_use: "Uso personal, no empresarial (consumidor final)" };
+const FUENTES = { identity: "Identidad y facultades del vendedor", sat_cfdi: "Factura vigente en el SAT", rug: "RUG (garantías mobiliarias)",
+  repuve: "REPUVE", chassis_crane: "Chasis y grúa coinciden", import: "Pedimento de importación", no_lien: "Sin gravamen", no_change: "Sin cambios desde la revisión" };
+const CASOS = { closed_and_delivered: "Venta entregada", material_finding: "Hallazgo material en la inspección",
+  title_lien_import: "Problema de propiedad, gravamen o importación", gx_cannot_acquire: "GrúaXpert no pudo comprar la unidad",
+  seller_breach: "El vendedor incumplió", withdrawal_without_cause: "El comprador se retiró sin causa" };
+const opciones = (o) => Object.entries(o).map(([v, t]) => ({ v, t }));
+const hoyLocal = (dias) => { const d = new Date(Date.now() + (dias || 0) * 864e5); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-"); };
+const numero = (v) => { const n = Number(String(v ?? "").replace(/[^0-9.]/g, "")); return Number.isFinite(n) ? n : null; };
+
+function hoja({ titulo, nota, campos, boton, peligro, enviar }) {
+  const llave = (crypto.randomUUID && crypto.randomUUID()) || String(Date.now()) + Math.random();
+  const fondo = document.createElement("div");
+  fondo.className = "hoja-fondo";
+  fondo.innerHTML = `<form class="hoja aparece" novalidate><h3>${esc(titulo)}</h3>${nota ? `<p class="nota">${nota}</p>` : ""}
+    ${campos.map((c) => campoHtml(c)).join("")}
+    <div class="error oculto" role="alert"></div>
+    <div class="pie"><button type="button" class="btn btn-cl" data-cerrar>Cancelar</button>
+      <button type="submit" class="btn ${peligro ? "btn-peligro" : "btn-yl"}">${esc(boton || "Guardar")}</button></div></form>`;
+  document.body.appendChild(fondo);
+  const form = fondo.querySelector("form"), err = fondo.querySelector(".error"), btn = form.querySelector("[type=submit]");
+  const tecla = (e) => { if (e.key === "Escape") cerrar(); };
+  const cerrar = () => { fondo.remove(); document.removeEventListener("keydown", tecla); };
+  document.addEventListener("keydown", tecla);
+  fondo.addEventListener("click", (e) => { if (e.target === fondo || e.target.hasAttribute("data-cerrar")) cerrar(); });
+  form.querySelectorAll(".subir input").forEach((inp) => inp.addEventListener("change", () => {
+    const n = inp.files.length, b = inp.closest(".subir").querySelector("[data-elegido]");
+    b.textContent = n > 1 ? `${n} archivos elegidos` : n ? inp.files[0].name : "Toma una foto o elige un archivo";
+  }));
+  const primero = form.querySelector("input:not([type=file]):not([type=radio]):not([type=checkbox]),select,textarea");
+  if (primero && matchMedia("(pointer:fine)").matches) primero.focus();
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const v = {};
+    for (const c of campos) {
+      if (c.tipo === "sino") { v[c.nombre] = form.querySelector(`[name="${c.nombre}"]:checked`)?.value === "si"; continue; }
+      if (c.tipo === "opciones") {
+        const x = form.querySelector(`[name="${c.nombre}"]:checked`)?.value || null;
+        if (c.requerido && !x) { err.textContent = `Elige «${c.etiqueta}».`; err.classList.remove("oculto"); return; }
+        v[c.nombre] = x; continue;
+      }
+      if (c.tipo === "acepto") {
+        v[c.nombre] = !!form.querySelector(`[name="${c.nombre}"]`).checked;
+        if (c.requerido && !v[c.nombre]) { err.textContent = c.falta || "Confirma para continuar."; err.classList.remove("oculto"); return; }
+        continue;
+      }
+      if (c.tipo === "archivo") {
+        const fs = Array.from(form.querySelector(`[name="${c.nombre}"]`).files || []);
+        if (c.requerido && !fs.length) { err.textContent = `Falta «${c.etiqueta}».`; err.classList.remove("oculto"); return; }
+        if (fs.length > (c.max || 1)) { err.textContent = `Máximo ${c.max || 1} archivo${(c.max || 1) > 1 ? "s" : ""}.`; err.classList.remove("oculto"); return; }
+        v[c.nombre] = c.max > 1 ? fs : fs[0] || null; continue;
+      }
+      const el = form.elements[c.nombre]; let x = el ? el.value.trim() : "";
+      if (c.tipo === "dinero") x = x === "" ? null : numero(x);
+      if (x === "") x = null;
+      if (c.requerido && (x == null || x === "")) { err.textContent = `Falta «${c.etiqueta}».`; err.classList.remove("oculto"); return; }
+      v[c.nombre] = x;
+    }
+    btn.disabled = true; btn.textContent = "Guardando…"; err.classList.add("oculto");
+    try { const msg = await enviar(v, llave); cerrar(); avisar(msg || "Listo."); await cargar(); }
+    catch (e) { err.textContent = e.message; err.classList.remove("oculto"); btn.disabled = false; btn.textContent = boton || "Guardar"; }
+  });
+}
+function campoHtml(c) {
+  const id = "c-" + c.nombre, val = c.valor == null ? "" : c.valor;
+  let ctl;
+  if (c.tipo === "select") ctl = `<select id="${id}" name="${c.nombre}">${c.vacio ? `<option value="">${esc(c.vacio)}</option>` : ""}${c.opciones.map((o) =>
+      `<option value="${esc(o.v)}"${String(o.v) === String(val) ? " selected" : ""}>${esc(o.t)}</option>`).join("")}</select>`;
+  else if (c.tipo === "texto_largo") ctl = `<textarea id="${id}" name="${c.nombre}">${esc(val)}</textarea>`;
+  else if (c.tipo === "opciones") return `<div class="campo"><span>${esc(c.etiqueta)}</span><div class="opciones" role="radiogroup">${c.opciones.map((o) =>
+      `<label class="opcion"><input type="radio" name="${c.nombre}" value="${esc(o.v)}"${String(o.v) === String(val) ? " checked" : ""}><span class="pt"></span>
+       <span><b>${esc(o.t)}</b>${o.d ? `<small>${esc(o.d)}</small>` : ""}</span></label>`).join("")}</div></div>`;
+  else if (c.tipo === "acepto") return `<label class="acepto"><input type="checkbox" name="${c.nombre}"><span>${esc(c.etiqueta)}</span></label>`;
+  else if (c.tipo === "archivo") return `<div class="campo"><span>${esc(c.etiqueta)}${c.requerido ? "" : " (opcional)"}</span>
+      <label class="subir"><input type="file" name="${c.nombre}" accept="${c.acepta || "image/*,application/pdf"}"${c.max > 1 ? " multiple" : ""}>
+      <span class="ic">+</span><span><b data-elegido>${c.max > 1 ? "Toma fotos o elígelas" : "Toma una foto o elige un archivo"}</b>
+      <small>${esc(c.ayuda || "Foto clara o PDF, hasta 8 MB.")}</small></span></label></div>`;
+  else if (c.tipo === "sino") return `<div class="campo"><span>${esc(c.etiqueta)}</span><div class="seg">
+      <label><input type="radio" name="${c.nombre}" value="si"${c.valor !== false ? " checked" : ""}>${esc(c.si || "Sí")}</label>
+      <label><input type="radio" name="${c.nombre}" value="no"${c.valor === false ? " checked" : ""}>${esc(c.no || "No")}</label></div></div>`;
+  else {
+    const t = { dinero: "text", fecha: "date", fechahora: "datetime-local", tel: "tel" }[c.tipo] || "text";
+    const im = c.tipo === "dinero" ? ` inputmode="numeric"` : c.tipo === "tel" ? ` inputmode="tel"` : "";
+    const v = c.tipo === "dinero" && val !== "" ? new Intl.NumberFormat("es-MX").format(val) : val;
+    ctl = `<input id="${id}" name="${c.nombre}" type="${t}"${im} value="${esc(v)}" autocomplete="off">`;
+  }
+  return `<label class="campo" for="${id}"><span>${esc(c.etiqueta)}${c.requerido ? "" : " (opcional)"}</span>${ctl}${c.ayuda ? `<small>${esc(c.ayuda)}</small>` : ""}</label>`;
+}
+function avisar(t) {
+  document.querySelectorAll(".aviso").forEach((x) => x.remove());
+  const a = document.createElement("div"); a.className = "aviso aparece"; a.setAttribute("role", "status"); a.textContent = t;
+  document.body.appendChild(a); setTimeout(() => a.remove(), 3200);
+}
+const buscar = (lista, id) => ((ultimo && ultimo.datos && ultimo.datos[lista]) || []).find((x) => x.id === id) || {};
+
+const ACCIONES = {
+  contacto: () => hoja({ titulo: "Registrar contacto", nota: "Para quien escribió por WhatsApp o llamó. Queda como atendido.",
+    campos: [{ nombre: "p_nombre", etiqueta: "Nombre", requerido: true }, { nombre: "p_telefono", etiqueta: "Teléfono (10 dígitos)", tipo: "tel", requerido: true },
+      { nombre: "p_empresa", etiqueta: "Empresa" },
+      { nombre: "p_unidad_folio", etiqueta: "Unidad que le interesa", tipo: "select", vacio: "Ninguna en particular",
+        opciones: ((ultimo.datos.unidades) || []).filter((u) => u.publicacion === "published" || u.publicacion === "reserved" || rcDe(u.id).en_sitio).map((u) => ({ v: u.folio, t: `${u.nombre} · ${u.folio}` })) },
+      { nombre: "p_canal", etiqueta: "Llegó por", tipo: "select", requerido: true, valor: "whatsapp",
+        opciones: [{ v: "whatsapp", t: "WhatsApp" }, { v: "phone", t: "Teléfono" }, { v: "referral", t: "Recomendación" }, { v: "other", t: "Otro" }] },
+      { nombre: "p_quiere_visita", etiqueta: "¿Quiere ver la unidad?", tipo: "sino", valor: false },
+      { nombre: "p_nota", etiqueta: "Nota", tipo: "texto_largo" }],
+    boton: "Registrar", enviar: async (v, k) => { await comando("registrar_contacto", v, k); return "Contacto registrado."; } }),
+  // Quien busca algo que no vio en el sitio: queda en la bandeja con lo que tenemos que le sirve.
+  busqueda: () => hoja({ titulo: "Registrar búsqueda", nota: "Para quien escribió o llamó buscando una grúa. Te decimos al instante si ya tenemos una que le sirva.",
+    campos: [{ nombre: "p_nombre", etiqueta: "Nombre", requerido: true }, { nombre: "p_telefono", etiqueta: "Teléfono (10 dígitos)", tipo: "tel", requerido: true },
+      { nombre: "p_empresa", etiqueta: "Empresa" },
+      { nombre: "p_familia", etiqueta: "Tipo de grúa", tipo: "select", vacio: "Cualquiera", opciones: Object.entries(FAMILIA).map(([v, t]) => ({ v, t })) },
+      { nombre: "p_capacidad", etiqueta: "Capacidad (t)", tipo: "tel" },
+      { nombre: "p_ciudad", etiqueta: "Ciudad de la obra" },
+      { nombre: "p_canal", etiqueta: "Llegó por", tipo: "select", requerido: true, valor: "whatsapp",
+        opciones: [{ v: "whatsapp", t: "WhatsApp" }, { v: "phone", t: "Teléfono" }, { v: "referral", t: "Recomendación" }, { v: "other", t: "Otro" }] },
+      { nombre: "p_nota", etiqueta: "Lo que dijo", tipo: "texto_largo" }],
+    boton: "Registrar", enviar: async (v, k) => { const r = await comando("registrar_busqueda", { ...v, p_familia: v.p_familia || null }, k);
+      const n = (r.coincidencias || []).length;
+      return n ? `Búsqueda registrada. Tenemos ${n} que le ${n === 1 ? "sirve" : "sirven"}: está en la bandeja.` : "Búsqueda registrada. Hoy no tenemos una que le sirva."; } }),
+  atendida: (id) => hoja({ titulo: "¿Ya le contestaron?", nota: "La solicitud sale de pendientes y queda el interesado registrado.",
+    campos: [{ nombre: "p_nota", etiqueta: "Qué se le dijo", tipo: "texto_largo" }], boton: "Sí, ya le contestamos",
+    enviar: async (v, k) => { await comando("marcar_atendida", { p_submission_id: id, ...v }, k); return "Marcada como contestada."; } }),
+  agendar: (id) => hoja({ titulo: "Agendar visita", nota: esc(buscar("visitas", id).nombre_unidad || ""),
+    campos: [{ nombre: "p_scheduled_at", etiqueta: "Fecha y hora", tipo: "fechahora", requerido: true }, { nombre: "p_notes", etiqueta: "Lugar o notas", tipo: "texto_largo" }],
+    boton: "Agendar", enviar: async (v, k) => {
+      if (buscar("visitas", id).estado === "requested") await comando("advance_visit", { p_lead_id: id, p_status: "contacted" }, k + ":c");
+      await comando("advance_visit", { p_lead_id: id, p_status: "scheduled", p_scheduled_at: new Date(v.p_scheduled_at).toISOString(), p_notes: v.p_notes }, k);
+      return "Visita agendada."; } }),
+  realizada: (id) => hoja({ titulo: "Visita realizada", campos: [{ nombre: "p_notes", etiqueta: "Cómo le fue", tipo: "texto_largo", requerido: true }],
+    boton: "Guardar", enviar: async (v, k) => { await comando("advance_visit", { p_lead_id: id, p_status: "completed", p_notes: v.p_notes }, k); return "Visita registrada."; } }),
+  no_llego: (id) => hoja({ titulo: "No llegó a la visita", campos: [{ nombre: "p_notes", etiqueta: "Nota", tipo: "texto_largo" }], boton: "Guardar",
+    enviar: async (v, k) => { await comando("advance_visit", { p_lead_id: id, p_status: "no_show", p_notes: v.p_notes }, k); return "Registrado."; } }),
+  oferta: (id) => { const v0 = buscar("visitas", id); const u = ((ultimo.datos.unidades) || []).find((x) => x.folio === v0.unidad) || {};
+    hoja({ titulo: "Registrar oferta", nota: `${esc(v0.nombre_unidad || "")}${u.precio_lista ? " · precio " + mxn(u.precio_lista) : ""}`,
+      campos: [{ nombre: "p_amount", etiqueta: "Monto ofrecido, sin IVA", tipo: "dinero", requerido: true, valor: u.precio_lista },
+        { nombre: "p_conditions", etiqueta: "Condiciones", tipo: "texto_largo" }, { nombre: "p_valid_until", etiqueta: "Vigente hasta", tipo: "fecha", valor: hoyLocal(7) }],
+      boton: "Registrar oferta", enviar: async (v, k) => { await comando("record_offer", { p_publication_id: v0.publicacion_id, p_lead_id: id, ...v }, k); vista.pestana = "ofertas"; return "Oferta registrada."; } }); },
+  facturacion: (id) => hoja({ titulo: "Datos de facturación del comprador", nota: "Sin razón social y RFC no se abre la operación.",
+    campos: [{ nombre: "p_razon_social", etiqueta: "Razón social", requerido: true }, { nombre: "p_rfc", etiqueta: "RFC", requerido: true },
+      { nombre: "p_ciudad", etiqueta: "Ciudad" }, { nombre: "p_estado", etiqueta: "Estado" }],
+    boton: "Guardar", enviar: async (v, k) => { const r = await comando("datos_comprador", { p_lead_id: id, ...v }, k); return r && r.empresa_existente ? `Ese RFC ya estaba registrado: se ligó a ${r.razon_social}.` : "Datos guardados."; } }),
+  aceptar: (id) => { const o = buscar("ofertas", id);
+    hoja({ titulo: "Aceptar oferta", nota: `${esc(o.nombre_unidad)} · <b>${mxn(o.monto)}</b>. ${ultimo.datos.precio_firme ? "Precio firme: se acepta al precio de lista." : "La base revisa que cumpla el mínimo de Dirección."}`,
+      campos: [{ nombre: "p_note", etiqueta: "Nota", tipo: "texto_largo" }], boton: "Aceptar oferta",
+      enviar: async (v, k) => { await comando("respond_offer", { p_offer_id: id, p_action: "accept", ...v }, k); return "Oferta aceptada."; } }); },
+  rechazar: (id) => hoja({ titulo: "Rechazar oferta", campos: [{ nombre: "p_reject_reason", etiqueta: "Motivo", tipo: "select", requerido: true, opciones: opciones(MOTIVOS) },
+      { nombre: "p_note", etiqueta: "Nota", tipo: "texto_largo" }], boton: "Rechazar",
+    enviar: async (v, k) => { await comando("respond_offer", { p_offer_id: id, p_action: "reject", ...v }, k); return "Oferta rechazada."; } }),
+  contraoferta: (id) => { const o = buscar("ofertas", id), firme = Boolean(ultimo.datos.precio_firme);
+    hoja({ titulo: firme ? "Contestar con el precio" : "Contraoferta",
+      nota: firme ? `Precio firme: se le contesta con el precio de lista, <b>${mxn(o.precio_lista)}</b>. Ofreció ${mxn(o.monto)}.` : "",
+      campos: [...(firme ? [] : [{ nombre: "p_counter_amount", etiqueta: "Monto de la contraoferta", tipo: "dinero", requerido: true, valor: o.precio_lista }]),
+        { nombre: "p_note", etiqueta: "Nota", tipo: "texto_largo" }], boton: firme ? "Contestar" : "Enviar contraoferta",
+      enviar: async (v, k) => { await comando("respond_offer", { p_offer_id: id, p_action: "counter", ...v, ...(firme ? { p_counter_amount: o.precio_lista } : {}) }, k);
+        return firme ? "Contestada con el precio de lista." : "Contraoferta registrada."; } }); },
+  abrir: (id) => { const o = buscar("ofertas", id);
+    hoja({ titulo: "Abrir operación", nota: `${esc(o.nombre_unidad)} para ${esc(o.comprador || "")} por <b>${mxn(o.monto)}</b>. Lo siguiente es el apartado.`,
+      campos: [], boton: "Abrir operación", enviar: async (v, k) => { const r = await comando("abrir_operacion", { p_offer_id: id }, k); vista.expediente = r.deal_id; return "Operación abierta."; } }); },
+  precio: (id) => hoja({ titulo: "Autorizar precio", nota: (rcDe(id).precio
+      ? `Neto ${mxn(rcDe(id).precio.neto)}; mínimo ${mxn(rcDe(id).precio.minimo)}. Te proponemos el sugerido de ${rcDe(id).origen === "renueva" ? "Renueva (15 %)" : "mercado abierto (25 %)"}.`
+      : "Si lo dejas vacío, la base usa el neto × 1.25.") + " Nunca acepta un precio debajo del mínimo de Dirección.",
+    campos: [{ nombre: "p_list_price", etiqueta: "Precio de lista, sin IVA", tipo: "dinero", valor: (rcDe(id).precio || {}).sugerido }], boton: "Autorizar",
+    enviar: async (v, k) => { const r = await comando("autorizar_precio_lista", { p_asset_id: id, p_list_price: v.p_list_price }, k);
+      return `Precio autorizado: ${mxn(r.list_price)}.`; } }),
+  expediente: (id) => abrirExpediente(id),
+};
+
+
+// ---- Recepción de unidades (0057) ---------------------------------
+// Lo primero que pasa con la grúa de un vendedor: se da de alta, se revisa
+// contra lo que pide GrúaXpert (los mismos puntos de la hoja «Vende tu
+// grúa») y se decide. Aceptada, sigue el camino de siempre: precio,
+// revisión en sitio y publicación. El piso y el sugerido salen de la base
+// según el origen (Renueva o mercado abierto).
+const ESTADO_RC = { recibida: ["Recibida", "yl"], en_revision: ["En revisión", "yl"], aceptada: ["Aceptada", "ok"], rechazada: ["No entró", ""] };
+const CANAL_RC = { whatsapp: "WhatsApp", formulario: "Formulario del sitio", llamada: "Llamada", referido: "Recomendación", otro: "Otro" };
+const ESTADOS_MX = ["Aguascalientes", "Baja California", "Baja California Sur", "Campeche", "Chiapas", "Chihuahua", "Ciudad de México", "Coahuila", "Colima",
+  "Durango", "Estado de México", "Guanajuato", "Guerrero", "Hidalgo", "Jalisco", "Michoacán", "Morelos", "Nayarit", "Nuevo León", "Oaxaca", "Puebla",
+  "Querétaro", "Quintana Roo", "San Luis Potosí", "Sinaloa", "Sonora", "Tabasco", "Tamaulipas", "Tlaxcala", "Veracruz", "Yucatán", "Zacatecas"];
+const firmaRc = (r) => r.origen === "renueva" ? "\n\n*Marín Grúas* · GrúaXpert" : "\n\n*GrúaXpert*";
+function mensajeRc(r) {
+  const n = primerNombre(r.vendedor), u = r.nombre;
+  if (r.estado === "aceptada") return `Hola ${n} 👋 Tu ${u} pasó nuestra revisión de papeles.\n\nTu neto acordado: *${mxn(r.neto_acordado)}*, por escrito.\nEl siguiente paso es la revisión en sitio, que *pagamos nosotros*. ¿Qué día te acomoda?` + firmaRc(r);
+  if (r.estado === "rechazada") return `Hola ${n}, gracias por pensar en nosotros para tu ${u}.\n\nPor ahora no la podemos tomar: ${r.motivo || ""}\n\nSi algo cambia, escríbenos y la volvemos a revisar.` + firmaRc(r);
+  const faltan = (r.faltan || []).filter((k) => k === "fotos" || k === "factura");
+  return `Hola ${n} 👋 Recibimos los datos de tu ${u}.\n\n` + (faltan.length
+    ? `Para valuarla nos falta:\n${faltan.includes("fotos") ? "• Fotos de frente, costados, pluma, cabina, placa de serie y horómetro\n" : ""}${faltan.includes("factura") ? "• Foto de la factura (o la cadena de facturas)\n" : ""}\nCon eso te damos su valor de mercado y *tu neto por escrito*.`
+    : `Ya la estamos revisando. En cuanto terminemos te damos su valor de mercado y *tu neto por escrito*.`) + firmaRc(r);
+}
+function tarjetaRecepcion(r, puntos) {
+  const abierta = r.estado === "recibida" || r.estado === "en_revision";
+  const ob = puntos.filter((p) => p.o), ok = ob.filter((p) => ((r.revision || {})[p.k] || {}).v === "si").length;
+  const [eTxt, eCls] = ESTADO_RC[r.estado] || [r.estado, ""];
+  const link = wa(r.telefono, mensajeRc(r));
+  const docs = (r.documentos_pendientes || []).filter((x) => x.estado === "Falta").length;
+  const pr = r.precio;
+  const fila = (p) => { const x = (r.revision || {})[p.k] || {}, v = x.v || "";
+    const b = (val, cls, txt) => `<button type="button" class="${cls}" aria-pressed="${v === val}" data-accion="rc_punto" data-id="${r.asset_id}" data-p="${p.k}" data-v="${val}"${abierta ? "" : " disabled"}>${txt}</button>`;
+    return `<div class="rc-punto"><div class="t"><b>${esc(p.t)}${p.o ? "" : " <small style='display:inline;font-weight:600'>(si aplica)</small>"}</b><small>${esc(p.d)}</small>${v === "no" && x.nota ? `<em>${esc(x.nota)}</em>` : ""}</div>
+      <div class="rc-seg" role="group" aria-label="${esc(p.t)}">${b("si", "si", "Sí")}${b("no", "no", "No")}${p.o ? "" : b("no_aplica", "na", "N/A")}</div></div>`; };
+  const acc = [];
+  if (abierta) {
+    acc.push(r.faltan && r.faltan.length ? "" : `<button class="btn btn-yl btn-sm" data-accion="rc_aceptar" data-id="${r.asset_id}">Aceptar unidad</button>`);
+    acc.push(`<button class="btn btn-cl btn-sm" data-accion="rc_fotos" data-id="${r.asset_id}">Subir fotos</button>`);
+    if (puedeDocs()) acc.push(`<button class="btn btn-cl btn-sm" data-accion="rc_doc" data-id="${r.asset_id}">Subir documento</button>`);
+    if (r.origen === "renueva") acc.push(`<button class="btn btn-cl btn-sm" data-accion="rc_historial" data-id="${r.asset_id}">${r.historial ? "Editar historial" : "Historial de trabajo"}</button>`);
+    acc.push(`<button class="btn btn-cl btn-sm" data-accion="rc_rechazar" data-id="${r.asset_id}">No la tomamos</button>`);
+  } else if (r.estado === "aceptada") {
+    const u = ((ultimo.datos || {}).unidades || []).find((x) => x.id === r.asset_id) || {};
+    if (!u.precio_lista && !sinVendedor(r)) acc.push(`<button class="btn btn-yl btn-sm" data-accion="rc_precio" data-id="${r.asset_id}">Autorizar precio</button>`);
+    if (sinVendedor(r) || r.telefono) acc.push(`<button class="btn btn-cl btn-sm" data-accion="vendedor" data-id="${r.asset_id}">${sinVendedor(r) ? "Registrar vendedor" : "Editar vendedor"}</button>`);
+    if (u.puede_programar) acc.push(`<button class="btn ${u.precio_lista ? "btn-yl" : "btn-cl"} btn-sm" data-accion="programar" data-id="${r.asset_id}">Programar revisión en sitio</button>`);
+    if (r.origen === "renueva") acc.push(`<button class="btn btn-cl btn-sm" data-accion="rc_historial" data-id="${r.asset_id}">${r.historial ? "Editar historial" : "Historial de trabajo"}</button>`);
+    acc.push(`<button class="btn btn-cl btn-sm" data-accion="rc_fotos" data-id="${r.asset_id}">Subir fotos</button>`);
+    if (puedeDocs()) acc.push(`<button class="btn btn-cl btn-sm" data-accion="rc_doc" data-id="${r.asset_id}">Subir documento</button>`);
+  } else if (r.estado === "rechazada" && (ultimo.roles || []).includes("direction")) {
+    acc.push(`<button class="btn btn-cl btn-sm" data-accion="rc_reabrir" data-id="${r.asset_id}">Reabrir</button>`);
+  }
+  if (r.estado !== "rechazada") acc.push(btnNota("unidad", r.asset_id));
+  const verFotos = (r.fotos || []).length + (r.fotos_formulario || 0);
+  if (verFotos) acc.push(`<button class="btn btn-cl btn-sm" data-accion="rc_ver_fotos" data-id="${r.asset_id}">Ver fotos (${verFotos})</button>`);
+  const nombresFaltan = (r.faltan || []).map((k) => (puntos.find((p) => p.k === k) || {}).t).filter(Boolean);
+  const docsHtml = r.estado === "rechazada" ? "" : bloqueDocsRc(r);
+  return `<article class="tarjeta rc aparece${abierta ? "" : " rc-cerrada"}${r.estado === "rechazada" ? " apagada" : ""}">
+    <div class="rc-cab">${r.familia ? `<span class="mini">${ilu(r.familia)}</span>` : ""}<div><h4>${esc(r.nombre)}</h4>
+      <p class="sub">${fol(r.folio)} · ${esc(FAMILIA[r.familia] || "")}${r.capacidad_t ? " · " + esc(String(+r.capacidad_t)) + " t" : ""} · ${hace(r.recibida)}</p></div>
+      <span class="chip ${eCls}">${eTxt}</span></div>
+    <div class="datos"><span class="rc-tag${r.origen === "renueva" ? " renueva" : ""}">${r.origen === "renueva" ? "Programa Renueva" : "Mercado abierto"}</span><span class="rc-tag">${esc(CANAL_RC[r.canal] || r.canal)}</span>${r.en_sitio ? `<a class="rc-tag" href="${esc(r.en_sitio.ruta)}" target="_blank" rel="noopener">En el sitio · ${mxn(r.en_sitio.precio)}</a>` : ""}${docs ? `<span class="rc-tag">${docs} documento${docs > 1 ? "s" : ""} por recibir</span>` : ""}</div>
+    <div class="rc-vend"><div class="t"><b>${esc(r.vendedor)}${r.empresa ? " · " + esc(r.empresa) : ""}</b><small>${esc(r.telefono || "")}${r.recibio ? " · la recibió " + esc(primerNombre(r.recibio)) : ""}</small></div>
+      ${r.telefono ? `<button class="btn btn-yl btn-sm" data-accion="escribir" data-ctx="vendedor" data-id="${r.asset_id}"><svg><use href="#i-wa"/></svg>Escribirle</button>` : r.estado !== "rechazada" ? `<button class="btn btn-yl btn-sm" data-accion="vendedor" data-id="${r.asset_id}">Registrar vendedor</button>` : ""}</div>
+    <div class="rc-datos"><div><small>Año</small><b>${esc(r.anio || "—")}</b></div><div><small>Horómetro</small><b>${r.horometro ? esc(new Intl.NumberFormat("es-MX").format(r.horometro)) + " h" : "—"}</b></div>
+      <div><small>Está en</small><b>${esc(r.ciudad || "—")}</b></div></div>
+    ${pr && r.estado !== "rechazada" ? `<div class="rc-precio"><div><small>${r.neto_acordado ? "Neto acordado" : "Neto que pide"}</small><b>${mxn(pr.neto)}</b></div>
+      <div><small>Mínimo</small><b>${mxn(pr.minimo)}</b></div><div class="fuerte"><small>Precio sugerido</small><b>${mxn(pr.sugerido)}</b></div></div>
+      <p class="rc-nota">Sugerido con ${pr.margen_ref_pct} % de margen de referencia. El mínimo cubre ${mxn(r.costos)} de costos, ${esc(String(+r.cargo_pct))} % de ${r.origen === "renueva" ? "reserva" : "reserva y captación"} y el piso de 10 % y $150,000.</p>` :
+      r.estado === "rechazada" ? "" : `<p class="rc-nota">Sin neto todavía: cuando el vendedor diga cuánto quiere recibir, aquí sale el mínimo y el precio sugerido.</p>`}
+    ${r.nota ? `<p class="msg">${esc(r.nota)}</p>` : ""}
+    ${abierta ? `<div class="rc-prog"><div class="t"><span>Revisión previa</span><b>${ok} de ${ob.length}</b></div><div class="rc-barra${ok === ob.length ? " listo" : ""}"><i style="width:${ob.length ? Math.round(ok / ob.length * 100) : 0}%"></i></div></div>
+      <div class="rc-puntos">${puntos.map(fila).join("")}</div>
+      ${nombresFaltan.length ? `<div class="rc-falta">Para aceptarla falta «sí» en: ${esc(nombresFaltan.join(", "))}.</div>` : ""}` : ""}
+    ${docsHtml}
+    ${r.origen === "renueva" ? (r.historial ? `<div class="rc-hist"><b>Historial de trabajo:</b> ${esc(r.historial.servicios)} servicios en ${esc(r.historial.periodo)} · desde ${esc(r.historial.desde)} · último mantenimiento ${esc(r.historial.ultimo_mant)}${(r.historial.registro || []).length ? ` · ${(r.historial.registro || []).length} registro${(r.historial.registro || []).length > 1 ? "s" : ""} de mantenimiento` : ""}.</div>`
+      : `<div class="rc-hist">Falta el <b>historial de trabajo</b>: se muestra en su ficha. Pídelo a la operación de Marín Grúas, sin datos de clientes.</div>`) : ""}
+    ${r.estado === "rechazada" && r.motivo ? `<div class="rc-motivo"><b>No entró:</b> ${esc(r.motivo)}${r.decidido_por ? ` · ${esc(primerNombre(r.decidido_por))}, ${hace(r.decidido)}` : ""}</div>` : ""}
+    ${r.estado === "aceptada" ? `<p class="rc-nota">Aceptada ${r.decidido_por ? "por " + esc(primerNombre(r.decidido_por)) + " " : ""}${hace(r.decidido)}. Sigue: precio, revisión en sitio y publicación.</p>` : ""}
+    ${notaLinea(r.asset_id)}
+    <div class="acciones">${acc.filter(Boolean).join("")}</div></article>`;
+}
+const puedeDocs = () => { const ro = (ultimo && ultimo.roles) || []; return ro.includes("documentary") || ro.includes("direction"); };
+const ESTADO_DOC_RC = { missing: ["Falta", ""], received: ["Por revisar", "rev"], under_review: ["Por revisar", "rev"],
+  approved: ["Aceptado", "ok"], rejected: ["Rechazado", "mal"], expired: ["Venció: pide uno nuevo", "mal"] };
+function filaDocRc(r, x) {
+  const [t, c] = ESTADO_DOC_RC[x.estado] || [x.estado, ""], b = [], p = puedeDocs();
+  if (x.archivo_id && x.archivo_estado !== "rechazado") b.push(`<button class="btn btn-cl" data-accion="ver_archivo" data-id="${x.archivo_id}">Ver</button>`);
+  if (p && x.archivo_id && x.archivo_estado === "recibido") b.push(`<button class="btn btn-yl" data-accion="archivo_ok" data-id="${x.archivo_id}">Aceptar</button>`,
+    `<button class="btn btn-cl" data-accion="archivo_no" data-id="${x.archivo_id}">Rechazar</button>`);
+  if (p && (x.estado === "missing" || x.estado === "rejected" || x.estado === "expired"))
+    b.push(`<button class="btn btn-cl" data-accion="rc_doc" data-id="${r.asset_id}" data-clase="${x.clave}">Subir</button>`);
+  const det = x.estado === "rejected" && x.motivo ? `${t}: ${esc(x.motivo)}` : x.subido && x.estado !== "missing" ? `${t} · ${hace(x.subido)}` : t;
+  return `<div class="rc-doc"><div class="t"><b>${esc(x.documento)}</b><small class="${c}">${det}</small></div>${b.length ? `<div class="b">${b.join("")}</div>` : ""}</div>`;
+}
+function bloqueDocsRc(r) {
+  const ds = r.documentos || []; if (!ds.length) return "";
+  const base = ds.filter((x) => x.core), extra = ds.filter((x) => !x.core);
+  const ok = base.filter((x) => x.estado === "approved").length, conArchivo = extra.filter((x) => x.archivo_id).length;
+  return `<div class="rc-docs"><div class="rc-docs-t"><b>Documentos del vendedor</b><span>${ok} de ${base.length} aceptados</span></div>
+    ${base.map((x) => filaDocRc(r, x)).join("")}
+    ${extra.length ? `<details${extra.some((x) => x.archivo_estado === "recibido") ? " open" : ""}><summary>Otros documentos${conArchivo ? ` (${conArchivo} recibido${conArchivo > 1 ? "s" : ""})` : ""}</summary>${extra.map((x) => filaDocRc(r, x)).join("")}</details>` : ""}</div>`;
+}
+const rcDe = (id) => ((ultimo.datos || {}).recepcion || []).find((r) => r.asset_id === id) || {};
+async function galeriaRc(id) {
+  const r = rcDe(id);
+  const fondo = document.createElement("div"); fondo.className = "hoja-fondo";
+  fondo.innerHTML = `<div class="hoja aparece"><h3>Fotos · ${esc(r.nombre || "")}</h3><p class="nota">Las ligas vencen en 10 minutos.</p><div class="galeria"><div class="vacio" style="grid-column:1/-1">Cargando fotos…</div></div>
+    <div class="pie"><button type="button" class="btn btn-cl" data-cerrar>Cerrar</button></div></div>`;
+  document.body.appendChild(fondo);
+  const cerrar = () => fondo.remove();
+  fondo.addEventListener("click", (e) => { if (e.target === fondo || e.target.hasAttribute("data-cerrar")) cerrar(); });
+  const urls = [];
+  try {
+    if (r.fotos_formulario && r.submission_id) urls.push(...((await comando("fotos_solicitud", { submission_id: r.submission_id })).urls || []));
+    for (const f of (r.fotos || [])) { try { urls.push((await comando("ver_archivo", { archivo_id: f.id })).url); } catch (e) { /* una que falle no tumba las demás */ } }
+  } catch (e) { avisar(e.message); }
+  fondo.querySelector(".galeria").innerHTML = urls.length ? urls.map((u) => `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="" loading="lazy"></a>`).join("")
+    : `<div class="vacio" style="grid-column:1/-1">No se pudieron abrir las fotos.</div>`;
+}
+Object.assign(ACCIONES, {
+  recibir: (subId) => {
+    const s = subId ? ((ultimo.datos.bandeja) || []).find((x) => x.id === subId) || {} : {};
+    hoja({ titulo: "Recibir unidad", nota: subId ? `Llegó por el formulario del sitio${s.mensaje ? ": «" + esc(s.mensaje) + "»" : "."}` : "La grúa que te mandó un vendedor por WhatsApp, llamada o recomendación. Entra como «Recibida» y se revisa antes de decidir.",
+      campos: [{ nombre: "p_origen", etiqueta: "Origen", tipo: "opciones", requerido: true, opciones: [
+          { v: "abierto", t: "Mercado abierto", d: "Un vendedor que ya la tenía a la venta. Margen de referencia 25 %." },
+          { v: "renueva", t: "Programa Renueva", d: "Un aliado de Marín Grúas. Margen de referencia 15 %, sin captación." }] },
+        { nombre: "p_canal", etiqueta: "Llegó por", tipo: "select", requerido: true, valor: subId ? "formulario" : "whatsapp", opciones: Object.entries(CANAL_RC).map(([v, t]) => ({ v, t })) },
+        { nombre: "p_familia", etiqueta: "Tipo de grúa", tipo: "select", requerido: true, vacio: "Elige el tipo", opciones: Object.entries(FAMILIA).map(([v, t]) => ({ v, t })) },
+        { nombre: "p_marca", etiqueta: "Marca", requerido: true }, { nombre: "p_modelo", etiqueta: "Modelo", requerido: true },
+        { nombre: "p_anio", etiqueta: "Año", tipo: "tel", requerido: true }, { nombre: "p_capacidad_t", etiqueta: "Capacidad (toneladas)", tipo: "tel" },
+        { nombre: "p_horometro", etiqueta: "Horómetro (horas)", tipo: "tel" },
+        { nombre: "p_ciudad", etiqueta: "Ciudad donde está", requerido: true },
+        { nombre: "p_estado", etiqueta: "Estado", tipo: "select", vacio: "Elige el estado", opciones: ESTADOS_MX.map((e) => ({ v: e, t: e })) },
+        { nombre: "p_vendedor_nombre", etiqueta: "Quién vende", requerido: true, valor: s.nombre || "" },
+        { nombre: "p_vendedor_telefono", etiqueta: "Su WhatsApp (10 dígitos)", tipo: "tel", requerido: true, valor: s.telefono || "" },
+        { nombre: "p_vendedor_empresa", etiqueta: "Empresa", valor: s.empresa || "" },
+        { nombre: "p_neto_pedido", etiqueta: "Neto que pide, sin IVA", tipo: "dinero" },
+        { nombre: "p_nota", etiqueta: "Nota", tipo: "texto_largo", valor: subId ? (s.mensaje || "") : "" }],
+      boton: "Recibir unidad", enviar: async (v, k) => {
+        const r = await comando("recibir_unidad", { ...v, p_estado: v.p_estado || null, p_submission_id: subId || null,
+          p_anio: numero(v.p_anio), p_capacidad_t: v.p_capacidad_t == null ? null : numero(v.p_capacidad_t), p_horometro: v.p_horometro == null ? null : numero(v.p_horometro) }, k);
+        vista.pestana = "recepcion"; vista.elegida = true;
+        return `Recibida como ${r.folio}. Ahora revísala punto por punto.`; } }); },
+  rc_punto: async (id, el) => {
+    const p = el.dataset.p, v = el.dataset.v, actual = el.getAttribute("aria-pressed") === "true";
+    const valor = actual ? "pendiente" : v;
+    if (valor === "no") {
+      const pt = ((ultimo.datos.puntos_recepcion) || []).find((x) => x.k === p) || {};
+      return hoja({ titulo: pt.t || "Punto de revisión", nota: "Anota qué falta o qué está mal: se usa para pedírselo al vendedor.",
+        campos: [{ nombre: "p_nota", etiqueta: "Qué falta o qué está mal", tipo: "texto_largo", requerido: true }], boton: "Guardar «no»",
+        enviar: async (x, k) => { await comando("revisar_recepcion", { p_asset_id: id, p_punto: p, p_valor: "no", p_nota: x.p_nota }, k); return "Guardado."; } });
+    }
+    el.closest(".rc-seg").querySelectorAll("button").forEach((b) => b.disabled = true);
+    try { await comando("revisar_recepcion", { p_asset_id: id, p_punto: p, p_valor: valor }, crypto.randomUUID ? crypto.randomUUID() : String(Date.now())); await cargar(); }
+    catch (e) { avisar(e.message); el.closest(".rc-seg").querySelectorAll("button").forEach((b) => b.disabled = false); }
+  },
+  rc_aceptar: (id) => { const r = rcDe(id);
+    hoja({ titulo: "Aceptar unidad", nota: `${esc(r.nombre)}. Pasó la revisión previa. El neto queda como el del vendedor hasta que se firme el acuerdo, y con él se calculan el mínimo y el precio.`,
+      campos: [{ nombre: "p_neto", etiqueta: "Neto acordado con el vendedor, sin IVA", tipo: "dinero", requerido: true, valor: r.neto_pedido },
+        { nombre: "p_motivo", etiqueta: "Nota (opcional)", tipo: "texto_largo" }],
+      boton: "Aceptar", enviar: async (v, k) => { const x = await comando("decidir_recepcion", { p_asset_id: id, p_decision: "aceptar", ...v }, k);
+        return `Aceptada con neto de ${mxn(x.neto)}. Sigue autorizar el precio.`; } }); },
+  rc_rechazar: (id) => { const r = rcDe(id);
+    hoja({ titulo: "No la tomamos", nota: `${esc(r.nombre)}. El motivo se guarda y va en el mensaje al vendedor.`, peligro: true,
+      campos: [{ nombre: "p_motivo", etiqueta: "Motivo", tipo: "texto_largo", requerido: true,
+        valor: (r.con_no || []).map((k) => (((r.revision || {})[k] || {}).nota) || "").filter(Boolean).join(". ") }],
+      boton: "Guardar", enviar: async (v, k) => { await comando("decidir_recepcion", { p_asset_id: id, p_decision: "rechazar", ...v }, k);
+        return "Guardada. Avísale al vendedor con «Escribirle»."; } }); },
+  rc_reabrir: (id) => hoja({ titulo: "Reabrir la recepción", nota: esc(rcDe(id).nombre || ""), campos: [], boton: "Reabrir",
+    enviar: async (v, k) => { await comando("decidir_recepcion", { p_asset_id: id, p_decision: "reabrir" }, k); return "Reabierta."; } }),
+  rc_precio: (id) => { const r = rcDe(id), pr = r.precio || {};
+    hoja({ titulo: "Autorizar precio", nota: `${esc(r.nombre)}. Neto ${mxn(pr.neto)}; mínimo ${mxn(pr.minimo)}. La base no acepta un precio debajo del mínimo.`,
+      campos: [{ nombre: "p_list_price", etiqueta: "Precio de lista, sin IVA", tipo: "dinero", requerido: true, valor: pr.sugerido }], boton: "Autorizar",
+      enviar: async (v, k) => { const x = await comando("autorizar_precio_lista", { p_asset_id: id, p_list_price: v.p_list_price }, k);
+        return `Precio autorizado: ${mxn(x.list_price)}.`; } }); },
+  rc_fotos: (id) => { const r = rcDe(id);
+    hoja({ titulo: "Subir fotos", nota: `${esc(r.nombre)}. Las que mandó por WhatsApp: frente, costados, pluma, cabina, placa de serie y horómetro.`,
+      campos: [{ nombre: "fotos", etiqueta: "Fotos", tipo: "archivo", requerido: true, max: 12, acepta: "image/*", ayuda: "Hasta 12 a la vez. Se reducen solas para subir rápido." }],
+      boton: "Subir", enviar: async (v) => { let n = 0;
+        for (const f of v.fotos) { await subir("foto_recepcion", id, f, null, (crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + n))); n++; }
+        return `${n} foto${n > 1 ? "s" : ""} guardada${n > 1 ? "s" : ""}.`; } }); },
+  rc_ver_fotos: (id) => galeriaRc(id),
+  rc_doc: (id, el) => { const r = rcDe(id), clase = el && el.dataset.clase, ds = r.documentos || [];
+    const x = ds.find((d) => d.clave === clase);
+    hoja({ titulo: x ? `Subir: ${x.documento}` : "Subir documento", nota: `${esc(r.nombre)}. El que te mandó el vendedor por WhatsApp o correo. Queda «Por revisar» hasta que Documental o Dirección lo acepte.`,
+      campos: (x ? [] : [{ nombre: "clase", etiqueta: "Documento", tipo: "select", requerido: true, vacio: "Elige el documento",
+          opciones: ds.filter((d) => d.estado !== "approved").map((d) => ({ v: d.clave, t: d.documento + (d.core ? "" : " (si aplica)") })) }])
+        .concat([{ nombre: "f", etiqueta: "Archivo", tipo: "archivo", requerido: true, acepta: "image/*,application/pdf", ayuda: "Foto o PDF de hasta 8 MB." }]),
+      boton: "Subir", enviar: async (v, k) => { const f = Array.isArray(v.f) ? v.f[0] : v.f;
+        const res = await subir("documento_unidad", id, f, { clase: x ? clase : v.clase }, k);
+        return res && res.duplicado ? "Ese archivo ya estaba guardado." : "Guardado. Queda por revisar."; } }); },
+  rc_historial: (id) => { const r = rcDe(id), h = r.historial || {};
+    hoja({ titulo: "Historial de trabajo", nota: `${esc(r.nombre)}. Sale en su ficha como «Trabaja hoy en una flotilla en operación». Sólo datos reales de la operación, sin clientes ni lugares de obra.`,
+      campos: [{ nombre: "servicios", etiqueta: "Servicios en los últimos 12 meses", tipo: "tel", requerido: true, valor: h.servicios },
+        { nombre: "desde", etiqueta: "Trabaja en la flotilla desde (año)", tipo: "tel", requerido: true, valor: h.desde },
+        { nombre: "ultimo_mant", etiqueta: "Último mantenimiento (ej. Ago 2026)", requerido: true, valor: h.ultimo_mant },
+        { nombre: "trabajos", etiqueta: "Trabajos que ha hecho (uno por renglón)", tipo: "texto_largo", valor: (h.trabajos || []).join("\n") },
+        { nombre: "registro", etiqueta: "Mantenimientos y reparaciones (uno por renglón: fecha | qué se hizo | estado)", tipo: "texto_largo",
+          valor: (h.registro || []).map((x) => [x.fecha, x.que, x.estado].filter(Boolean).join(" | ")).join("\n") }],
+      boton: "Guardar historial", enviar: async (v, k) => {
+        const lineas = (t) => String(t || "").split(/\n+/).map((x) => x.trim()).filter(Boolean);
+        await comando("guardar_historial", { p_asset_id: id, p_historial: { servicios: v.servicios, desde: v.desde, ultimo_mant: v.ultimo_mant,
+          trabajos: lineas(v.trabajos), registro: lineas(v.registro).map((x) => { const [fecha, que, estado] = x.split("|").map((y) => (y || "").trim()); return que ? { fecha, que, estado } : { fecha: "", que: fecha, estado: "" }; }) } }, k);
+        return "Historial guardado."; } }); },
+});
+
+// ---- Archivos: se preparan en el teléfono y viajan a la función ------
+// Las fotos se reducen a 2000 px en JPEG (un comprobante legible pesa
+// menos de 1 MB); los PDF viajan tal cual, hasta 8 MB.
+async function aDataUrl(f) {
+  if (f.type === "application/pdf") {
+    if (f.size > 8 * 1024 * 1024) throw new Error("El PDF pesa más de 8 MB. Mándalo por WhatsApp.");
+    return await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(new Error("No se pudo leer el archivo.")); r.readAsDataURL(f); });
+  }
+  if (!/^image\//.test(f.type)) throw new Error("Manda una foto o un PDF.");
+  let img;
+  try { img = await createImageBitmap(f); }
+  catch { throw new Error("No se pudo leer la foto. Intenta con otra o mándala en PDF."); }
+  const k = Math.min(1, 2000 / Math.max(img.width, img.height));
+  const c = document.createElement("canvas"); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", 0.82);
+}
+async function subir(tipo, ref, archivo, extra, llave) {
+  return comando("subir_archivo", { tipo, ref, archivo: await aDataUrl(archivo), nombre: archivo.name, ...(extra || {}) }, llave);
+}
+async function abrirArchivo(id) {
+  // La ventana se abre en el toque (si no, el teléfono la bloquea) y luego
+  // recibe la liga firmada, que vence en 10 minutos.
+  const w = window.open("", "_blank");
+  try {
+    const r = await comando("ver_archivo", { archivo_id: id });
+    if (w) w.location.href = r.url; else location.href = r.url;
+  } catch (e) { if (w) w.close(); avisar(e.message); }
+}
+
+const USOS_CLIENTE = [
+  { v: "production", t: "En la producción de mi empresa", d: "La operamos nosotros en nuestras obras o planta." },
+  { v: "rental_to_third_parties", t: "La rentaré a terceros", d: "Mi empresa renta equipo." },
+  { v: "services_to_third_parties", t: "Daré servicios con ella", d: "Maniobras o izajes para clientes." },
+  { v: "commercialization", t: "La revenderé", d: "Compro para vender." },
+  { v: "final_use", t: "Uso personal, no empresarial", d: "Aplica la protección al consumidor; la aprueba Dirección." },
+];
+const TIPO_FALLA = {
+  visible_quality: { t: "Algo que se ve", d: "Golpe, faltante o daño a la vista. Es el de plazo más corto: avísanos en cuanto lo veas." },
+  condition_correspondence: { t: "No es lo que se describió", d: "Algo distinto a la ficha o al reporte de revisión." },
+  internal_defect: { t: "Falla interna", d: "Motor, hidráulico, eléctrico o algo que no se veía al entregar." },
+  warranty_component: { t: "Pieza en garantía", d: "Una pieza que cubre la garantía de la compra." },
+  title_import: { t: "Papeles, propiedad o importación", d: "Factura, pedimento, gravamen o propiedad." },
+};
+const compra = (id) => (((ultimo && ultimo.datos && ultimo.datos.compras) || []).find((c) => c.id === id)) || {};
+const unidadV = (id) => (((ultimo && ultimo.datos && ultimo.datos.unidades) || []).find((u) => u.id === id)) || {};
+
+Object.assign(ACCIONES, {
+  // --- Bandeja de avisos ---
+  filtro_avisos: (id) => { vista.filtroAvisos = id; vista.pestana = "avisos"; vista.elegida = true; pintar(ultimo); },
+  ver_aviso: (id) => { const m = ((ultimo.datos.avisos) || []).find((x) => x.id === id); if (!m) return;
+    const f = document.createElement("div"); f.className = "hoja-fondo";
+    f.innerHTML = `<div class="hoja aparece"><p class="pre">${esc(m.canal === "whatsapp" ? "WhatsApp" : "Correo")} para ${esc(ROL_AVISO[m.rol] || m.rol)}</p>
+      <h3 style="margin-top:4px">${esc(m.nombre || "Sin nombre")}</h3>
+      <p class="nota">${esc(m.para || "Sin correo ni teléfono: hay que contactarlo a mano.")} · ${esc(ESTADO_AVISO[m.estado] ? ESTADO_AVISO[m.estado][0] : m.estado)}${m.error ? " · " + esc(m.error) : ""}</p>
+      <div style="margin-top:14px">${vistaAviso(m)}</div>
+      <div class="pie">${m.estado === "fallido" || m.estado === "sin_canal" ? `<button class="btn btn-yl" data-reintentar>Reintentar</button>` : ""}
+        <button class="btn btn-cl" data-cerrar>Cerrar</button></div></div>`;
+    document.body.appendChild(f);
+    f.addEventListener("click", async (e) => {
+      if (e.target === f || e.target.hasAttribute("data-cerrar")) f.remove();
+      if (e.target.hasAttribute("data-reintentar")) {
+        try { await comando("reintentar_mensaje", { p_id: id }, crypto.randomUUID()); f.remove(); avisar("Listo: se vuelve a intentar."); await cargar(); }
+        catch (err) { avisar(err.message); }
+      }
+    }); },
+  // --- Revisión en sitio ---
+  programar: (id) => { const u = ((ultimo.datos.unidades) || []).find((x) => x.id === id) || {}, ins = ultimo.datos.inspectores || [];
+    hoja({ titulo: "Programar revisión en sitio", nota: `${esc(u.nombre || "")}. Le aparece al inspector en su app con el protocolo de ${esc(FAMILIA[u.familia] || "su familia")}.`,
+      campos: [{ nombre: "p_inspector_id", etiqueta: "Quién la hace", tipo: "select", requerido: true, valor: ins[0] && ins[0].id,
+          opciones: ins.map((x) => ({ v: x.id, t: `${x.nombre} · ${x.rol}` })) },
+        { nombre: "p_type", etiqueta: "Tipo", tipo: "select", requerido: true, valor: "gx_standard",
+          opciones: [{ v: "gx_standard", t: "Revisión GX completa" }, { v: "functional_test", t: "Prueba funcional" }, { v: "load_test", t: "Prueba de carga" }] }],
+      boton: "Programar", enviar: async (v, k) => { const r = await comando("schedule_inspection", { p_asset_id: id, ...v }, k);
+        return `Revisión ${r.folio} programada.`; } }); },
+  ver_revision: (id) => abrirRevision(id),
+  // Si el inspector no puede ir: otra persona, o se cancela. Al que tenía la revisión se le avisa.
+  mover_revision: (id) => { const u = ((ultimo.datos.unidades) || []).find((x) => x.id === id) || {}, ins = ultimo.datos.inspectores || [];
+    hoja({ titulo: "Mover o cancelar la revisión", nota: `${esc(u.nombre || "")} · ${fol(u.revision.folio)} con ${esc(u.revision.inspector || "")}. Se le avisa a quien la tenía.`,
+      campos: [{ nombre: "p_inspector_id", etiqueta: "Quién la hace ahora", tipo: "select", valor: "", requerido: true,
+          opciones: [{ v: "", t: "Elige…" }].concat(ins.filter((x) => x.id !== u.revision.inspector_id).map((x) => ({ v: x.id, t: `${x.nombre} · ${x.rol}` })),
+            [{ v: "cancelar", t: "Nadie: cancelar la revisión" }]) },
+        { nombre: "p_motivo", etiqueta: "Motivo", tipo: "texto_largo", requerido: true }],
+      boton: "Guardar", enviar: async (v, k) => { const r = await comando("reasignar_revision",
+        { p_folio: u.revision.folio, p_inspector_id: v.p_inspector_id === "cancelar" ? null : v.p_inspector_id, p_motivo: v.p_motivo }, k);
+        return r.estado === "cancelada" ? "Revisión cancelada." : "Revisión reasignada."; } }); },
+  // --- Publicar: el equipo pide, Dirección aprueba (quien pide no aprueba) ---
+  pub_pedir: (id) => { const u = buscar("unidades", id);
+    hoja({ titulo: "Pedir publicación", nota: `${esc(u.nombre)}. Dirección la aprueba; al aprobar, la base revisa que todo esté completo.`,
+      campos: [{ nombre: "p_nivel", etiqueta: "Cómo sale", tipo: "opciones", requerido: true, valor: "vitrina", opciones: [
+        { v: "vitrina", t: "En vitrina", d: "Con precio; la revisión en sitio se hace antes de cualquier pago del comprador." },
+        { v: "revisada", t: "Revisada en sitio", d: "Con su revisión aprobada y el expediente completo." }] }],
+      boton: "Pedir", enviar: async (v, k) => { const r = await comando("solicitar_publicacion", { p_asset_id: id, p_nivel: v.p_nivel }, k);
+        return r.falta ? `Pedida. Falta: ${r.falta}` : "Pedida: lista para que Dirección la apruebe."; } }); },
+  pub_aprobar: (id) => { const u = buscar("unidades", id);
+    hoja({ titulo: "Aprobar y publicar", nota: `${esc(u.nombre)} sale ${u.solicitud.nivel === "revisada" ? "<b>revisada en sitio</b>" : "<b>en vitrina</b>"} a ${mxn(u.precio_lista)}. Entra a la página en la siguiente actualización del sitio.`,
+      campos: [], boton: "Aprobar y publicar", enviar: async (v, k) => { await comando("aprobar_publicacion", { p_publication_id: u.publicacion_id }, k); return "Publicada."; } }); },
+  pub_rechazar: (id) => { const u = buscar("unidades", id);
+    hoja({ titulo: "Rechazar publicación", nota: esc(u.nombre), campos: [{ nombre: "p_motivo", etiqueta: "Motivo", tipo: "texto_largo", requerido: true }],
+      boton: "Rechazar", peligro: true, enviar: async (v, k) => { await comando("rechazar_publicacion", { p_publication_id: u.publicacion_id, p_motivo: v.p_motivo }, k); return "Solicitud rechazada."; } }); },
+  rev_pedir: (id) => { const u = buscar("unidades", id);
+    hoja({ titulo: "Pedir pasar a revisada", nota: `${esc(u.nombre)}. La aprueba otra persona de Dirección; con eso la ficha muestra la revisión en sitio.`,
+      campos: [], boton: "Pedir", enviar: async (v, k) => { const r = await comando("pedir_revisada", { p_publication_id: u.publicacion_id }, k);
+        return r && r.falta ? `Pedida. Antes de aprobarla falta: ${r.falta}` : "Pedida: falta la firma de Dirección."; } }); },
+  rev_rechazar: (id) => { const u = buscar("unidades", id);
+    hoja({ titulo: "Rechazar revisada", nota: esc(u.nombre), campos: [{ nombre: "p_motivo", etiqueta: "Motivo", tipo: "texto_largo", requerido: true }],
+      boton: "Rechazar", peligro: true, enviar: async (v, k) => { await comando("rechazar_revisada", { p_publication_id: u.publicacion_id, p_motivo: v.p_motivo }, k); return "Solicitud rechazada."; } }); },
+  excepcion: (id) => { const u = buscar("unidades", id);
+    hoja({ titulo: "Excepción al mínimo", nota: `${esc(u.nombre)}. Sólo para esta grúa: queda registrada con tu motivo, el piso es el precio mismo (sin descuento) y no admite comisiones que rompan el mínimo.`,
+      campos: [{ nombre: "p_list_price", etiqueta: "Precio de lista, sin IVA", tipo: "dinero", requerido: true, valor: u.precio_lista },
+        { nombre: "p_motivo", etiqueta: "Por qué conviene venderla así", tipo: "texto_largo", requerido: true }],
+      boton: "Autorizar excepción", enviar: async (v, k) => { const r = await comando("autorizar_excepcion_minimo", { p_asset_id: id, ...v }, k);
+        return `Autorizada a ${mxn(r.list_price)}: ${mxn(r.debajo)} debajo del mínimo.`; } }); },
+  pub_revisada: (id) => { const u = buscar("unidades", id);
+    hoja({ titulo: "Aprobar revisada", nota: `${esc(u.nombre)}. La pidió ${esc((u.revisada_pedida || {}).por || "el equipo")}. La ficha mostrará la fecha de la revisión en sitio, los puntos revisados y el expediente verificado.`,
+      campos: [], boton: "Aprobar revisada", enviar: async (v, k) => { await comando("pasar_a_revisada", { p_publication_id: u.publicacion_id }, k); return "Ficha revisada."; } }); },
+  resolver: (id) => hoja({ titulo: "Resolver hallazgo", nota: "Cómo se resolvió queda en el expediente de la grúa y lo ve el comprador.",
+      campos: [{ nombre: "p_note", etiqueta: "Cómo se resolvió", tipo: "texto_largo", requerido: true }], boton: "Resolver",
+      enviar: async (v, k) => { await comando("resolve_finding", { p_finding_id: id, p_note: v.p_note }, k); return "Hallazgo resuelto."; } }),
+  ver_foto: async (id) => { const w = window.open("", "_blank");
+    try { const r = await comando("ver_foto_inspeccion", { media_id: id }); if (w) w.location.href = r.url; else location.href = r.url; }
+    catch (e) { if (w) w.close(); avisar(e.message); } },
+  // --- Vendedor ---
+  v_doc: (id, el) => { const u = unidadV(id), x = (u.documentos || []).find((d) => d.clave === el.dataset.clase) || {};
+    hoja({ titulo: `Subir: ${x.documento || "documento"}`, nota: esc(u.nombre || ""),
+      campos: [{ nombre: "f", etiqueta: "Archivo", tipo: "archivo", requerido: true }], boton: "Subir",
+      enviar: async (v, k) => { const r = await subir("documento_unidad", id, v.f, { clase: el.dataset.clase }, k);
+        return r.duplicado ? "Ese archivo ya lo teníamos." : "Recibido. Lo revisamos y aquí verás si quedó."; } }); },
+  v_confirmar: (id) => { const u = unidadV(id);
+    hoja({ titulo: "¿Sigue disponible?", nota: `${esc(u.nombre || "")}. Confírmanoslo para no ofrecer algo que ya no está.`,
+      campos: [{ nombre: "p_estado", etiqueta: "Tu grúa", tipo: "opciones", requerido: true, valor: "disponible", opciones: [
+          { v: "disponible", t: "Sigue disponible y sin cambios", d: "Igual que cuando la revisamos." },
+          { v: "con_cambios", t: "Sigue disponible, pero con cambios", d: "Una reparación, un golpe, más horas o una pieza distinta." },
+          { v: "no_disponible", t: "Ya no está disponible", d: "La quitamos de la venta en este momento." }] },
+        { nombre: "p_nota", etiqueta: "Qué cambió o qué pasó", tipo: "texto_largo", ayuda: "Necesario si tiene cambios o ya no está disponible." }],
+      boton: "Enviar", enviar: async (v, k) => { const r = await comando("confirmar_unidad", { p_asset_id: id, ...v }, k);
+        return r.pausada ? "Listo: la quitamos de la venta. Te llamamos." : v.p_estado === "disponible" ? "Gracias, quedó confirmada." : "Gracias, ya le avisamos al equipo."; } }); },
+  v_horario: (id) => { const vl = unidadV(id).visitas_lugar || {};
+    hoja({ titulo: "Lugar y horario para visitas", nota: "Sólo lo ve nuestro equipo, para coordinar a los interesados.",
+      campos: [{ nombre: "p_lugar", etiqueta: "Dónde está la grúa", requerido: true, valor: vl.lugar, ayuda: "Patio, ciudad o colonia." },
+        { nombre: "p_horario", etiqueta: "Días y horas para mostrarla", requerido: true, valor: vl.horario },
+        { nombre: "p_contacto", etiqueta: "Quién la muestra", valor: vl.contacto },
+        { nombre: "p_telefono", etiqueta: "Teléfono de esa persona", tipo: "tel", valor: vl.telefono }],
+      boton: "Guardar", enviar: async (v, k) => { await comando("horario_visitas", { p_asset_id: id, ...v }, k); return "Guardado."; } }); },
+  // --- Comprador ---
+  c_uso: (id) => { const c = compra(id);
+    hoja({ titulo: "¿Qué uso le darás a la grúa?", nota: `Operación ${esc(c.folio || "")}. Es un dato que la ley nos pide; queda con tu nombre y la fecha.`,
+      campos: [{ nombre: "p_uso", etiqueta: "Uso", tipo: "opciones", requerido: true, valor: c.uso && c.uso.valor, opciones: USOS_CLIENTE },
+        { nombre: "p_confirmo", etiqueta: "Declaro, bajo mi responsabilidad, que este es el uso que le daré.", tipo: "acepto", requerido: true,
+          falta: "Marca la casilla para confirmar tu declaración." }],
+      boton: "Declarar", enviar: async (v, k) => { const r = await comando("declarar_uso", { p_deal_id: id, ...v }, k);
+        return r.requiere_aprobacion ? "Declarado. Dirección lo revisa y te confirmamos." : "Declarado. Gracias."; } }); },
+  c_pago: (id) => { const c = compra(id);
+    hoja({ titulo: "Mandar comprobante de pago", nota: "Lo confirmamos en el banco y lo verás reflejado en tu compra.",
+      campos: [{ nombre: "concepto", etiqueta: "¿Qué pagaste?", tipo: "opciones", requerido: true, valor: c.apartado > 0 ? "precio" : "apartado", opciones: [
+          { v: "apartado", t: "El apartado", d: "Para apartar la grúa. Se devuelve según el contrato." },
+          { v: "precio", t: "El precio", d: "Total o parcial, contra tu factura de anticipo." }] },
+        { nombre: "monto", etiqueta: "Monto que pagaste", tipo: "dinero", requerido: true },
+        { nombre: "referencia", etiqueta: "Referencia o clave de rastreo" },
+        { nombre: "f", etiqueta: "Comprobante", tipo: "archivo", requerido: true }],
+      boton: "Enviar comprobante", enviar: async (v, k) => {
+        const r = await subir("comprobante_pago", id, v.f, { datos: { concepto: v.concepto, monto: v.monto, referencia: v.referencia } }, k);
+        return r.duplicado ? "Ese comprobante ya lo teníamos." : "Recibido. Lo confirmamos en el banco."; } }); },
+  c_constancia: (id) => hoja({ titulo: "Constancia de situación fiscal", nota: "Para facturar a tu nombre sin errores. Que no tenga más de 3 meses.",
+      campos: [{ nombre: "f", etiqueta: "Constancia", tipo: "archivo", requerido: true, acepta: "application/pdf,image/*" }], boton: "Enviar",
+      enviar: async (v, k) => { await subir("constancia_fiscal", id, v.f, null, k); return "Recibida. Gracias."; } }),
+  c_falla: (id) => { const c = compra(id);
+    hoja({ titulo: "Reportar una falla", nota: `${esc(c.nombre_unidad || "")}. Tu reporte queda como aviso por escrito con fecha y hora; te contestamos hoy.`,
+      campos: [{ nombre: "p_tipo", etiqueta: "¿Qué tipo de problema es?", tipo: "opciones", requerido: true,
+          opciones: Object.entries(TIPO_FALLA).map(([v, o]) => ({ v, t: o.t, d: o.d })) },
+        { nombre: "p_descripcion", etiqueta: "Qué pasa, cuándo y dónde", tipo: "texto_largo", requerido: true },
+        { nombre: "p_horometro", etiqueta: "Horómetro de hoy", tipo: "dinero" },
+        { nombre: "fotos", etiqueta: "Fotos o video corto en foto", tipo: "archivo", max: 8, acepta: "image/*", ayuda: "Hasta 8 fotos." }],
+      boton: "Enviar reporte", enviar: async (v, k) => {
+        const r = await comando("reportar_falla", { p_deal_id: id, p_tipo: v.p_tipo, p_descripcion: v.p_descripcion, p_horometro: v.p_horometro }, k);
+        const fotos = v.fotos || []; let fallo = 0;
+        for (let i = 0; i < fotos.length; i++) { try { await subir("evidencia_falla", r.claim_id, fotos[i], null, `${k}:foto${i}`); } catch { fallo++; } }
+        return `Reporte ${r.folio} recibido el ${fecha(r.recibido, true)}.` + (fallo ? ` ${fallo} foto${fallo > 1 ? "s" : ""} no se pudieron subir: agrégalas desde el reporte.` : ""); } }); },
+  c_fotos: (id) => hoja({ titulo: "Agregar fotos al reporte", campos: [{ nombre: "fotos", etiqueta: "Fotos", tipo: "archivo", max: 8, requerido: true, acepta: "image/*" }],
+      boton: "Subir", enviar: async (v, k) => { for (let i = 0; i < v.fotos.length; i++) await subir("evidencia_falla", id, v.fotos[i], null, `${k}:${i}`); return "Fotos agregadas."; } }),
+  c_visita_si: (id) => hoja({ titulo: "Confirmo mi visita", campos: [], boton: "Confirmar",
+      enviar: async (v, k) => { await comando("responder_visita", { p_lead_id: id, p_respuesta: "confirmo" }, k); return "Confirmada. Te esperamos."; } }),
+  c_visita_otra: (id) => hoja({ titulo: "Necesito otra fecha", campos: [{ nombre: "p_nota", etiqueta: "¿Qué día y hora te quedan?", tipo: "texto_largo", requerido: true }],
+      boton: "Enviar", enviar: async (v, k) => { await comando("responder_visita", { p_lead_id: id, p_respuesta: "otra_fecha", p_nota: v.p_nota }, k); return "Recibido. Te confirmamos la nueva fecha."; } }),
+  // --- Equipo: lo que mandan los clientes ---
+  ver_archivo: (id) => abrirArchivo(id),
+  archivo_ok: (id) => hoja({ titulo: "Aceptar", nota: "El cliente lo verá como aceptado.", campos: [], boton: "Aceptar",
+      enviar: async (v, k) => { await comando("revisar_archivo", { p_archivo_id: id, p_aprobado: true }, k); return "Aceptado."; } }),
+  pago_visto: (id, el) => hoja({ titulo: "Ya lo vi en el banco",
+      nota: "Esto sólo confirma el comprobante. Para que cuente en el saldo, regístralo después en la operación (pago del comprador o apartado).",
+      campos: [], boton: "Confirmar y abrir la operación",
+      enviar: async (v, k) => { await comando("revisar_archivo", { p_archivo_id: id, p_aprobado: true }, k);
+        if (el.dataset.op) vista.expediente = el.dataset.op;
+        return "Confirmado. Regístralo en la operación."; } }),
+  archivo_no: (id) => hoja({ titulo: "Rechazar", nota: "Escribe el motivo como se lo dirías al cliente: lo verá tal cual.",
+      campos: [{ nombre: "p_motivo", etiqueta: "Motivo", tipo: "texto_largo", requerido: true }], boton: "Rechazar", peligro: true,
+      enviar: async (v, k) => { await comando("revisar_archivo", { p_archivo_id: id, p_aprobado: false, p_motivo: v.p_motivo }, k); return "Rechazado; el cliente ve el motivo."; } }),
+  atendido: (id) => hoja({ titulo: "Marcar como atendido", campos: [{ nombre: "p_nota", etiqueta: "Qué se hizo", tipo: "texto_largo" }], boton: "Atendido",
+      enviar: async (v, k) => { await comando("atender_aviso", { p_aviso_id: id, p_nota: v.p_nota }, k); return "Atendido."; } }),
+});
+// ===== Deploy 100: panel resolutivo =====================================
+// Menú por secciones (lateral en computadora, barra abajo en el teléfono),
+// pantalla «Hoy» con lo pendiente en orden, expediente de cada grúa con su
+// siguiente paso, tablero del inventario, buscador de todo el panel,
+// filtros por estado, mensajes de WhatsApp listos y bitácora con
+// seguimientos. El equipo entra con una sola cuenta: cada nota lleva el
+// nombre de quien la escribió (se elige en «Atiende», en este dispositivo).
+const SECCIONES = {
+  hoy:          { g: "hoy",        t: "Hoy",          d: "Lo que toca atender, en orden.",                                  ic: "i-reloj" },
+  atender:      { g: "entradas",   t: "Por atender",  d: "Lo que mandaron vendedores y compradores desde su panel.",       ic: "i-campana" },
+  bandeja:      { g: "entradas",   t: "Solicitudes",  d: "Lo que llega por el sitio y lo que registras de WhatsApp.",      ic: "i-bandeja" },
+  recepcion:    { g: "entradas",   t: "Recepción",    d: "Grúas que mandan los vendedores, antes de publicarlas.",         ic: "i-carpeta" },
+  unidades:     { g: "inventario", t: "Unidades",     d: "Cada grúa con su siguiente paso. Tócala para ver su expediente.", ic: "i-escudo" },
+  tablero:      { g: "inventario", t: "Tablero",      d: "Dónde está cada grúa, de la recepción a la venta.",              ic: "i-grafica" },
+  interesados:  { g: "ventas",     t: "Interesados",  d: "Quién preguntó por cuál grúa y en qué va.",                      ic: "i-persona" },
+  ofertas:      { g: "ventas",     t: "Ofertas",      d: "Lo que ofrecen los compradores.",                                ic: "i-etiqueta" },
+  operaciones:  { g: "ventas",     t: "Operaciones",  d: "Cada venta, del apartado a la garantía.",                        ic: "i-recibo" },
+  resultados:   { g: "mas",        t: "Resultados",   d: "Cómo convierte cada paso, de dónde llegan y qué grúa no se mueve.", ic: "i-tendencia" },
+  avisos:       { g: "mas",        t: "Avisos",       d: "Lo que el sistema le dice a cada quien.",                        ic: "i-correo" },
+  herramientas: { g: "mas",        t: "Herramientas", d: "Las cuentas y apps del equipo.",                                 ic: "i-codigo" },
+};
+const GRUPOS = [["hoy", "Hoy", "b-hoy"], ["entradas", "Entradas", "b-ent"], ["inventario", "Inventario", "b-inv"], ["ventas", "Ventas", "b-ven"], ["mas", "Más", "b-mas"]];
+const EQUIPO = ["Marin", "Magdely", "Katia", "Diego", "Brandon"];
+const datosP = () => (ultimo && ultimo.datos) || {};
+const firma = () => {
+  let f = null; try { f = localStorage.getItem("gx_firma"); } catch (e) { f = null; }
+  const n = (ultimo && ultimo.nombre) || "";
+  return f || (/Mar[ií]n/.test(n) ? "Marin" : primerNombre(n)) || "Equipo";
+};
+const saludoHora = () => { const h = new Date().getHours(); return h < 5 ? "Buenas noches" : h < 12 ? "Buenos días" : h < 19 ? "Buenas tardes" : "Buenas noches"; };
+const llaveNueva = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
+const btnNota = (ent, id) => `<button class="btn btn-cl btn-sm" data-accion="nota" data-ent="${ent}" data-id="${id}">Nota</button>`;
+const notasDe = (id) => (datosP().notas || []).filter((n) => n.entidad_id === id);
+function segChip(id) {
+  const hoy = hoyLocal(), p = notasDe(id).filter((n) => n.seguimiento && !n.hecho).map((n) => n.seguimiento).sort()[0];
+  return p ? `<span class="chip seg${p < hoy ? " venc" : ""}">Seguimiento ${p === hoy ? "hoy" : p < hoy ? "vencido (" + fecha(p) + ")" : "el " + fecha(p)}</span>` : "";
+}
+function notaLinea(id) {
+  const n = notasDe(id)[0], s = segChip(id);
+  if (!n && !s) return "";
+  return `<div class="nota-l">${n ? `<b>${esc(n.firma || "")}:</b> ${esc(n.texto.length > 150 ? n.texto.slice(0, 150) + "…" : n.texto)} <small>· ${hace(n.creada)}</small>` : ""}${s ? `<div>${s}</div>` : ""}</div>`;
+}
+const notaItem = (n) => `<div class="bita-i"><p>${esc(n.texto)}</p><small>${esc(n.firma || "")} · ${fecha(n.creada, true)}${n.seguimiento ? ` · ${n.hecho ? "seguimiento hecho" : "seguimiento el " + fecha(n.seguimiento) + (n.responsable ? ", le toca a " + esc(n.responsable) : "")}` : ""}</small>
+  ${n.seguimiento && !n.hecho ? `<button class="btn btn-cl btn-sm" style="margin-top:8px" data-accion="seg_hecho" data-id="${n.id}">Marcar seguimiento hecho</button>` : ""}</div>`;
+function nombreEntidad(n) {
+  const D = datosP();
+  if (n.entidad === "unidad") { const u = (D.unidades || []).find((x) => x.id === n.entidad_id); return u ? u.nombre : (rcDe(n.entidad_id).nombre || "Grúa"); }
+  if (n.entidad === "solicitud") { const x = (D.bandeja || []).find((b) => b.id === n.entidad_id) || {}; return x.nombre || "Solicitud"; }
+  if (n.entidad === "interesado") { const v = (D.visitas || []).find((b) => b.id === n.entidad_id) || {}; return [v.cliente || v.contacto, v.nombre_unidad].filter(Boolean).join(" · ") || "Interesado"; }
+  if (n.entidad === "operacion") { const o = (D.operaciones || []).find((b) => b.id === n.entidad_id) || {}; return o.folio ? `${o.folio} · ${o.nombre_unidad}` : "Operación"; }
+  return "";
+}
+function abrirEnt(n) {
+  if (n.entidad === "unidad") return `<button class="btn btn-cl btn-sm" data-accion="unidad" data-id="${n.entidad_id}">Abrir</button>`;
+  if (n.entidad === "operacion") return `<button class="btn btn-cl btn-sm" data-accion="expediente" data-id="${n.entidad_id}">Abrir</button>`;
+  const k = n.entidad === "solicitud" ? "bandeja" : "interesados";
+  return `<button class="btn btn-cl btn-sm" data-ir="${k}" data-key="${n.entidad_id}">Abrir</button>`;
+}
+
+// ---- La grúa: etapa y siguiente paso --------------------------------
+const ETAPAS_U = ["Recibida", "Revisión previa", "Aceptada", "Precio", "Revisión en sitio", "A la venta", "Apartada", "Vendida"];
+function etapaUnidad(u, r) {
+  if (u && u.publicacion === "sold") return 7;
+  if (u && u.publicacion === "reserved") return 6;
+  if (u && u.publicacion === "published") return 5;
+  if (u && (u.inspeccion_vigente_hasta || (u.revision && u.revision.estado === "approved"))) return 4;
+  if (u && u.precio_lista) return 3;
+  if (r && r.estado === "en_revision") return 1;
+  if (r && r.estado === "recibida") return 0;
+  return 2;
+}
+const sinVendedor = (r) => !!(r && r.asset_id && r.estado !== "rechazada" && (!r.telefono || r.vendedor === "Por registrar"));
+function siguientePaso(u, r) {
+  const id = (u && u.id) || (r && r.asset_id), D = datosP();
+  const B = (acc, t, yl) => `<button class="btn ${yl ? "btn-yl" : "btn-cl"} btn-sm" data-accion="${acc}" data-id="${id}">${t}</button>`;
+  if (r && (r.estado === "recibida" || r.estado === "en_revision")) {
+    const f = (r.faltan || []).length;
+    return f ? ["Terminar la revisión previa", `Falta «sí» en ${f} punto${f > 1 ? "s" : ""} para poder aceptarla.`, B("unidad", "Abrir la revisión", true)]
+             : ["Aceptarla o no tomarla", "Ya pasó la revisión previa.", B("rc_aceptar", "Aceptar unidad", true) + B("rc_rechazar", "No la tomamos")];
+  }
+  if (r && r.estado === "rechazada") return ["No se tomó", r.motivo || "", ""];
+  if (sinVendedor(r)) return ["Registrar al vendedor", "Sin su nombre, WhatsApp y neto no se puede fijar el precio ni registrar ofertas.", B("vendedor", "Registrar vendedor", true)];
+  if (!u) return null;
+  if (u.solicitud && u.solicitud.puedo_aprobar) return ["Aprobar la publicación", u.solicitud.falta ? "Falta: " + u.solicitud.falta : "Todo listo para publicar.", B("pub_aprobar", "Aprobar y publicar", true) + B("pub_rechazar", "Rechazar")];
+  if (u.revisada_pedida && u.revisada_pedida.puedo_aprobar) return ["Aprobar que pase a revisada", "La ficha mostrará la revisión en sitio.", B("pub_revisada", "Aprobar revisada", true) + B("rev_rechazar", "Rechazar")];
+  if (!u.precio_lista && u.publicacion !== "sold" && D.soy_direccion !== false) return ["Autorizar el precio", "El mínimo ya está calculado con el neto y los costos.", r && r.asset_id ? B("rc_precio", "Autorizar precio", true) : B("precio", "Autorizar precio", true)];
+  if (u.revision && !u.revision.enviada && !u.revision.cancelada && ["scheduled", "in_progress", "draft"].includes(u.revision.estado))
+    return ["Revisión en sitio " + estadoRevision(u.revision), "Cuando el inspector la mande, aquí ves el resultado.", B("mover_revision", "Mover o cancelar")];
+  if (u.puede_programar && !u.revision) return ["Programar la revisión en sitio", "Le aparece al inspector en su app con el protocolo de la grúa.", B("programar", "Programar revisión", true)];
+  if (u.puede_pedir) return ["Pedir la publicación", "Dirección la aprueba y la grúa entra a la página.", B("pub_pedir", "Pedir publicación", true)];
+  if (u.solicitud) return ["Publicación pedida", u.solicitud.falta ? "Falta: " + u.solicitud.falta : "Esperando la aprobación de Dirección.", ""];
+  if (u.publicacion === "published" && u.puede_revisada && !u.revisada_pedida) return ["A la venta", "Con su revisión aprobada ya puede pasar a revisada.", B("rev_pedir", "Pedir pasar a revisada")];
+  if (u.publicacion === "published") return ["A la venta", `${u.interesados || 0} interesado${u.interesados === 1 ? "" : "s"} · ${u.ofertas || 0} oferta${u.ofertas === 1 ? "" : "s"}.`, ""];
+  if (u.publicacion === "reserved") return ["Apartada", "Sigue la operación de venta.", ""];
+  if (u.publicacion === "sold") return ["Vendida", "", ""];
+  return null;
+}
+const estadoU = (u, r) => r && r.en_sitio && !u.publicacion ? "En el sitio" : estadoPub(u);
+function tarjetaUnidad(u) {
+  const r = rcDe(u.id), rr = r.asset_id ? r : null, sp = siguientePaso(u, rr);
+  const f = u.publicacion === "published" || u.publicacion === "reserved" || (rr && rr.en_sitio) ? "venta" : u.publicacion === "sold" ? "cerrada" : "proceso";
+  const precio = u.precio_lista || (rr && rr.en_sitio && rr.en_sitio.precio);
+  return `<article class="tarjeta aparece clic" data-accion="unidad" data-id="${u.id}" data-key="${u.id}" data-f="${f}"${u.familia ? ` data-fam="${esc(u.familia)}"` : ""}>
+    <div class="arriba">${u.familia ? `<span class="mini">${ilu(u.familia)}</span>` : ""}<div><h4>${esc(u.nombre)}</h4>
+      <p class="sub">${fol(u.folio)} · ${esc(FAMILIA[u.familia] || "")}${u.ciudad ? " · " + esc(u.ciudad) : ""}</p></div>
+      <span class="chip ${u.publicacion === "published" || (rr && rr.en_sitio) ? "ok" : u.publicacion === "reserved" ? "yl" : u.publicacion === "sold" ? "az" : ""}">${esc(estadoU(u, rr))}</span></div>
+    <div class="cifras dos" style="margin-top:12px">
+      <div class="cifra"><small>${u.precio_lista ? "Precio" : precio ? "Precio en el sitio" : "Precio"}</small><b style="font-size:18px">${mxn(precio)}</b></div>
+      <div class="cifra"><small>Interesados · ofertas</small><b style="font-size:18px">${u.interesados || 0} · ${u.ofertas || 0}</b></div></div>
+    <div class="datos">${u.documentos_pendientes ? `<span class="chip alta">Faltan ${u.documentos_pendientes} documentos</span>` : `<span class="chip ok">Documentos completos</span>`}
+      ${u.excepcion ? `<span class="chip yl">Excepción al mínimo</span>` : ""}</div>
+    ${notaLinea(u.id)}
+    ${sp && sp[2] ? `<div class="paso"><small>Sigue</small><b>${esc(sp[0])}</b></div>` : ""}
+    <div class="acciones">${sp && sp[2] ? sp[2] : ""}<button class="btn btn-cl btn-sm" data-accion="unidad" data-id="${u.id}">Expediente</button></div></article>`;
+}
+
+// ---- Expediente de la grúa (cajón) ----------------------------------
+function escCajon(e) { if (e.key === "Escape" && !document.querySelector(".hoja-fondo")) cerrarUnidad(); }
+function cerrarUnidad() {
+  vista.unidad = null;
+  const f = document.querySelector(".cajon-fondo"); if (f) f.remove();
+  document.removeEventListener("keydown", escCajon); document.body.style.overflow = "";
+}
+function abrirUnidad(id) {
+  const D = datosP(), u = (D.unidades || []).find((x) => x.id === id), r = rcDe(id), rr = r.asset_id ? r : null;
+  if (!u && !rr) return cerrarUnidad();
+  vista.unidad = id;
+  const nombre = (u && u.nombre) || r.nombre, folio = (u && u.folio) || r.folio, fam = (u && u.familia) || r.familia, ciudad = (u && u.ciudad) || r.ciudad;
+  const sp = siguientePaso(u, rr), et = etapaUnidad(u, rr), pub = u && u.publicacion;
+  // Cada etapa se marca por lo que de verdad pasó: una grúa en vitrina puede estar a la venta sin su revisión en sitio.
+  const hechas = [true, !rr || !["recibida", "en_revision"].includes(rr.estado), !rr || rr.estado === "aceptada", !!(u && u.precio_lista),
+    !!(u && (u.inspeccion_vigente_hasta || (u.revision && u.revision.estado === "approved"))), ["published", "reserved", "sold"].includes(pub), ["reserved", "sold"].includes(pub), pub === "sold"];
+  const mismo = (x) => x.unidad === folio || (!x.unidad && x.nombre_unidad === nombre);
+  const vis = (D.visitas || []).filter(mismo), ofs = (D.ofertas || []).filter(mismo), ops = (D.operaciones || []).filter(mismo), ns = notasDe(id);
+  let h = `<div class="cajon-cab">${fam ? `<span class="mini">${ilu(fam)}</span>` : ""}<div class="t"><h3>${esc(nombre)}</h3>
+      <small>${fol(folio)}${fam ? " · " + esc(FAMILIA[fam] || "") : ""}${ciudad ? " · " + esc(ciudad) : ""}</small></div>
+      <button class="rd" type="button" data-cerrar aria-label="Cerrar"><svg><use href="#i-cerrar"/></svg></button></div>
+    <div class="etapas-u" role="img" aria-label="Etapa: ${ETAPAS_U[et]}">${ETAPAS_U.map((t, i) => `<div class="${i === et ? "ya" : hechas[i] ? "si" : ""}"><i></i><span>${t}</span></div>`).join("")}</div>
+    <p class="etapa-act">Etapa: <b>${ETAPAS_U[et]}</b></p>
+    ${sp ? `<div class="sig"><small>Siguiente paso</small><b>${esc(sp[0])}</b>${sp[1] ? `<p>${esc(sp[1])}</p>` : ""}${sp[2] ? `<div class="acciones">${sp[2]}</div>` : ""}</div>` : ""}`;
+  const herr = [];
+  if (rr && rr.telefono && rr.estado !== "rechazada") herr.push(`<button class="btn btn-cl btn-sm" data-accion="neto_escrito" data-id="${id}">Tu neto por escrito</button>`);
+  if (u && rr && rr.estado !== "rechazada" || u) herr.push(`<button class="btn btn-cl btn-sm" data-accion="textos" data-id="${id}">Textos para Marketplace y Mercado Libre</button>`);
+  if (u) herr.push(`<button class="btn btn-cl btn-sm" data-accion="fotos_ficha" data-id="${id}">Fotos de la ficha (${(u.fotos_ficha || []).length})</button>`);
+  if (rr && rr.telefono && puedeDir() && rr.estado !== "rechazada") herr.push(`<button class="btn btn-cl btn-sm" data-accion="acceso_vendedor" data-id="${id}">Dar acceso al vendedor</button>`);
+  if (enVentaU(u)) herr.unshift(`<button class="btn btn-yl btn-sm" data-accion="ofrecer" data-id="${id}">¿A quién se la ofrezco?</button>`);
+  if (rr && rr.estado !== "rechazada") herr.push(`<button class="btn btn-cl btn-sm" data-accion="c_promesa" data-id="${id}">Contrato de promesa</button>`);
+  { const enS = rr && rr.en_sitio && rr.en_sitio.ruta, vivo = u && ["published", "reserved"].includes(pub) && (rr || {}).marca;
+    if (enS || vivo) herr.push(`<a class="btn btn-cl btn-sm" href="${enS ? esc(rr.en_sitio.ruta) : "/gruas/" + slugSitio(rr.marca, rr.modelo, rr.anio, folio) + "/"}" target="_blank" rel="noopener">Ver en el sitio</a>`); }
+  if (herr.length) h += `<div class="blq"><h4>Herramientas</h4><div class="herr-u">${herr.join("")}</div></div>`;
+  h += listaPublicar(u, rr, id) + cajaReferencias(u, id);
+  if (rr) h += `<div class="blq"><h4>${rr.estado === "recibida" || rr.estado === "en_revision" ? "Revisión previa" : "Vendedor, precio y documentos"}</h4>${tarjetaRecepcion(rr, D.puntos_recepcion || [])}</div>`;
+  if (u) h += `<div class="blq"><h4>Inventario y publicación</h4>${detalleUnidad(u, D)}</div>`;
+  h += `<div class="blq"><h4>Interesados (${vis.length})</h4>${vis.length ? `<div class="mini-l">${vis.map((v) => fila(esc(v.cliente || v.contacto || "Cliente"),
+      `${esc(v.estado ? estadoVisita(v.estado) : "Interesado")}${v.agendada ? " · " + fecha(v.agendada, true) : ""}${v.telefono ? " · " + esc(v.telefono) : ""}`,
+      `<button class="btn btn-cl btn-sm" data-accion="escribir" data-ctx="interesado" data-id="${v.id}" aria-label="Escribirle"><svg><use href="#i-wa"/></svg></button>`)).join("")}</div>`
+    : `<div class="vacio">Nadie ha preguntado por esta grúa todavía. Registra a quien llame o escriba con «Registrar contacto».</div>`}</div>`;
+  if (ofs.length) h += `<div class="blq"><h4>Ofertas (${ofs.length})</h4><div class="mini-l">${ofs.map((o) => fila(mxn(o.monto), `${esc(o.comprador || "Comprador")} · ${esc(estadoOferta(o))}`,
+      o.estado === "received" || o.estado === "countered" ? `<button class="btn btn-yl btn-sm" data-tab="ofertas">Responder</button>` : "")).join("")}</div></div>`;
+  if (ops.length) h += `<div class="blq"><h4>Operación</h4><div class="mini-l">${ops.map((o) => fila(`${fol(o.folio)} · ${esc(estadoOp(o.estado))}`, `${esc(o.comprador || "")} · ${mxn(o.monto)}`,
+      `<button class="btn btn-cl btn-sm" data-accion="expediente" data-id="${o.id}">Abrir</button>`)).join("")}</div></div>`;
+  h += `<div class="blq"><h4>Bitácora</h4><div class="bita">${ns.map(notaItem).join("") || `<p class="sin">Sin notas. Anota cada llamada, acuerdo o pendiente con el vendedor.</p>`}
+      <div class="acciones" style="margin-top:10px"><button class="btn btn-yl btn-sm" data-accion="nota" data-ent="unidad" data-id="${id}">Agregar nota</button></div></div></div>
+    <div class="blq"><h4>Historial</h4><div class="bita"><div class="hist-u"></div><div class="acciones" style="margin-top:10px"><button class="btn btn-cl btn-sm" data-accion="historial" data-id="${id}">Ver historial completo</button></div></div></div>`;
+  let f = document.querySelector(".cajon-fondo");
+  if (!f) {
+    f = document.createElement("div"); f.className = "cajon-fondo";
+    f.innerHTML = `<div class="cajon" role="dialog" aria-modal="true" aria-label="Expediente de la grúa"></div>`;
+    document.body.appendChild(f);
+    f.addEventListener("click", (e) => {
+      if (e.target === f || e.target.closest("[data-cerrar]")) return cerrarUnidad();
+      const t = e.target.closest("[data-accion]");
+      if (t && f.contains(t)) { const fn = ACCIONES[t.dataset.accion]; if (fn) { e.preventDefault(); fn(t.dataset.id, t); } return; }
+      const tb = e.target.closest("[data-tab]");
+      if (tb) { cerrarUnidad(); irA(tb.dataset.tab); }
+    });
+    document.addEventListener("keydown", escCajon); document.body.style.overflow = "hidden";
+  }
+  const c = f.querySelector(".cajon"), y = c.scrollTop;
+  c.innerHTML = h; c.scrollTop = y;
+}
+
+// ---- Tablero del inventario -----------------------------------------
+function colsTablero(d) {
+  const cols = [["Por revisar", []], ["Aceptadas", []], ["Revisión en sitio", []], ["A la venta", []], ["Apartadas", []], ["Vendidas", []]];
+  (d.recepcion || []).filter((r) => r.estado === "recibida" || r.estado === "en_revision")
+    .forEach((r) => cols[0][1].push({ id: r.asset_id, n: r.nombre, s: `${r.folio}${r.vendedor ? " · " + r.vendedor : ""}`, m: r.precio ? mxn(r.precio.sugerido) : "" }));
+  (d.unidades || []).filter((u) => !u.recepcion || u.recepcion === "aceptada").forEach((u) => {
+    const r = rcDe(u.id), e = etapaUnidad(u, r.asset_id ? r : null);
+    const enRev = u.revision && !u.revision.enviada && !u.revision.cancelada && ["scheduled", "in_progress", "draft"].includes(u.revision.estado);
+    const c = e === 7 ? 5 : e === 6 ? 4 : e === 5 || r.en_sitio ? 3 : e === 4 || enRev ? 2 : 1;
+    cols[c][1].push({ id: u.id, n: u.nombre, s: `${u.folio}${u.ciudad ? " · " + u.ciudad : ""}`, m: mxn(u.precio_lista || (r.en_sitio && r.en_sitio.precio)) });
+  });
+  return cols;
+}
+function seccionTablero(d, oc) {
+  return `<section class="sec${oc}" data-panel="tablero"><div class="tablero">${colsTablero(d).map(([t, xs]) => `<div class="col-t"><h4>${t}<span>${xs.length}</span></h4>${xs.map((x) =>
+    `<button type="button" class="t-card" data-accion="unidad" data-id="${x.id}"><b>${esc(x.n)}</b><small>${esc(x.s)}</small>${x.m && x.m !== "—" ? `<span class="m">${x.m}</span>` : ""}</button>`).join("")
+    || `<p class="nada">Ninguna.</p>`}</div>`).join("")}</div></section>`;
+}
+
+// ---- Hoy ------------------------------------------------------------
+const pendItem = (o) => `<div class="pend-i${o.urg ? " urg" : ""} aparece"><span class="ic"><svg><use href="#${o.ic}"/></svg></span>
+  <div class="t"><b>${esc(o.t)}</b>${o.s ? `<small>${esc(o.s)}</small>` : ""}</div>${o.b ? `<div class="b">${o.b}</div>` : ""}</div>`;
+function pendientesHoy(d) {
+  const it = [], hoy = hoyLocal(), man = hoyLocal(1);
+  const rcSubs = new Set((d.recepcion || []).map((r) => r.submission_id).filter(Boolean));
+  (d.notas || []).filter((n) => n.seguimiento && !n.hecho && n.seguimiento <= hoy).forEach((n) => it.push({ urg: n.seguimiento < hoy, ic: "i-reloj",
+    t: "Seguimiento: " + (n.texto.length > 90 ? n.texto.slice(0, 90) + "…" : n.texto),
+    s: `${nombreEntidad(n)} · ${n.seguimiento < hoy ? "era para el " + fecha(n.seguimiento) : "para hoy"}${n.responsable ? " · le toca a " + n.responsable : n.firma ? " · lo anotó " + n.firma : ""}`,
+    b: `<button class="btn btn-yl btn-sm" data-accion="seg_hecho" data-id="${n.id}">Hecho</button>${abrirEnt(n)}` }));
+  const pendSol = (d.bandeja || []).filter((x) => !x.atendida && !x.spam);
+  pendSol.forEach((x) => it.push({ urg: diasDesde(x.recibida) > 1 / 6, ic: "i-bandeja", t: `${x.nombre || "Sin nombre"}: ${(TIPO[x.tipo] || x.tipo || "").toLowerCase()}`,
+    s: `${hace(x.recibida)}${x.mensaje ? " · " + (x.mensaje.length > 80 ? x.mensaje.slice(0, 80) + "…" : x.mensaje) : ""}`,
+    b: (x.tipo === "sell_crane" && !rcSubs.has(x.id) ? `<button class="btn btn-yl btn-sm" data-accion="recibir" data-id="${x.id}">Recibir unidad</button>` : "")
+      + `<button class="btn ${x.tipo === "sell_crane" && !rcSubs.has(x.id) ? "btn-cl" : "btn-yl"} btn-sm" data-accion="escribir" data-ctx="solicitud" data-id="${x.id}">Contestar</button>` }));
+  const refs = new Set(pendSol.map((x) => String(x.id).slice(0, 8)));
+  (d.alertas || []).filter((a) => !refs.has(a.ref)).forEach((a) => it.push({ urg: a.nivel === "alta", ic: "i-campana", t: a.texto, s: "" }));
+  (d.por_atender || []).forEach((a) => it.push({ urg: a.urgente, ic: "i-campana", t: TIPO_AVISO[a.tipo] || "Aviso de un cliente",
+    s: `${a.quien || ""}${a.nombre_unidad ? " · " + a.nombre_unidad : ""} · ${hace(a.creado)}`, b: `<button class="btn btn-yl btn-sm" data-ir="atender">Atender</button>` }));
+  (d.recepcion || []).filter((r) => r.estado === "recibida" || r.estado === "en_revision").forEach((r) => { const f = (r.faltan || []).length;
+    it.push({ ic: "i-carpeta", t: `Revisar ${r.nombre}`, s: `${r.folio} · ${f ? `faltan ${f} punto${f > 1 ? "s" : ""} de la revisión previa` : "lista para aceptar"}`,
+      b: `<button class="btn btn-yl btn-sm" data-accion="unidad" data-id="${r.asset_id}">Revisar</button>` }); });
+  (d.unidades || []).filter((u) => !u.recepcion || u.recepcion === "aceptada").forEach((u) => {
+    const r = rcDe(u.id), sp = siguientePaso(u, r.asset_id ? r : null);
+    if (sp && ["Aprobar la publicación", "Aprobar que pase a revisada", "Registrar al vendedor", "Autorizar el precio"].includes(sp[0]))
+      it.push({ ic: "i-escudo", t: `${sp[0]}: ${u.nombre}`, s: sp[1], b: sp[2] + `<button class="btn btn-cl btn-sm" data-accion="unidad" data-id="${u.id}">Abrir</button>` });
+  });
+  (d.visitas || []).filter((v) => v.estado === "scheduled" && v.agendada).forEach((v) => {
+    const dia = String(v.agendada).slice(0, 10), pasada = new Date(v.agendada) < new Date();
+    if (pasada || dia === hoy || dia === man) it.push({ urg: pasada, ic: "i-cal", t: `${pasada ? "¿Cómo le fue? Visita de" : dia === hoy ? "Visita hoy:" : "Visita mañana:"} ${v.cliente || v.contacto || "cliente"}`,
+      s: `${v.nombre_unidad || ""} · ${fecha(v.agendada, true)}`,
+      b: pasada ? `<button class="btn btn-yl btn-sm" data-accion="realizada" data-id="${v.id}">Visita realizada</button>`
+                : `<button class="btn btn-yl btn-sm" data-accion="escribir" data-ctx="interesado" data-id="${v.id}">${dia === man ? "Mandar ubicación" : "Mensajes"}</button>${regCompleto(v) ? "" : `<button class="btn btn-cl btn-sm" data-accion="reg_visita" data-id="${v.id}">Registro</button>`}` });
+  });
+  (d.operaciones || []).filter((o) => !["cancelled", "lost"].includes(o.estado)).forEach((o) => {
+    const vence = venceAviso(o);
+    if ((o.monto || 0) >= umbralAviso() && vence && !(o.pld && o.pld.aviso_folio))
+      it.push({ urg: vence <= hoyLocal(5), ic: "i-escudo", t: `Aviso al SAT: ${o.folio} · ${o.nombre_unidad}`, s: `Vence el ${fecha(vence)}. Confírmalo con la contadora.`, b: `<button class="btn btn-yl btn-sm" data-accion="pld" data-id="${o.id}">Antilavado</button>` });
+    else if (pldFaltan(o) && ["reserved", "due_diligence", "funding", "closing"].includes(o.estado))
+      it.push({ ic: "i-escudo", t: `Expediente antilavado incompleto: ${o.folio}`, s: `${o.comprador || ""} · faltan ${pldFaltan(o)} datos antes de cobrar.`, b: `<button class="btn btn-yl btn-sm" data-accion="pld" data-id="${o.id}">Completar</button>` });
+  });
+  (d.unidades || []).filter((u) => (!u.recepcion || u.recepcion === "aceptada") && !["sold", "reserved"].includes(u.publicacion)).forEach((u) => {
+    let ya = false; try { ya = !!localStorage.getItem(avisadoKey(u.id)); } catch (e) {}
+    const xs = ya ? [] : buscabanAsi(u, d);
+    if (xs.length) it.push({ ic: "i-persona", t: `${xs.length} ${xs.length === 1 ? "persona buscaba" : "personas buscaban"} algo como la ${u.nombre}`, s: xs.map((x) => x.nombre).filter(Boolean).slice(0, 3).join(", "),
+      b: `<button class="btn btn-yl btn-sm" data-accion="avisar_busqueda" data-id="${u.id}">Avisarles</button>` });
+  });
+  (d.ofertas || []).filter((o) => o.estado === "received" || o.estado === "countered").forEach((o) => it.push({ urg: true, ic: "i-etiqueta",
+    t: `Oferta de ${mxn(o.monto)} por ${o.nombre_unidad}`, s: `${o.comprador || "Comprador"} · ${fecha(o.recibida)}`, b: `<button class="btn btn-yl btn-sm" data-ir="ofertas" data-key="${o.id}">Responder</button>` }));
+  return it.sort((a, b) => (b.urg ? 1 : 0) - (a.urg ? 1 : 0));
+}
+function conteos(d) {
+  const rc = d.recepcion || [];
+  return { hoy: pendientesHoy(d).length, atender: (d.por_atender || []).length,
+    bandeja: (d.bandeja || []).filter((x) => !x.atendida && !x.spam).length,
+    recepcion: rc.filter((r) => r.estado === "recibida" || r.estado === "en_revision").length,
+    unidades: (d.unidades || []).filter((u) => !u.recepcion || u.recepcion === "aceptada").length,
+    interesados: (d.visitas || []).filter((v) => v.estado_interesado !== "converted").length,
+    ofertas: (d.ofertas || []).filter((o) => o.estado === "received" || o.estado === "countered").length,
+    operaciones: (d.operaciones || []).filter((o) => !["post_sale", "cancelled", "lost"].includes(o.estado)).length };
+}
+function seccionHoy(d, p, oc) {
+  const items = pendientesHoy(d), hoy = hoyLocal(), en7 = hoyLocal(7), c = conteos(d);
+  const prox = (d.notas || []).filter((n) => n.seguimiento && !n.hecho && n.seguimiento > hoy && n.seguimiento <= en7).sort((a, b) => a.seguimiento < b.seguimiento ? -1 : 1);
+  const proxV = (d.visitas || []).filter((v) => v.estado === "scheduled" && new Date(v.agendada) > new Date()).length;
+  const kp = (k, ic, cls, t, n, navy) => `<button type="button" class="kpi kpi-btn${navy ? " navy" : ""}" data-tab="${k}"><span class="ic ${cls}"><svg><use href="#${ic}"/></svg></span><small>${t}</small><b>${n}</b></button>`;
+  const cols = colsTablero(d);
+  return `<section class="sec${oc}" data-panel="hoy">
+    <div class="hoy-saludo aparece"><h1>${saludoHora()}, ${esc(firma())}.</h1>
+      <p>${items.length ? `Tienes ${items.length} pendiente${items.length > 1 ? "s" : ""}. Empieza por los de arriba.` : "Todo al día."}</p>
+      <div class="barra-acciones"><button class="btn btn-yl btn-sm" data-accion="recibir">Recibir unidad</button><button class="btn btn-cl btn-sm" data-accion="contacto">Registrar contacto</button><button class="btn btn-cl btn-sm" data-accion="busqueda">Registrar búsqueda</button></div></div>
+    <div class="kpis aparece">${kp("bandeja", "i-bandeja", "", "Por contestar", c.bandeja, true)}${kp("recepcion", "i-carpeta", "na", "Grúas por revisar", c.recepcion)}${kp("unidades", "i-escudo", "ve", "Grúas en inventario", c.unidades)}${kp("interesados", "i-cal", "", "Visitas próximas", proxV)}${kp("ofertas", "i-etiqueta", "vi", "Ofertas por responder", c.ofertas)}${kp("operaciones", "i-recibo", "ve", "Operaciones activas", c.operaciones)}</div>
+    <div class="hoy-cols"><div><h2 class="hoy-h">Para hoy</h2>${items.length ? `<div class="pend">${items.map(pendItem).join("")}</div>`
+        : `<div class="al-dia"><b>Nada pendiente</b>Cuando llegue una solicitud, una grúa o un seguimiento, aparece aquí.</div>`}</div>
+      <div><h2 class="hoy-h">Próximos 7 días</h2>${prox.length ? `<div class="pend">${prox.map((n) => pendItem({ ic: "i-reloj", t: n.texto.length > 90 ? n.texto.slice(0, 90) + "…" : n.texto,
+          s: `${fecha(n.seguimiento)} · ${nombreEntidad(n)}${n.firma ? " · " + n.firma : ""}`, b: abrirEnt(n) })).join("")}</div>`
+        : `<div class="al-dia"><b>Sin seguimientos</b>Al guardar una nota puedes pedir que te la recuerde aquí.</div>`}
+        <h2 class="hoy-h" style="margin-top:24px">Inventario</h2><div class="inv-res">${cols.map(([t, xs]) => fila(esc(t), "", `<span class="monto">${xs.length}</span>`)).join("")}
+          <div class="acciones" style="margin-top:12px"><button class="btn btn-cl btn-sm" data-tab="tablero">Ver tablero</button></div></div></div></div></section>`;
+}
+
+// ---- Armado: menú, barra de abajo, encabezado y buscador -------------
+function armarApp(h, n) {
+  const k = vista.pestana, s = SECCIONES[k] || SECCIONES.hoy, g = s.g;
+  const de = (gg) => Object.entries(SECCIONES).filter(([, x]) => x.g === gg);
+  const URG = { hoy: 1, atender: 1, bandeja: 1, recepcion: 1, ofertas: 1 };
+  const menu = GRUPOS.map(([gg, t]) => `<div class="menu-g">${gg === "hoy" ? "" : `<small>${t}</small>`}${de(gg).map(([kk, x]) =>
+    `<button type="button" data-tab="${kk}" aria-current="${kk === k}"><svg><use href="#${x.ic}"/></svg>${esc(x.t)}${n[kk] ? `<span class="n${URG[kk] ? " urg" : ""}">${n[kk]}</span>` : ""}</button>`).join("")}</div>`).join("");
+  const inf = GRUPOS.map(([gg, t, ic]) => { const tot = gg === "hoy" ? n.hoy : de(gg).reduce((a, [kk]) => a + (URG[kk] && kk !== "hoy" ? (n[kk] || 0) : 0), 0);
+    return `<button type="button" data-grupo="${gg}" aria-current="${gg === g}"><svg><use href="#${ic}"/></svg>${t}${tot ? `<span class="pt">${tot > 99 ? "99+" : tot}</span>` : ""}</button>`; }).join("");
+  const sub = de(g);
+  return `<div class="app"><aside class="menu" aria-label="Secciones">${menu}</aside><div class="app-main">
+    ${sub.length > 1 ? `<nav class="sub-tabs" aria-label="${esc(GRUPOS.find((x) => x[0] === g)[1])}">${sub.map(([kk, x]) => `<button type="button" data-tab="${kk}" aria-current="${kk === k}">${esc(x.t)}${n[kk] ? `<span class="n">${n[kk]}</span>` : ""}</button>`).join("")}</nav>` : ""}
+    <div class="cab-sec">${k === "hoy" ? "" : `<div><h2>${esc(s.t)}</h2><p>${esc(s.d)}</p></div>`}
+      <div class="buscador"><svg><use href="#i-lupa"/></svg><input type="search" id="busca-global" placeholder="Buscar folio, nombre, teléfono o grúa" autocomplete="off" aria-label="Buscar en todo el panel"><div class="busca-res oculto" id="busca-res"></div></div></div>
+    ${h}</div></div><nav class="barra-inf" aria-label="Secciones">${inf}</nav>`;
+}
+function irA(k, key) {
+  if (!SECCIONES[k]) return;
+  document.body.classList.add("navegando");
+  vista.pestana = k; vista.elegida = true; (vista.ultimoDe = vista.ultimoDe || {})[SECCIONES[k].g] = k;
+  if (key) { (vista.filtros = vista.filtros || {})[k] = "*"; (vista.todos = vista.todos || {})[k] = true; }
+  pintar(ultimo); window.scrollTo({ top: 0 });
+  if (key) { const el = document.querySelector(`[data-panel="${k}"] [data-key="${key}"]`);
+    if (el) { el.scrollIntoView({ block: "center" }); el.classList.add("marcada"); setTimeout(() => el.classList.remove("marcada"), 2400); } }
+}
+const FILTROS = {
+  bandeja: [["pend", "Por contestar"], ["hechas", "Contestadas"], ["*", "Todas"]],
+  interesados: [["*", "Todos"], ["agendar", "Por agendar"], ["agendada", "Agendadas"], ["realizada", "Ya la vieron"]],
+  unidades: [["*", "Todas"], ["venta", "A la venta"], ["proceso", "En proceso"], ["cerrada", "Vendidas"]],
+  ofertas: [["abiertas", "Por responder"], ["*", "Todas"]],
+  operaciones: [["activas", "Activas"], ["*", "Todas"]],
+  avisos: null,
+};
+const LIMITE = 24;
+function aplicarFiltros() {
+  Object.entries(FILTROS).forEach(([sec, ops]) => {
+    const panel = document.querySelector(`[data-panel="${sec}"]`); if (!panel) return;
+    const cards = ops ? [...panel.querySelectorAll("[data-f]")] : [...panel.querySelectorAll(".rejilla > article")];
+    const box = panel.querySelector("[data-filtros]");
+    const sel = ops ? ((vista.filtros || {})[sec] || ops[0][0]) : "*";
+    const tiene = (c, f) => f === "*" || (c.dataset.f || "").split(" ").includes(f);
+    if (box) box.innerHTML = ops && cards.length ? ops.map(([f, t]) => `<button type="button" data-filtro="${f}" data-sec="${sec}" aria-pressed="${f === sel}">${t}<span class="n">${cards.filter((c) => tiene(c, f)).length}</span></button>`).join("") : "";
+    let n = 0; const todos = (vista.todos || {})[sec];
+    cards.forEach((c) => { const ok = tiene(c, sel); if (ok) n++; c.classList.toggle("oculto", !ok || (!todos && n > LIMITE)); });
+    panel.querySelectorAll("[data-mas],[data-vacio]").forEach((x) => x.remove());
+    const rej = panel.querySelector(".rejilla");
+    if (rej && !todos && n > LIMITE) rej.insertAdjacentHTML("afterend", `<div style="text-align:center;margin-top:16px" data-mas><button class="btn btn-cl" type="button" data-todos="${sec}">Ver los ${n}</button></div>`);
+    if (rej && cards.length && !n) rej.insertAdjacentHTML("afterbegin", `<div class="vacio" data-vacio>Nada en «${esc((ops.find((o) => o[0] === sel) || [, ""])[1])}».</div>`);
+  });
+}
+let appLista = false, buscaCierre = false;
+function activarApp() {
+  aplicarFiltros();
+  const inp = $("#busca-global"); if (inp) armarBuscador(inp);
+  if (appLista) return; appLista = true;
+  $("#contenido").addEventListener("click", (e) => {
+    const t = e.target.closest("[data-tab],[data-grupo],[data-filtro],[data-todos],[data-ir]");
+    if (!t || t.closest("[data-accion]") && !t.matches("[data-tab],[data-ir]")) return;
+    if (t.dataset.tab) return irA(t.dataset.tab);
+    if (t.dataset.ir) return irA(t.dataset.ir, t.dataset.key);
+    if (t.dataset.grupo) { const gg = t.dataset.grupo, ks = Object.keys(SECCIONES).filter((x) => SECCIONES[x].g === gg), c = conteos(datosP());
+      return irA((vista.ultimoDe || {})[gg] || ks.find((x) => c[x]) || ks[0]); }
+    if (t.dataset.filtro) { (vista.filtros = vista.filtros || {})[t.dataset.sec] = t.dataset.filtro; (vista.todos = vista.todos || {})[t.dataset.sec] = false; return aplicarFiltros(); }
+    if (t.dataset.todos) { (vista.todos = vista.todos || {})[t.dataset.todos] = true; return aplicarFiltros(); }
+  });
+}
+const normal = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+function armarBuscador(inp) {
+  const res = $("#busca-res"), D = datosP(), idx = [];
+  const rcPor = Object.fromEntries((D.recepcion || []).map((r) => [r.asset_id, r]));
+  (D.unidades || []).forEach((u) => { const r = rcPor[u.id] || {};
+    idx.push({ t: u.nombre, s: `${u.folio}${u.ciudad ? " · " + u.ciudad : ""}`, k: "Grúa", x: [u.nombre, u.folio, u.ciudad, r.vendedor, r.telefono, r.empresa].join(" "), go: () => abrirUnidad(u.id) }); });
+  (D.recepcion || []).filter((r) => !(D.unidades || []).some((u) => u.id === r.asset_id)).forEach((r) =>
+    idx.push({ t: r.nombre, s: `${r.folio} · ${r.vendedor || ""}`, k: "Recepción", x: [r.nombre, r.folio, r.vendedor, r.telefono, r.empresa, r.ciudad].join(" "), go: () => abrirUnidad(r.asset_id) }));
+  (D.bandeja || []).filter((x) => !x.spam).forEach((x) => idx.push({ t: x.nombre || "Sin nombre", s: `${TIPO[x.tipo] || ""} · ${hace(x.recibida)}`, k: "Solicitud",
+    x: [x.nombre, x.telefono, x.empresa, x.mensaje].join(" "), go: () => irA("bandeja", x.id) }));
+  (D.visitas || []).forEach((v) => idx.push({ t: v.cliente || v.contacto || "Cliente", s: v.nombre_unidad || "", k: "Interesado",
+    x: [v.cliente, v.contacto, v.empresa, v.telefono, v.nombre_unidad, v.rfc].join(" "), go: () => irA("interesados", v.id) }));
+  (D.ofertas || []).forEach((o) => idx.push({ t: `${mxn(o.monto)} · ${o.nombre_unidad}`, s: o.comprador || "", k: "Oferta", x: [o.comprador, o.nombre_unidad, o.unidad].join(" "), go: () => irA("ofertas", o.id) }));
+  (D.operaciones || []).forEach((o) => idx.push({ t: o.nombre_unidad, s: `${o.folio} · ${o.comprador || ""}`, k: "Operación", x: [o.folio, o.comprador, o.nombre_unidad].join(" "), go: () => ACCIONES.expediente(o.id) }));
+  idx.forEach((i) => { i.n = normal(i.x); i.d = i.x.replace(/\D/g, ""); });
+  let hits = [];
+  const pinta = () => {
+    const q = normal(inp.value.trim()); if (q.length < 2) { res.classList.add("oculto"); return; }
+    const qd = q.replace(/\D/g, ""), ws = q.split(/\s+/);
+    hits = idx.filter((i) => ws.every((w) => i.n.includes(w)) || (qd.length >= 4 && qd.length === q.replace(/\s/g, "").length && i.d.includes(qd))).slice(0, 10);
+    res.innerHTML = hits.length ? hits.map((x, i) => `<button type="button" data-i="${i}"><span><b>${esc(x.t)}</b><small>${esc(x.s || "")}</small></span><span class="tipo">${x.k}</span></button>`).join("")
+      : `<div class="vacio">Sin resultados para «${esc(inp.value.trim())}».</div>`;
+    res.classList.remove("oculto");
+  };
+  inp.addEventListener("input", pinta); inp.addEventListener("focus", pinta);
+  inp.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && hits[0]) { e.preventDefault(); res.classList.add("oculto"); hits[0].go(); }
+    if (e.key === "Escape") { inp.value = ""; res.classList.add("oculto"); }
+  });
+  res.addEventListener("click", (e) => { const b = e.target.closest("[data-i]"); if (!b) return; e.stopPropagation(); res.classList.add("oculto"); hits[+b.dataset.i].go(); });
+  if (!buscaCierre) { buscaCierre = true; document.addEventListener("click", (e) => { if (!e.target.closest(".buscador")) { const r = $("#busca-res"); if (r) r.classList.add("oculto"); } }); }
+}
+
+// ---- Mensajes de WhatsApp listos ------------------------------------
+const MSJ = {
+  visita: "📅 *Agenda para verla*\nPuedes verla trabajando en persona o por videollamada en vivo con alguien junto a la grúa. *Sin costo y sin apartado.*\n\n¿Qué día y horario te acomodan? Para la visita en persona te pido un registro rápido, y la ubicación exacta te la mando un día antes.",
+  registro: "Con gusto te agendo la visita 🙌 Para hacerlo seguro para todos, mándame por aquí:\n\n1️⃣ Nombre completo\n2️⃣ Empresa y ciudad\n3️⃣ Foto de una identificación oficial\n4️⃣ Quién te acompaña (operador o técnico)\n5️⃣ Día y hora que prefieres\n\nY respóndeme *Acepto* a esto: _cualquier trato sobre esta grúa lo hago con GrúaXpert._\n\nLa ubicación exacta te la mando un día antes. Tus datos sólo se usan para la visita.",
+  apartado: "🔒 *Apartado opcional*\nSi te preocupa que te la ganen mientras vienes a verla, la puedes apartar con el 2 % (mínimo $30,000).\n\nNo es obligatorio. Si al verla no te convence, te lo devolvemos completo en 5 días hábiles. Si la compras, se te devuelve al entregarte la grúa.\n\nTodo va por contrato, a cuentas de Marin Crane Xperts S.A. de C.V.",
+  fraude: "Preguntas bien. Por eso no te pedimos nada antes de que la veas: la puedes ver trabajando en persona o por videollamada en vivo, sin costo.\n\nFacturamos como Marin Crane Xperts S.A. de C.V., todo va por contrato y pagas la grúa sólo después de verla y de que pase la inspección.",
+  descuento: "El precio es firme porque ya incluye la revisión en sitio, la inspección antes de pagar y la garantía de 30 días. Donde sí te puedo ayudar es con el traslado: te lo cotizamos sin compromiso.",
+  identificacion: "Es por seguridad de todos: la grúa está en un patio que sigue trabajando, y sólo damos la ubicación a personas registradas. Tus datos sólo se usan para la visita, conforme a nuestro aviso de privacidad: gruaxpert.com.mx/aviso-de-privacidad/",
+  renueva: "Hola, [nombre] 👋 Te escribimos de *Marín Grúas*.\nGracias por todo lo que hemos sacado juntos este año.\n\nEste es el WhatsApp de *GrúaXpert*, nuestra empresa de compraventa de grúas; guárdalo. Con ella arrancamos *Renueva*, un programa para que nuestros aliados actualicen su flotilla.\n\nSi tienes alguna grúa que ya estés pensando cambiar, te decimos *cuánto vale hoy* y te damos *tu neto por escrito*: lo que tú recibes, sin letras chiquitas.\n\nSigues siendo aliado de Marín Grúas igual que siempre. Sin compromiso. ¿Te mando cómo funciona?\n\n*[Nombre]* · Marín Grúas",
+  renueva2: "Va, te explico rápido 👇\n\n1️⃣ Me pasas marca, modelo, año, horas y unas fotos.\n2️⃣ Te mando una *valuación por escrito*: lo que vale en el mercado y tu neto.\n3️⃣ Si te late, la revisamos en tu patio (*la revisión la pagamos nosotros*) y firmamos un convenio sencillo.\n4️⃣ Por 90 días la ofrecemos sólo nosotros. Nosotros atendemos a los interesados y coordinamos contigo cada visita.\n5️⃣ Cuando se vende, te pagamos *completo, por transferencia y el mismo día*.\n\nSi cambias de opinión antes de que haya comprador, te sales sin pagar nada. Y si quieres, te ayudamos a conseguir la que la va a sustituir. ¿Con cuál empezamos?",
+};
+function msjComprador(nombre, unidad, x, v) {
+  const n = primerNombre(nombre), l = [];
+  const co = (x && x.coincidencias) || [];
+  l.push(["Primer contacto", co.length
+    ? `Hola ${n} 👋 Te escribimos de *GrúaXpert* por tu búsqueda. Tenemos ${co.length === 1 ? "una que te puede servir" : "estas que te pueden servir"}:\n${co.slice(0, 3).map((c) => `${c.nombre}${c.ciudad ? " en " + c.ciudad : ""}: ${c.url}`).join("\n")}`
+    : `Hola ${n} 👋 Te escribimos de *GrúaXpert*${unidad ? ` por la *${unidad}*` : " por tu solicitud"}. ¿En qué te podemos ayudar?`]);
+  if (v && v.publicacion_estado === "sold") l.push(["Ya se vendió", `Hola ${n}, te escribimos de *GrúaXpert*. La ${unidad} ya se vendió; tenemos otras parecidas que te pueden servir. ¿Te mando opciones?`]);
+  if (v && v.estado === "scheduled" && v.agendada) l.push(["Mandar la ubicación (un día antes)", `Hola ${n} 👋 Mañana es tu visita para ver la *${unidad}*, ${fecha(v.agendada, true)}.\n\n📍 Ubicación exacta: ${v.visitas_lugar && v.visitas_lugar.lugar ? v.visitas_lugar.lugar : "[ubicación]"}\n\nAl llegar, pregunta por ${v.visitas_lugar && v.visitas_lugar.contacto ? v.visitas_lugar.contacto : "[quien recibe]"}. Lleva tu identificación. ¡Te esperamos!`]);
+  if (v && v.estado === "scheduled" && v.agendada) l.push(["Confirmar la visita", `Hola ${n} 👋 Te confirmo tu visita para ver la *${unidad}* el *${fecha(v.agendada, true)}*. Un día antes te mando la ubicación exacta. ¿Sigue en pie?`]);
+  return l.concat([["Agendar visita", MSJ.visita], ["Registro para la visita", MSJ.registro], ["Apartado opcional", MSJ.apartado],
+    ["Si pregunta si es fraude", MSJ.fraude], ["Si pide descuento", MSJ.descuento], ["Por qué pedimos identificación", MSJ.identificacion]]);
+}
+function msjVendedor(nombre, r) {
+  const n = primerNombre(nombre), f = firma(), l = [];
+  if (r && r.asset_id) l.push(["Lo que falta para valuarla", mensajeRc(r)]);
+  else l.push(["Primer contacto", `Hola ${n} 👋 Te escribimos de *GrúaXpert* por la grúa que quieres vender.\n\nPara valuarla mándanos fotos de frente, costados, pluma, cabina, placa de serie y horómetro, y la factura. Con eso te damos su valor de mercado y *tu neto por escrito*.`]);
+  if (r && r.origen === "renueva") l.push(["Renueva: invitación", MSJ.renueva.replace("[nombre]", n).replace("[Nombre]", f)], ["Renueva: cómo funciona", MSJ.renueva2]);
+  return l;
+}
+function mensajes(nombre, tel, lista, op) {
+  op = op || {};
+  const okT = (t) => String(t || "").replace(/\D/g, "").length >= 10, ok = okT(tel) || lista.some((m) => okT(m[2]));
+  const fondo = document.createElement("div"); fondo.className = "hoja-fondo";
+  fondo.innerHTML = `<div class="hoja aparece"><h3>${esc(op.titulo || "Escribirle" + (nombre ? " a " + primerNombre(nombre) : ""))}</h3>
+    <p class="nota">${esc(op.nota || (ok ? "Elige el mensaje: se abre WhatsApp con el texto listo para revisarlo y mandarlo." : "No tenemos su WhatsApp: copia el mensaje y mándalo a mano."))}</p>
+    ${lista.map((m, i) => `<div class="msj"><b>${esc(m[0])}</b><pre>${esc(m[1])}</pre><div class="acciones">
+      ${okT(m[2] || tel) ? `<a class="btn btn-yl btn-sm" href="${esc(wa(m[2] || tel, m[1]))}" target="_blank" rel="noopener"><svg><use href="#i-wa"/></svg>Mandar</a>` : ""}
+      <button type="button" class="btn btn-cl btn-sm" data-copiar="${i}">Copiar</button></div></div>`).join("")}
+    <div class="pie"><button type="button" class="btn btn-cl" data-cerrar>Cerrar</button>${op.listo ? `<button type="button" class="btn btn-yl" data-listo>Ya les avisé</button>` : ""}</div></div>`;
+  document.body.appendChild(fondo);
+  const tecla = (e) => { if (e.key === "Escape") cerrar(); };
+  const cerrar = () => { fondo.remove(); document.removeEventListener("keydown", tecla); };
+  document.addEventListener("keydown", tecla);
+  fondo.addEventListener("click", async (e) => {
+    if (e.target === fondo || e.target.closest("[data-cerrar]")) return cerrar();
+    if (e.target.closest("[data-listo]")) { cerrar(); return op.listo(); }
+    const c = e.target.closest("[data-copiar]");
+    if (c) { try { await navigator.clipboard.writeText(lista[+c.dataset.copiar][1]); avisar("Mensaje copiado."); } catch (err) { avisar("No se pudo copiar: selecciónalo a mano."); } }
+    const pre = e.target.closest(".msj pre"); if (pre) pre.parentElement.classList.toggle("abierto");
+  });
+}
+
+Object.assign(ACCIONES, {
+  unidad: (id) => abrirUnidad(id),
+  escribir: (id, el) => {
+    const D = datosP(), ctx = el.dataset.ctx;
+    if (ctx === "solicitud") { const x = (D.bandeja || []).find((b) => b.id === id) || {};
+      return mensajes(x.nombre, x.telefono, x.tipo === "sell_crane" ? msjVendedor(x.nombre, null) : msjComprador(x.nombre, x.unidad, x, null)); }
+    if (ctx === "interesado") { const v = (D.visitas || []).find((b) => b.id === id) || {};
+      return mensajes(v.contacto || v.cliente, v.telefono, msjComprador(v.contacto || v.cliente, v.nombre_unidad, null, v)); }
+    const r = rcDe(id); return mensajes(r.vendedor, r.telefono, msjVendedor(r.vendedor, r));
+  },
+  nota: (id, el) => hoja({ titulo: "Agregar nota", nota: `Qué se habló, qué se acordó o qué falta. Queda en la bitácora a nombre de <b>${esc(firma())}</b>.`,
+    campos: [{ nombre: "texto", etiqueta: "Nota", tipo: "texto_largo", requerido: true },
+      { nombre: "cuando", etiqueta: "Volver a contactar", tipo: "select", valor: "", opciones: [{ v: "", t: "Sin seguimiento" }, { v: "1", t: "Mañana" },
+        { v: "3", t: "En 3 días" }, { v: "7", t: "En una semana" }, { v: "15", t: "En 15 días" }, { v: "f", t: "Otra fecha" }] },
+      { nombre: "fecha", etiqueta: "Fecha, si elegiste otra", tipo: "fecha" }],
+    boton: "Guardar nota", enviar: async (v, k) => {
+      if (v.cuando === "f" && !v.fecha) throw new Error("Elige la fecha del seguimiento.");
+      const seg = v.cuando === "f" ? v.fecha : v.cuando ? hoyLocal(+v.cuando) : null;
+      await comando("nota_agregar", { p_entidad: el.dataset.ent, p_entidad_id: id, p_texto: v.texto, p_firma: firma(), p_seguimiento: seg }, k);
+      return seg ? `Nota guardada. El ${fecha(seg)} aparece en Hoy.` : "Nota guardada."; } }),
+  seg_hecho: async (id, el) => {
+    if (el) el.disabled = true;
+    try { await comando("seguimiento_hecho", { p_nota_id: id }, llaveNueva()); avisar("Seguimiento hecho."); await cargar(); }
+    catch (e) { avisar(e.message); if (el) el.disabled = false; }
+  },
+  firma: () => hoja({ titulo: "¿Quién está usando el panel?", nota: "El equipo entra con la misma cuenta: tu nombre va en cada nota y en la firma de los mensajes de Renueva. Se guarda en este dispositivo.",
+    campos: [{ nombre: "q", etiqueta: "Soy", tipo: "opciones", requerido: true, valor: EQUIPO.includes(firma()) ? firma() : "_otro",
+      opciones: EQUIPO.map((t) => ({ v: t, t })).concat([{ v: "_otro", t: "Otra persona" }]) },
+      { nombre: "otro", etiqueta: "Nombre, si es otra persona", valor: EQUIPO.includes(firma()) ? "" : firma() }],
+    boton: "Listo", enviar: async (v) => { const n = v.q === "_otro" ? String(v.otro || "").trim() : v.q;
+      if (!n) throw new Error("Escribe tu nombre."); try { localStorage.setItem("gx_firma", n); } catch (e) {} return `Listo, ${n}.`; } }),
+  vendedor: (id) => { const r = rcDe(id);
+    hoja({ titulo: "Registrar vendedor", nota: `${esc(r.nombre || "")}. Con su nombre, WhatsApp y el neto se calcula el mínimo y se puede fijar el precio.`,
+      campos: [{ nombre: "p_vendedor_nombre", etiqueta: "Quién vende", requerido: true, valor: r.vendedor && r.vendedor !== "Por registrar" ? r.vendedor : "" },
+        { nombre: "p_vendedor_telefono", etiqueta: "Su WhatsApp (10 dígitos)", tipo: "tel", requerido: true, valor: r.telefono || "" },
+        { nombre: "p_vendedor_empresa", etiqueta: "Empresa", valor: r.empresa || "" },
+        { nombre: "p_neto", etiqueta: r.estado === "aceptada" ? "Neto acordado, sin IVA" : "Neto que pide, sin IVA", tipo: "dinero", valor: r.neto_acordado || r.neto_pedido }],
+      boton: "Guardar", enviar: async (v, k) => { await comando("completar_vendedor", { p_asset_id: id, ...v }, k); return "Vendedor registrado."; } }); },
+});
+$("#btn-firma").addEventListener("click", () => ACCIONES.firma());
+
+// ===== Deploy 102: herramientas («Aplica a todo», 30 nov 2026) ==========
+const puedeDir = () => (((ultimo && ultimo.roles) || []).includes("direction"));
+// ---- Documento imprimible (se guarda como PDF desde el navegador) -----
+function documento(titulo, html) {
+  const f = document.createElement("div"); f.className = "doc-fondo";
+  f.innerHTML = `<div class="doc-acc"><b>${esc(titulo)}</b><span><button type="button" class="btn btn-yl btn-sm" data-imprimir>Guardar PDF o imprimir</button>
+    <button type="button" class="btn btn-cl btn-sm" data-cerrar>Cerrar</button></span></div><div class="doc">${html}</div>`;
+  document.body.appendChild(f); document.body.classList.add("con-doc");
+  const cerrar = () => { f.remove(); document.body.classList.remove("con-doc"); };
+  f.addEventListener("click", (e) => { if (e.target.closest("[data-cerrar]")) cerrar(); if (e.target.closest("[data-imprimir]")) window.print(); });
+}
+const fechaLarga = (f) => new Date(f + "T12:00:00").toLocaleDateString("es-MX", { day: "numeric", month: "long", year: "numeric" });
+const docCab = (titulo, sub) => `<div class="doc-cab"><img src="/assets/img/logo-240.webp" alt="GrúaXpert" width="96" height="37"><div><small>${esc(sub)}</small></div></div><h1>${esc(titulo)}</h1>`;
+const docPie = `<div class="doc-pie"><b>Marin Crane Xperts S.A. de C.V.</b><span>WhatsApp 56 5900 2924 · gruaxpert.com.mx</span></div>`;
+function netoPorEscrito(id) {
+  const r = rcDe(id), u = unidadV(id), neto = r.neto_acordado || r.neto_pedido;
+  hoja({ titulo: "Tu neto por escrito", nota: `${esc(r.nombre || u.nombre || "")} para ${esc(r.vendedor || "el vendedor")}. Se arma el documento para guardarlo en PDF y mandárselo por WhatsApp.`,
+    campos: [{ nombre: "neto", etiqueta: "Neto que recibe, sin IVA", tipo: "dinero", requerido: true, valor: neto },
+      { nombre: "dias", etiqueta: "Vigencia", tipo: "select", valor: "30", opciones: [{ v: "15", t: "15 días" }, { v: "30", t: "30 días" }, { v: "60", t: "60 días" }, { v: "90", t: "90 días" }] }],
+    boton: "Armar documento", enviar: async (v) => {
+      const hoy = new Date(), vence = hoyLocal(+v.dias);
+      const dato = (k, x) => x ? `<div><small>${k}</small><b>${esc(String(x))}</b></div>` : "";
+      setTimeout(() => documento("Tu neto por escrito", `${docCab("Tu neto por escrito", `Folio ${r.folio || u.folio} · ${fechaLarga(hoyLocal())}`)}
+        <p class="doc-lead">Para <b>${esc(r.vendedor || "")}</b>${r.empresa ? ` · ${esc(r.empresa)}` : ""}</p>
+        <div class="doc-caja"><h2>${esc(r.nombre || u.nombre || "")}</h2><div class="doc-datos">${dato("Año", r.anio)}${dato("Capacidad", r.capacidad_t ? +r.capacidad_t + " t" : "")}
+          ${dato("Horómetro", r.horometro ? new Intl.NumberFormat("es-MX").format(r.horometro) + " h" : "")}${dato("Está en", [r.ciudad, r.estado_rep].filter(Boolean).join(", "))}</div></div>
+        <div class="doc-neto"><small>Lo que recibes por tu grúa</small><b>${mxn(v.neto)}</b><span>Sin IVA. Este neto no baja sin tu firma.</span></div>
+        <h3>Cómo sigue</h3><ol class="doc-pasos"><li><b>La revisamos en sitio</b>, sin costo para ti.</li><li><b>Firmamos el convenio</b> con este neto.</li>
+          <li><b>La publicamos y atendemos a los interesados</b>; cada visita la coordinamos contigo.</li><li><b>Cuando se vende, te pagamos tu neto completo</b> por transferencia el día del cierre.</li></ol>
+        <p class="doc-nota">Vigente hasta el ${fechaLarga(vence)}. Cualquier duda, escríbenos por WhatsApp.</p>${docPie}`), 50);
+      return "Documento listo."; } });
+}
+// ---- Registro de visita ----------------------------------------------
+function regVisita(id) {
+  const v = buscar("visitas", id), r = v.registro || {};
+  hoja({ titulo: "Registro de visita", nota: `${esc(v.nombre_unidad || "")}. Lo que pide el registro antes de dar la ubicación exacta.`,
+    campos: [{ nombre: "p_nombre", etiqueta: "Nombre completo", requerido: true, valor: r.nombre || v.contacto || "" },
+      { nombre: "p_empresa", etiqueta: "Empresa", valor: r.empresa || v.empresa || "" }, { nombre: "p_ciudad", etiqueta: "Ciudad", valor: r.ciudad || "" },
+      { nombre: "p_acompanantes", etiqueta: "Quién lo acompaña (operador o técnico)", valor: r.acompanantes || "" },
+      { nombre: "f", etiqueta: r.identificacion_id ? "Identificación (ya está; sube otra sólo si cambia)" : "Foto de su identificación oficial", tipo: "archivo", acepta: "image/*,application/pdf" },
+      { nombre: "p_acepto", etiqueta: "Respondió «Acepto»: cualquier trato sobre esta grúa lo hace con GrúaXpert.", tipo: "acepto" }],
+    boton: "Guardar registro", enviar: async (x, k) => { let ide = null;
+      if (x.f) ide = (await subir("identificacion_visita", id, x.f, null, k + ":id")).archivo_id;
+      await comando("registrar_visita", { p_lead_id: id, p_nombre: x.p_nombre, p_empresa: x.p_empresa, p_ciudad: x.p_ciudad, p_acompanantes: x.p_acompanantes,
+        p_acepto: !!x.p_acepto || !!r.acepto_at, p_identificacion_id: ide }, k);
+      return "Registro guardado."; } });
+}
+const regCompleto = (v) => !!(v.registro && v.registro.identificacion_id && v.registro.acepto_at);
+// ---- Antilavado por operación ---------------------------------------
+const umbralAviso = () => { const p = datosP().pld || {}; return (p.uma || 117.31) * (p.aviso_uma || 6420); };
+const pldFaltan = (o) => { const p = o.pld || {}; return ["identificacion", "constancia", "domicilio"].filter((k) => !p[k]).length + (p.beneficiario ? 0 : 1); };
+function venceAviso(o) { if (!o.cerrada) return null; const d = new Date(o.cerrada); return hoyLocalDe(new Date(d.getFullYear(), d.getMonth() + 1, 17)); }
+const hoyLocalDe = (d) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
+function pld(id) {
+  const o = buscar("operaciones", id), p = o.pld || {}, aviso = (o.monto || 0) >= umbralAviso();
+  hoja({ titulo: "Antilavado de la operación", nota: `${fol(o.folio)} · ${esc(o.comprador || "")} · ${mxn(o.monto)}. ${aviso ? `Rebasa el umbral de aviso (${mxn(umbralAviso())} en 2026): se presenta el aviso al SAT a más tardar el día 17 del mes siguiente a la operación.` : "No llega al umbral de aviso; el expediente de identificación sí se integra."} Confírmalo con la contadora.`,
+    campos: [{ nombre: "p_identificacion", etiqueta: "Identificación oficial del comprador o su representante", tipo: "sino", valor: !!p.identificacion },
+      { nombre: "p_constancia", etiqueta: "Constancia de situación fiscal", tipo: "sino", valor: !!p.constancia },
+      { nombre: "p_domicilio", etiqueta: "Comprobante de domicilio", tipo: "sino", valor: !!p.domicilio },
+      { nombre: "p_beneficiario", etiqueta: "Beneficiario controlador (quién es el dueño real)", valor: p.beneficiario || "" },
+      { nombre: "p_actividad", etiqueta: "Actividad del comprador", valor: p.actividad || "" },
+      { nombre: "p_aviso_folio", etiqueta: "Folio del aviso al SAT", valor: p.aviso_folio || "" },
+      { nombre: "p_aviso_fecha", etiqueta: "Fecha en que se presentó", tipo: "fecha", valor: p.aviso_fecha || "" },
+      { nombre: "p_nota", etiqueta: "Nota", tipo: "texto_largo", valor: p.nota || "" }],
+    boton: "Guardar", enviar: async (v, k) => { await comando("pld_guardar", { p_deal_id: id, ...v }, k); return "Antilavado guardado."; } });
+}
+// ---- Textos para Marketplace y Mercado Libre ------------------------
+function textosVenta(id) {
+  const u = unidadV(id), r = rcDe(id), nombre = u.nombre || r.nombre, folio = u.folio || r.folio, fam = u.familia || r.familia;
+  const tipo = fam === "articulated_hiab" ? "Articulada tipo HIAB" : (FAMILIA[fam] || "Grúa"), cap = u.capacidad_t || r.capacidad_t;
+  const precio = u.precio_lista || (r.en_sitio && r.en_sitio.precio), ruta = r.en_sitio && r.en_sitio.ruta;
+  const ciudad = [u.ciudad || r.ciudad, r.estado_rep && r.estado_rep !== (u.ciudad || r.ciudad) ? r.estado_rep : ""].filter(Boolean).join(", ");
+  const base = `Grúa ${tipo.toLowerCase().replace(" tipo hiab", "")} ${nombre}`.replace(/\s+/g, " ").trim();
+  const lista = [`Grúa ${tipo.toLowerCase()} ${nombre}.`, "", `- Tipo: ${tipo}`, `- Año: ${r.anio || ""}`, cap ? `- Capacidad máxima: ${+cap} t` : "",
+    (u.horometro || r.horometro) ? `- Horómetro: ${new Intl.NumberFormat("es-MX").format(u.horometro || r.horometro)} h` : "", ciudad ? `- Ubicación: ${ciudad}` : "", "",
+    precio ? `Precio: ${mxn(precio)} más IVA. El traslado se cotiza aparte.` : "El precio te lo damos por WhatsApp. El traslado se cotiza aparte.", "",
+    "Antes de la entrega la revisamos en sitio, punto por punto, y la entregamos con 30 días de garantía."].filter((x, i, a) => x !== "" || a[i - 1] !== "").join("\n");
+  const url = ruta ? `https://gruaxpert.com.mx${ruta}?utm_source=facebook&utm_medium=marketplace&utm_campaign=${folio}` : "";
+  const ml = (base + (cap ? ` ${+cap} Ton` : "")).slice(0, 60);
+  const t = [["Título Mercado Libre (" + ml.length + " de 60)", ml], ["Título Marketplace", base + (cap ? ` · ${+cap} t` : "")],
+    ["Descripción Marketplace", lista + (url ? `\n\nFotos, ficha técnica completa y otras unidades: ${url}` : "") + "\n\nTe contesta una persona por WhatsApp: 56 5900 2924."],
+    ["Descripción Mercado Libre", lista + "\n\nPregúntanos por aquí y te contesta una persona del equipo."]];
+  mensajes("", "", t, { titulo: "Textos para publicar", nota: "Mercado Libre no permite teléfonos ni ligas: usa su versión. El precio es el mismo del sitio." });
+}
+// ---- Coincidencias al revés: quién buscaba algo así ------------------
+function buscabanAsi(u, d) {
+  // Sólo grúas que entraron en los últimos 45 días: el aviso es «nos llegó una».
+  const r = rcDe(u.id); if (!r.recibida || Date.now() - new Date(r.recibida) > 45 * 864e5) return [];
+  const cap = +(u.capacidad_t || 0), lim = Date.now() - 180 * 864e5;
+  return (d.bandeja || []).filter((x) => x.tipo === "looking_for" && !x.spam && x.telefono && new Date(x.recibida) > lim && x.busca).filter((x) => {
+    const fam = x.busca.familia, pide = parseFloat(String(x.busca.capacidad || "").replace(",", "."));
+    if (fam && fam !== u.familia) return false;
+    if (pide && cap && (pide > cap || pide < cap * 0.5)) return false;
+    return !!(fam || pide) && !((x.coincidencias || []).some((c) => c.folio === u.folio));
+  });
+}
+const avisadoKey = (id) => "gx_avisado_" + id;
+function avisarBusqueda(id) {
+  const u = unidadV(id), xs = buscabanAsi(u, datosP());
+  const lista = xs.map((x) => [`${x.nombre || "Sin nombre"} · buscaba ${[FAMILIA[x.busca.familia] || "", x.busca.capacidad ? x.busca.capacidad + " t" : "", x.busca.ciudad || ""].filter(Boolean).join(", ")}`,
+    `Hola ${primerNombre(x.nombre)} 👋 Te escribimos de *GrúaXpert*. Nos llegó una *${u.nombre}*${u.ciudad ? " en " + u.ciudad : ""} que puede servirte para lo que buscabas. ¿Te mando fotos y precio?`, x.telefono]);
+  mensajes("", "", lista, { titulo: `Buscaban algo como la ${u.nombre}`, nota: "Cada mensaje va a su WhatsApp. Al terminar toca «Ya les avisé» para quitarlo de Hoy.", listo: () => { try { localStorage.setItem(avisadoKey(id), "1"); } catch (e) {} pintar(ultimo); } });
+}
+// ---- Historial de la grúa ---------------------------------------------
+const EVENTO = { asset_registered: "Se dio de alta", seller_completed: "Se registró al vendedor", agreement_created: "Se creó el convenio", agreement_signed: "Se firmó el convenio",
+  document_approved: "Documento aceptado", document_rejected: "Documento rechazado", price_authorized: "Precio autorizado", inspection_scheduled: "Revisión en sitio programada",
+  inspection_submitted: "Revisión en sitio enviada", published: "Publicada", unpublished: "Se quitó de la venta", reserved: "Apartada", sold: "Vendida" };
+async function historial(id, el) {
+  const box = el.closest(".blq").querySelector(".hist-u"); el.disabled = true; el.textContent = "Cargando…";
+  try { const ev = await comando("historial_unidad", { p_asset_id: id }), ns = notasDe(id);
+    const todo = ev.map((e) => ({ f: e.fecha, t: EVENTO[e.tipo] || mayus(String(e.tipo).replace(/_/g, " ")), q: e.quien }))
+      .concat(ns.map((n) => ({ f: n.creada, t: "Nota: " + n.texto, q: n.firma }))).sort((a, b) => a.f < b.f ? 1 : -1);
+    box.innerHTML = todo.map((x) => `<div class="bita-i"><p>${esc(x.t)}</p><small>${fecha(x.f, true)}${x.q ? " · " + esc(x.q) : ""}</small></div>`).join("") || `<p class="sin">Sin movimientos.</p>`;
+    el.remove(); }
+  catch (e) { avisar(e.message); el.disabled = false; el.textContent = "Ver historial"; }
+}
+// ---- Fotos de la ficha ------------------------------------------------
+async function fotosFicha(id) {
+  const u = unidadV(id), fotos = (u.fotos_ficha || []).map((x) => x.id);
+  const f = document.createElement("div"); f.className = "hoja-fondo";
+  const pinta = (urls) => `<div class="hoja aparece"><h3>Fotos de la ficha</h3><p class="nota">${esc(u.nombre || "")}. La primera es la portada. Ordénalas con las flechas; se guardan al tocar «Guardar orden».</p>
+    <div class="ff">${fotos.map((fid, i) => `<div class="ff-i"><img src="${esc(urls[fid] || "")}" alt="" loading="lazy">${i === 0 ? `<span class="ff-p">Portada</span>` : ""}
+      <div class="ff-b"><button type="button" class="btn btn-cl btn-sm" data-mv="${i}" data-d="-1" ${i === 0 ? "disabled" : ""} aria-label="Antes">←</button>
+      <button type="button" class="btn btn-cl btn-sm" data-mv="${i}" data-d="1" ${i === fotos.length - 1 ? "disabled" : ""} aria-label="Después">→</button>
+      <button type="button" class="btn btn-cl btn-sm" data-quitar="${fid}">Quitar</button></div></div>`).join("") || `<div class="vacio" style="grid-column:1/-1">Todavía no hay fotos de la ficha.</div>`}</div>
+    <div class="pie"><button type="button" class="btn btn-cl" data-cerrar>Cerrar</button><button type="button" class="btn btn-cl" data-subir>Subir fotos</button>${fotos.length > 1 ? `<button type="button" class="btn btn-yl" data-orden>Guardar orden</button>` : ""}</div></div>`;
+  const urls = {}; f.innerHTML = pinta(urls); document.body.appendChild(f);
+  for (const fid of fotos) { try { urls[fid] = (await comando("ver_archivo", { archivo_id: fid })).url; } catch (e) { /* sigue */ } }
+  f.innerHTML = pinta(urls);
+  f.addEventListener("click", async (e) => {
+    if (e.target === f || e.target.closest("[data-cerrar]")) return f.remove();
+    const mv = e.target.closest("[data-mv]");
+    if (mv) { const i = +mv.dataset.mv, j = i + +mv.dataset.d; [fotos[i], fotos[j]] = [fotos[j], fotos[i]]; f.innerHTML = pinta(urls); return; }
+    const q = e.target.closest("[data-quitar]");
+    if (q) { try { await comando("ficha_foto_quitar", { p_archivo_id: q.dataset.quitar }, llaveNueva()); fotos.splice(fotos.indexOf(q.dataset.quitar), 1); f.innerHTML = pinta(urls); avisar("Foto quitada."); } catch (err) { avisar(err.message); } return; }
+    if (e.target.closest("[data-orden]")) { try { await comando("ficha_fotos_orden", { p_asset_id: id, p_ids: fotos }, llaveNueva()); f.remove(); avisar("Orden guardado."); await cargar(); } catch (err) { avisar(err.message); } return; }
+    if (e.target.closest("[data-subir]")) { f.remove();
+      hoja({ titulo: "Subir fotos de la ficha", nota: `${esc(u.nombre || "")}. Las que se ven en el sitio: completas, con luz de día y sin marcas de agua.`,
+        campos: [{ nombre: "fotos", etiqueta: "Fotos", tipo: "archivo", requerido: true, max: 12, acepta: "image/*", ayuda: "Hasta 12 a la vez; 24 en total." }],
+        boton: "Subir", enviar: async (v) => { let n = 0; const av = []; for (const x of v.fotos) { const pr = await revisarFoto(x); if (pr) av.push(pr); await subir("foto_ficha", id, x, null, llaveNueva()); n++; } return `${n} foto${n > 1 ? "s" : ""} en la ficha.${av.length ? " Ojo: " + av.join("; ") + "; conviene cambiarla" + (av.length > 1 ? "s" : "") + "." : ""}`; } }); }
+  });
+}
+// ---- Acceso al portal -------------------------------------------------
+function darAcceso(tipo, ref, nombre) {
+  hoja({ titulo: tipo === "vendedor" ? "Dar acceso al vendedor" : "Dar acceso al comprador",
+    nota: `Le llega un correo para poner su contraseña. En su panel ve ${tipo === "vendedor" ? "su neto, el avance y lo que falta de documentos, y los puede subir" : "el avance de su compra, sus pagos y sus documentos"}. Nunca ve datos de la otra parte.`,
+    campos: [{ nombre: "p_nombre", etiqueta: "Nombre", requerido: true, valor: nombre || "" }, { nombre: "p_correo", etiqueta: "Su correo", requerido: true }],
+    boton: "Mandar acceso", enviar: async (v, k) => { const r = await comando("dar_acceso", { p_tipo: tipo, p_ref: ref, ...v }, k);
+      return r.enviado ? `Listo: le llegó el acceso a ${r.correo}.` : `Acceso creado para ${r.correo}, pero el correo no salió: que entre a gruaxpert.com.mx/panel/ y use «¿Olvidaste tu contraseña?».`; } });
+}
+// ---- Resultados ---------------------------------------------------------
+function seccionResultados(d, oc) {
+  const dias = 90, desde = Date.now() - dias * 864e5, en = (f) => f && new Date(f) > desde;
+  const b = (d.bandeja || []).filter((x) => !x.spam && en(x.recibida)), vis = (d.visitas || []).filter((v) => en(v.creado));
+  const of = (d.ofertas || []).filter((o) => en(o.recibida)), op = d.operaciones || [];
+  const pasos = [["Solicitudes", b.length], ["Contestadas", b.filter((x) => x.atendida).length], ["Interesados", vis.length],
+    ["Visitas agendadas", vis.filter((v) => ["scheduled", "completed"].includes(v.estado)).length], ["Visitas realizadas", vis.filter((v) => v.estado === "completed").length],
+    ["Ofertas", of.length], ["Operaciones", op.filter((o) => en(o.abierta)).length], ["Vendidas", op.filter((o) => o.estado === "post_sale").length]];
+  const max = Math.max(1, ...pasos.map((p) => p[1]));
+  const canal = {}; vis.forEach((v) => { const c = { whatsapp: "WhatsApp", phone: "Teléfono", referral: "Recomendación", web: "Sitio" }[v.canal] || "Otro"; canal[c] = (canal[c] || 0) + 1; });
+  const inv = (d.unidades || []).filter((u) => !u.recepcion || u.recepcion === "aceptada").filter((u) => u.publicacion !== "sold").map((u) => { const r = rcDe(u.id);
+    return { n: u.nombre, id: u.id, dias: r.recibida ? Math.floor((Date.now() - new Date(r.recibida)) / 864e5) : null, i: u.interesados || 0, o: u.ofertas || 0 }; }).sort((a, b) => (b.dias || 0) - (a.dias || 0));
+  return `<section class="sec${oc}" data-panel="resultados"><div class="res-g">
+    <div class="pieza"><h3 class="res-h">Del primer mensaje a la venta</h3><p class="res-s">Últimos ${dias} días.</p>
+      <div class="emb">${pasos.map(([t, n]) => `<div class="emb-i"><span>${t}</span><i style="width:${Math.max(4, Math.round(n / max * 100))}%"></i><b>${n}</b></div>`).join("")}</div></div>
+    <div class="pieza"><h3 class="res-h">De dónde llegan los interesados</h3><p class="res-s">Últimos ${dias} días.</p>
+      ${Object.keys(canal).length ? `<div class="emb">${Object.entries(canal).sort((a, b) => b[1] - a[1]).map(([t, n]) => `<div class="emb-i"><span>${t}</span><i style="width:${Math.round(n / vis.length * 100)}%"></i><b>${n}</b></div>`).join("")}</div>` : `<p class="sin">Todavía sin interesados.</p>`}</div>
+    <div class="pieza res-w"><h3 class="res-h">Inventario sin vender</h3><p class="res-s">Días desde que entró al panel, interesados y ofertas.</p>
+      ${inv.length ? `<div class="mini-l" style="box-shadow:none;padding:0">${inv.map((x) => fila(esc(x.n), `${x.dias == null ? "Sin fecha de entrada" : x.dias + " día" + (x.dias === 1 ? "" : "s") + " en el panel"} · ${x.i} interesado${x.i === 1 ? "" : "s"} · ${x.o} oferta${x.o === 1 ? "" : "s"}`,
+        `<button class="btn btn-cl btn-sm" data-accion="unidad" data-id="${x.id}">Abrir</button>`)).join("")}</div>` : `<p class="sin">Sin grúas en inventario.</p>`}</div></div></section>`;
+}
+Object.assign(ACCIONES, {
+  neto_escrito: (id) => netoPorEscrito(id),
+  reg_visita: (id) => regVisita(id),
+  pld: (id) => pld(id),
+  textos: (id) => textosVenta(id),
+  avisar_busqueda: (id) => avisarBusqueda(id),
+  historial: (id, el) => historial(id, el),
+  fotos_ficha: (id) => fotosFicha(id),
+  acceso_vendedor: (id) => darAcceso("vendedor", id, rcDe(id).vendedor),
+  acceso_comprador: (id) => darAcceso("comprador", id, buscar("operaciones", id).comprador),
+});
+
+// ===== Deploy 103: rediseño claro y herramientas (30 nov 2026) =========
+// Riel de iconos con su nombre, lienzo blanco con barra superior (buscador
+// con ⌘K, aprobaciones, «Recibir grúa», alertas y quién atiende), Hoy con
+// cifras, la grúa que sigue, resumen del día y movimiento de 14 días;
+// centro de alertas, agenda de 7 días, ajustes con actividad del equipo,
+// hallazgos y calculadora de precio.
+Object.assign(SECCIONES, {
+  alertas: { g: "hoy", t: "Alertas", d: "Lo que se está atrasando o necesita una decisión.", ic: "i-campana" },
+  agenda:  { g: "hoy", t: "Agenda",  d: "Visitas, seguimientos y vencimientos, día por día.", ic: "i-cal" },
+  ajustes: { g: "mas", t: "Ajustes", d: "Quién atiende, avisos, reglas del negocio y lo que hizo el equipo.", ic: "i-ajustes" },
+});
+// 4.º elemento: pestañas visibles; 5.º: secciones que viven ahí sin pestaña propia.
+const RIEL = [["hoy", "Hoy", "b-hoy", ["hoy"]], ["alertas", "Alertas", "b-ale", ["alertas"]], ["agenda", "Agenda", "b-age", ["agenda"]],
+  ["entradas", "Entradas", "b-ent", ["bandeja", "recepcion"], ["atender"]], ["inventario", "Inventario", "b-inv", ["unidades", "tablero"]],
+  ["ventas", "Ventas", "b-ven", ["interesados", "ofertas", "operaciones"]], ["dinero", "Dinero", "b-din", ["dinero"]],
+  ["resultados", "Resultados", "b-res", ["resultados"]], ["ajustes", "Ajustes", "b-aju", ["ajustes"], ["avisos", "herramientas"]]];
+const GRUPOS_M = [["hoy", "Hoy", "b-hoy", ["hoy", "alertas", "agenda"]], ["entradas", "Entradas", "b-ent", ["bandeja", "recepcion"], ["atender"]],
+  ["inventario", "Inventario", "b-inv", ["unidades", "tablero"]], ["ventas", "Ventas", "b-ven", ["interesados", "ofertas", "operaciones"]],
+  ["mas", "Más", "b-mas", ["dinero", "resultados", "ajustes"], ["avisos", "herramientas"]]];
+const dentro = (x, k) => x[3].includes(k) || (x[4] || []).includes(k);
+const rielDe = (k) => RIEL.find((x) => dentro(x, k)) || RIEL[0];
+const grupoMDe = (k) => GRUPOS_M.find((x) => dentro(x, k)) || GRUPOS_M[0];
+const mxnCorto = (n) => { n = +n || 0; return n >= 1e6 ? "$" + (Math.round(n / 1e5) / 10).toLocaleString("es-MX") + " M" : n >= 1e3 ? "$" + Math.round(n / 1e3).toLocaleString("es-MX") + " mil" : mxn(n); };
+const diasEnteros = (f) => f ? Math.floor((Date.now() - new Date(f)) / 864e5) : null;
+const yaAvisado = (id) => { try { return !!localStorage.getItem(avisadoKey(id)); } catch (e) { return false; } };
+const fechaHoyLarga = () => { const t = new Date().toLocaleDateString("es-MX", { weekday: "long", day: "numeric", month: "long" }); return t.charAt(0).toUpperCase() + t.slice(1); };
+const B3 = (acc, id, t, yl, extra) => `<button class="btn ${yl ? "btn-yl" : "btn-cl"} btn-sm" data-accion="${acc}" data-id="${id}"${extra || ""}>${t}</button>`;
+const IR3 = (k, t, key, yl) => `<button class="btn ${yl ? "btn-yl" : "btn-cl"} btn-sm" data-ir="${k}"${key ? ` data-key="${key}"` : ""}>${t}</button>`;
+const fila3 = (o) => `<div class="fila3${o.hz ? " hz" : ""}"><span class="tl ${o.n || ""}"><svg><use href="#${o.ic}"/></svg></span>
+  <div class="t"><b>${esc(o.t)}</b>${o.s ? `<small>${esc(o.s)}</small>` : ""}</div><div class="r">${o.r || ""}</div></div>`;
+
+// ---- Aprobaciones y alertas -------------------------------------------
+function aprobacionesDe(d) {
+  const A = [];
+  const T = { "Aprobar la publicación": "Publicar", "Aprobar que pase a revisada": "Pasar a revisada", "Autorizar el precio": "Autorizar el precio" };
+  (d.unidades || []).filter((u) => !u.recepcion || u.recepcion === "aceptada").forEach((u) => {
+    const r = rcDe(u.id), sp = siguientePaso(u, r.asset_id ? r : null);
+    if (sp && T[sp[0]]) A.push({ id: u.id, t: `${T[sp[0]]}: ${u.nombre}`, s: sp[1] });
+  });
+  return A;
+}
+function alertasDe(d) {
+  const A = [], hoy = hoyLocal(), ahora = Date.now(), lim = +((d.ajustes || {}).dias_sin_movimiento || 30);
+  const add = (n, ic, k, t, s, r) => A.push({ n, ic, k, t, s, r });
+  (d.bandeja || []).filter((x) => !x.atendida && !x.spam && ahora - new Date(x.recibida) > 4 * 36e5).forEach((x) =>
+    add("c", "i-bandeja", "Solicitudes sin contestar", `Solicitud sin contestar: ${x.nombre || "sin nombre"}`, `${TIPO[x.tipo] || "Solicitud"} · llegó ${hace(x.recibida)}`,
+      B3("escribir", x.id, "Contestar", true, ` data-ctx="solicitud"`)));
+  (d.por_atender || []).forEach((a) => add(a.urgente ? "c" : "a", "i-campana", "Avisos de clientes", TIPO_AVISO[a.tipo] || "Aviso de un cliente",
+    `${a.quien || ""}${a.nombre_unidad ? " · " + a.nombre_unidad : ""} · ${hace(a.creado)}`, IR3("atender", "Atender", null, true)));
+  (d.visitas || []).filter((v) => v.estado === "scheduled" && v.agendada && new Date(v.agendada) < new Date()).forEach((v) =>
+    add("c", "i-cal", "Visitas por cerrar", `¿Cómo le fue a ${v.cliente || v.contacto || "el cliente"}?`, `Visita del ${fecha(v.agendada, true)} · ${v.nombre_unidad || ""}`, B3("realizada", v.id, "Visita realizada", true)));
+  const sinPaso = (d.visitas || []).filter(sinSiguientePaso);
+  if (sinPaso.length > 4) add("a", "i-persona", "Interesados sin seguimiento", `${sinPaso.length} interesados sin siguiente paso`, "Cada interesado necesita una próxima acción con fecha y responsable", B3("ver_sinpaso", "x", "Verlos", true));
+  else sinPaso.forEach((v) => add("a", "i-persona", "Interesados sin seguimiento", `${v.cliente || v.contacto || "Interesado"}: sin siguiente paso`, v.nombre_unidad || "", B3("sig_paso", v.id, "Poner siguiente paso", true, ` data-ent="interesado"`)));
+  (d.notas || []).filter((n) => n.seguimiento && !n.hecho && n.seguimiento < hoy).forEach((n) =>
+    add("c", "i-reloj", "Seguimientos vencidos", n.texto.length > 90 ? n.texto.slice(0, 90) + "…" : n.texto, `Seguimiento del ${fecha(n.seguimiento)} · ${nombreEntidad(n)}${n.responsable ? " · le toca a " + n.responsable : n.firma ? " · " + n.firma : ""}`,
+      B3("seg_hecho", n.id, "Hecho") + abrirEnt(n)));
+  (d.ofertas || []).filter((o) => o.estado === "received" || o.estado === "countered").forEach((o) => {
+    const vence = o.vigente_hasta && o.vigente_hasta <= hoyLocal(1);
+    add(vence ? "c" : "a", "i-etiqueta", "Ofertas por responder", `Oferta de ${mxn(o.monto)} por ${o.nombre_unidad}`,
+      `${o.comprador || "Comprador"}${o.vigente_hasta ? (o.vigente_hasta < hoy ? " · venció el " + fecha(o.vigente_hasta) : " · vence el " + fecha(o.vigente_hasta)) : ""}`, IR3("ofertas", "Responder", o.id, true));
+  });
+  (d.operaciones || []).forEach((o) => {
+    if (["cancelled", "lost"].includes(o.estado) && +o.dinero_en_resguardo > 0)
+      add("c", "i-recibo", "Apartados por devolver", `Devolver ${mxn(o.dinero_en_resguardo)} a ${o.comprador || "el comprador"}`, `${o.folio} · ${o.nombre_unidad}`, B3("expediente", o.id, "Abrir"));
+    if ((o.monto || 0) >= umbralAviso() && o.estado !== "cancelled" && o.estado !== "lost") {
+      if (o.cerrada && !(o.pld && o.pld.aviso_folio)) { const v = venceAviso(o), dd = Math.ceil((new Date(v + "T12:00:00") - ahora) / 864e5);
+        add(dd <= 10 ? "c" : "a", "i-escudo", "Antilavado", `Presentar el aviso antilavado de ${o.folio}`, `${dd < 0 ? "Venció el " : "Vence el "}${fecha(v)} · ${mxn(o.monto)}`, B3("pld", o.id, "Antilavado", true)); }
+      else if (!o.cerrada && pldFaltan(o)) add("a", "i-escudo", "Antilavado", `Expediente antilavado incompleto: ${o.folio}`, `Faltan ${pldFaltan(o)} datos · ${o.comprador || ""}`, B3("pld", o.id, "Completar"));
+    }
+  });
+  (d.recepcion || []).forEach((r) => {
+    if ((r.estado === "recibida" || r.estado === "en_revision") && diasEnteros(r.recibida) >= 3)
+      add("a", "i-carpeta", "Revisión previa detenida", `${r.nombre}: revisión previa detenida`, `Lleva ${diasEnteros(r.recibida)} días · faltan ${(r.faltan || []).length} puntos`, B3("unidad", r.asset_id, "Abrir"));
+    if (sinVendedor(r) && r.estado === "aceptada") add("a", "i-persona", "Grúas sin vendedor", `Registrar al vendedor de ${r.nombre}`, `${r.folio} · sin su nombre, WhatsApp y neto no se fija el precio`, B3("vendedor", r.asset_id, "Registrar", true));
+    (r.documentos || []).filter((x) => x.archivo_estado === "recibido").forEach((x) =>
+      add("a", "i-carpeta", "Documentos por revisar", `Revisar ${x.documento}`, `${r.nombre} · llegó ${hace(x.subido)}`, B3("unidad", r.asset_id, "Revisar")));
+  });
+  const vivas = (d.unidades || []).filter((u) => u.publicacion === "published");
+  vivas.forEach((u) => { const r = rcDe(u.id), dd = diasEnteros(r.recibida);
+    if (!(u.interesados || 0) && dd != null && dd >= lim) add("a", "i-tendencia", "Sin interesados", `${u.nombre}: ${dd} días sin interesados`, `A ${mxn(u.precio_lista)}. Revisa el precio contra el mínimo, las fotos y los textos de venta`, B3("calculadora", u.id, "Calculadora", true) + B3("fotos_ficha", u.id, "Fotos") + B3("textos", u.id, "Textos"));
+    const conf = u.confirmacion && u.confirmacion.fecha;
+    if ((!conf || diasEnteros(conf) > 30) && r.telefono) add("a", "i-wa", "Confirmar disponibilidad", `Confirmar que ${u.nombre} sigue disponible`, conf ? `Última confirmación ${hace(conf)}` : "El vendedor no ha confirmado", B3("escribir", u.id, "Escribirle", false, ` data-ctx="vendedor"`));
+    if (u.inspeccion_vigente_hasta && u.inspeccion_vigente_hasta < hoy) add("a", "i-escudo", "Revisión vencida", `Venció la revisión en sitio de ${u.nombre}`, `El ${fecha(u.inspeccion_vigente_hasta)}`, B3("unidad", u.id, "Abrir"));
+  });
+  aprobacionesDe(d).forEach((x) => add("a", "i-escudo", "Por aprobar", x.t, x.s, B3("unidad", x.id, "Revisar", true)));
+  const fall = (d.avisos || []).filter((m) => m.estado === "fallido" || m.estado === "sin_contacto");
+  if (fall.length) add("a", "i-correo", "Avisos que no salieron", `${fall.length} aviso${fall.length > 1 ? "s no salieron" : " no salió"}`, "Revisa el teléfono o el correo y reintenta", IR3("avisos", "Ver avisos"));
+  // Para tu información
+  vivas.concat((d.unidades || []).filter((u) => rcDe(u.id).en_sitio && !u.publicacion)).forEach((u) => { const m = yaAvisado(u.id) ? 0 : buscabanAsi(u, d).length;
+    if (m) add("i", "i-lupa", "Búsquedas que coinciden", `${m} persona${m > 1 ? "s buscaban" : " buscaba"} una grúa como ${u.nombre}`, "Avísales que ya la tenemos", B3("avisar_busqueda", u.id, "Avisarles")); });
+  const nuevas = (d.bandeja || []).filter((x) => !x.spam && ahora - new Date(x.recibida) < 864e5).length;
+  if (nuevas) add("i", "i-bandeja", "", `${nuevas} solicitud${nuevas > 1 ? "es" : ""} en las últimas 24 horas`, "", IR3("bandeja", "Ver"));
+  const man = (d.visitas || []).filter((v) => v.estado === "scheduled" && String(v.agendada || "").slice(0, 10) === hoyLocal(1)).length;
+  if (man) add("i", "i-cal", "", `${man} visita${man > 1 ? "s" : ""} mañana`, "Confírmalas hoy por WhatsApp", IR3("agenda", "Ver agenda"));
+  if ((d.ajustes || {}).resumen_diario === "no") add("i", "i-correo", "", "El resumen diario por correo está apagado", "Se prende en Ajustes", IR3("ajustes", "Ajustes"));
+  return A;
+}
+function conteos3(d) {
+  const c = conteos(d), al = alertasDe(d);
+  c.bandeja = (c.bandeja || 0) + (c.atender || 0); c.atender = 0;
+  c.alertas = al.filter((a) => a.n !== "i").length; c.alertasC = al.filter((a) => a.n === "c").length;
+  c.agenda = agendaDe(d, hoyLocal(), 1).reduce((a, x) => a + x.ev.length, 0);
+  c.aprob = aprobacionesDe(d).length; c._al = al;
+  return c;
+}
+
+// ---- Agenda -----------------------------------------------------------
+function eventosDe(d) {
+  const E = [], hoy = hoyLocal();
+  (d.visitas || []).filter((v) => v.estado === "scheduled" && v.agendada).forEach((v) => { const f = new Date(v.agendada);
+    E.push({ dia: hoyLocalDe(f), h: f.toLocaleTimeString("es-MX", { hour: "numeric", minute: "2-digit" }), cl: "vis", t: `Visita: ${v.cliente || v.contacto || "cliente"}`, s: v.nombre_unidad || "",
+      a: f < new Date() ? `data-accion="realizada" data-id="${v.id}"` : `data-accion="escribir" data-ctx="interesado" data-id="${v.id}"` }); });
+  (d.notas || []).filter((n) => n.seguimiento && !n.hecho && (!vista.agMios || (n.responsable || n.firma) === firma())).forEach((n) => E.push({ dia: n.seguimiento, cl: "", t: n.texto.length > 70 ? n.texto.slice(0, 70) + "…" : n.texto,
+    s: `${nombreEntidad(n)}${n.responsable ? " · le toca a " + n.responsable : n.firma ? " · " + n.firma : ""}`, a: n.entidad === "unidad" ? `data-accion="unidad" data-id="${n.entidad_id}"` : n.entidad === "operacion" ? `data-accion="expediente" data-id="${n.entidad_id}"` : `data-ir="${n.entidad === "solicitud" ? "bandeja" : "interesados"}" data-key="${n.entidad_id}"` }));
+  (d.ofertas || []).filter((o) => (o.estado === "received" || o.estado === "countered") && o.vigente_hasta).forEach((o) =>
+    E.push({ dia: o.vigente_hasta, cl: "ven", t: `Vence oferta de ${mxnCorto(o.monto)}`, s: o.nombre_unidad, a: `data-ir="ofertas" data-key="${o.id}"` }));
+  (d.unidades || []).filter((u) => u.inspeccion_vigente_hasta && u.publicacion !== "sold").forEach((u) =>
+    E.push({ dia: u.inspeccion_vigente_hasta, cl: "ven", t: "Vence la revisión en sitio", s: u.nombre, a: `data-accion="unidad" data-id="${u.id}"` }));
+  (d.operaciones || []).forEach((o) => {
+    if (o.garantia_hasta) E.push({ dia: String(o.garantia_hasta).slice(0, 10), cl: "ven", t: "Termina la garantía", s: `${o.folio} · ${o.nombre_unidad}`, a: `data-accion="expediente" data-id="${o.id}"` });
+    if (o.cerrada && (o.monto || 0) >= umbralAviso() && !(o.pld && o.pld.aviso_folio)) E.push({ dia: venceAviso(o), cl: "ven", t: "Último día del aviso antilavado", s: o.folio, a: `data-accion="pld" data-id="${o.id}"` });
+  });
+  E.forEach((e) => { e.atr = e.dia < hoy && e.cl !== "ven"; });
+  return E.sort((a, b) => (a.dia + (a.h || "")) < (b.dia + (b.h || "")) ? -1 : 1);
+}
+function agendaDe(d, desde, n) {
+  const E = eventosDe(d), out = [];
+  for (let i = 0; i < n; i++) { const f = new Date(desde + "T12:00:00"); f.setDate(f.getDate() + i); const k = hoyLocalDe(f);
+    out.push({ k, f, ev: E.filter((e) => e.dia === k) }); }
+  return out;
+}
+const ev3 = (e) => `<button type="button" class="ev3 ${e.atr ? "atr" : e.cl}" ${e.a}>${e.h ? `<span class="h">${esc(e.h)}</span> ` : ""}<b>${esc(e.t)}</b>${e.s ? `<small>${esc(e.s)}</small>` : ""}</button>`;
+function seccionAgenda(d, oc) {
+  const off = vista.agendaOff || 0, hoy = hoyLocal(), desde = hoyLocal(off * 7), dias = agendaDe(d, desde, 7);
+  const atr = off === 0 ? eventosDe(d).filter((e) => e.atr) : [];
+  const rango = `${dias[0].f.toLocaleDateString("es-MX", { day: "numeric", month: "short" })} al ${dias[6].f.toLocaleDateString("es-MX", { day: "numeric", month: "short" })}`;
+  return `<section class="sec${oc}" data-panel="agenda"><div class="ag3-nav"><b>${off === 0 ? "Esta semana" : off === 1 ? "La próxima semana" : off < 0 ? "Semana pasada" : "En " + off + " semanas"} · ${rango}</b>
+      <button class="btn btn-cl btn-sm" data-accion="agenda_mover" data-id="-1" aria-label="Semana anterior">‹</button>${off ? `<button class="btn btn-cl btn-sm" data-accion="agenda_mover" data-id="0">Hoy</button>` : ""}
+      <button class="btn btn-cl btn-sm" data-accion="agenda_mover" data-id="1" aria-label="Semana siguiente">›</button>
+      <span class="filtro3" style="margin:0 0 0 8px"><button type="button" data-accion="ag_mios" data-id="0" aria-pressed="${!vista.agMios}">Todos</button><button type="button" data-accion="ag_mios" data-id="1" aria-pressed="${!!vista.agMios}">Míos (${esc(firma())})</button></span></div>
+    ${atr.length ? `<div class="dia3 atr" style="margin-bottom:10px"><div class="dc"><span>Atrasado</span></div>${atr.map(ev3).join("")}</div>` : ""}
+    <div class="ag3">${dias.map((x) => `<div class="dia3${x.k === hoy ? " hoyd" : ""}${x.ev.length ? "" : " vacio3"}"><div class="dc"><b>${x.f.getDate()}</b><span>${x.k === hoy ? "Hoy" : x.f.toLocaleDateString("es-MX", { weekday: "short" })}</span></div>
+      ${x.ev.length ? x.ev.map(ev3).join("") : `<div class="nada">Libre</div>`}</div>`).join("")}</div>
+    ${dias.every((x) => !x.ev.length) && !atr.length ? `<div class="vacio" style="margin-top:12px">Nada en esta semana. Las visitas agendadas, los seguimientos de las notas y los vencimientos aparecen aquí.</div>` : ""}</section>`;
+}
+
+// ---- Alertas ------------------------------------------------------------
+function seccionAlertas(d, oc, al) {
+  const f = vista.alFiltro || "*", N = { c: "Urgentes", a: "Por revisar", i: "Para tu información" };
+  const cnt = (n) => al.filter((a) => n === "*" || a.n === n).length;
+  const grupo = (n) => { const xs = al.filter((a) => a.n === n && (f === "*" || f === n)); return xs.length ? `<h3 class="al3-h">${N[n]}</h3><div class="lista3">${xs.map((a) =>
+    fila3({ n, ic: n === "c" ? "i-alerta" : n === "a" ? a.ic : "i-info", t: a.t, s: a.s, r: a.r })).join("")}</div>` : ""; };
+  const causas = {}; al.filter((a) => a.n !== "i" && a.k).forEach((a) => { causas[a.k] = (causas[a.k] || 0) + 1; });
+  const cx = Object.entries(causas).sort((a, b) => b[1] - a[1]), mx = Math.max(1, ...cx.map((c) => c[1]));
+  return `<section class="sec${oc}" data-panel="alertas"><div class="al3-g"><div class="caja">
+      <div class="filtro3">${[["*", "Todas"], ["c", "Urgentes"], ["a", "Por revisar"], ["i", "Para tu información"]].map(([k, t]) =>
+        `<button type="button" data-accion="al_filtro" data-id="${k}" aria-pressed="${k === f}">${t}<span class="n">${cnt(k)}</span></button>`).join("")}</div>
+      ${grupo("c") + grupo("a") + grupo("i") || `<div class="al-dia"><b>Sin alertas</b>Todo va a tiempo.</div>`}</div>
+    <div class="resumen"><h3 class="h3">De dónde vienen</h3><p class="frase">${cx.length ? `La mayoría son «${esc(cx[0][0].toLowerCase())}». Resolver esas primero baja la lista más rápido.` : "No hay nada atrasado."}</p>
+      ${cx.map(([t, n]) => `<div class="causa"><span>${esc(t)}</span><span class="bar"><i style="width:${Math.round(n / mx * 100)}%"></i></span><b>${n}</b></div>`).join("")}
+      <h5>Reglas</h5><p class="vacio3">Solicitud sin contestar después de 4 horas, visita pasada sin cerrar, seguimiento vencido, oferta por vencer, apartado por devolver y aviso antilavado cerca del día 17. Grúa sin interesados después de ${esc((d.ajustes || {}).dias_sin_movimiento || 30)} días (se cambia en Ajustes).</p></div></div></section>`;
+}
+
+// ---- Ajustes ------------------------------------------------------------
+const COMANDO = { nota_agregar: "Escribió una nota", seguimiento_hecho: "Marcó un seguimiento hecho", completar_vendedor: "Registró a un vendedor", registrar_visita: "Guardó un registro de visita",
+  pld_guardar: "Actualizó el antilavado", ficha_fotos_orden: "Ordenó las fotos de una ficha", ficha_foto_quitar: "Quitó una foto de una ficha", dar_acceso: "Dio acceso al portal",
+  ajuste_guardar: "Cambió un ajuste", recibir_unidad: "Recibió una grúa", revisar_recepcion: "Avanzó una revisión previa", decidir_recepcion: "Decidió sobre una grúa recibida",
+  guardar_historial: "Guardó el historial de una grúa", registrar_contacto: "Registró un contacto", marcar_atendida: "Marcó una solicitud como atendida", registrar_busqueda: "Registró una búsqueda",
+  solicitar_publicacion: "Pidió publicar una grúa", aprobar_publicacion: "Aprobó una publicación", rechazar_publicacion: "Rechazó una publicación", pasar_a_revisada: "Pasó una ficha a revisada",
+  authorize_price: "Autorizó un precio", autorizar_precio_lista: "Autorizó un precio", record_offer: "Registró una oferta", respond_offer: "Respondió una oferta", abrir_operacion: "Abrió una operación",
+  open_deal: "Abrió una operación", registrar_apartado: "Registró un apartado", record_payment: "Registró un pago", subir_archivo: "Subió un archivo", revisar_archivo: "Revisó un archivo",
+  approve_document: "Aprobó un documento", schedule_inspection: "Programó una revisión en sitio", advance_visit: "Avanzó una visita", unpublish: "Quitó una publicación",
+  datos_comprador: "Guardó datos de un comprador", registrar_devolucion: "Registró una devolución", liquidar_apartado: "Liquidó un apartado", cancelar_operacion: "Canceló una operación",
+  reintentar_mensaje: "Reintentó un aviso", atender_aviso: "Atendió un aviso", record_delivery: "Registró una entrega", close_deal: "Cerró una operación", renegociar_precio: "Renegoció un precio" };
+const LECTURAS = new Set(["ver_archivo", "historial_unidad", "expediente_operacion", "fotos_solicitud", "ver_foto_inspeccion", "revision_unidad", "mi_panel", "mi_cola"]);
+function seccionAjustes(d, oc) {
+  const aj = d.ajustes || {}, po = d.politica || {}, dir = puedeDir(), on = aj.resumen_diario !== "no", pld = d.pld || {};
+  const act = (d.actividad || []).filter((a) => !LECTURAS.has(a.comando)).slice(0, 25);
+  const reg = (t, s, v) => `<div class="aj-f"><div class="t"><b>${t}</b>${s ? `<small>${s}</small>` : ""}</div><span class="v">${v}</span></div>`;
+  return `<section class="sec${oc}" data-panel="ajustes"><div class="aj3-g"><div class="hoy3-col">
+    <div class="caja"><h3>Preferencias</h3>
+      <div class="aj-f"><div class="t"><b>Atiende en este dispositivo</b><small>Va en cada nota y en la firma de los mensajes. El equipo entra con la misma cuenta.</small></div>
+        <button class="btn btn-cl btn-sm" data-accion="firma" data-id="x">${esc(firma())}</button></div>
+      <div class="aj-f"><div class="t"><b>Resumen diario por correo</b><small>A las 8 de la mañana a ventas@ con copia a sistemas@, sólo cuando hay pendientes; los lunes, además, el de la semana.${dir ? "" : " Lo cambia Dirección."}</small></div>
+        <button class="switch" role="switch" aria-checked="${on}" aria-label="Resumen diario por correo" data-accion="ajuste" data-id="resumen_diario" data-v="${on ? "no" : "si"}"${dir ? "" : " disabled"}></button></div>
+      <div class="aj-f"><div class="t"><b>Avisar de grúas sin interesados</b><small>Días a la venta sin un solo interesado antes de que salga en Alertas.</small></div>
+        <button class="btn btn-cl btn-sm" data-accion="ajuste_dias" data-id="x"${dir ? "" : " disabled"}>${esc(aj.dias_sin_movimiento || 30)} días</button></div></div>
+    <div class="caja"><h3>Reglas del negocio</h3><p class="sub3">Con estas cifras se calcula el precio mínimo de cada grúa.</p>
+      ${reg("Costos por venta", "Revisión, traslados, comisiones y trámites, estimados por grúa.", mxn(po.costos || 20000))}
+      ${reg("Ganancia mínima", "Lo que debe quedar después del neto, los costos y el cargo.", `${po.min_pct || 10} % y ${mxn(po.min_mxn || 150000)}`)}
+      ${reg("Cargo de venta", "Del precio de lista.", `${po.cargo_abierto || 5} % · Renueva ${po.cargo_renueva || 1.5} %`)}
+      ${reg("Margen de referencia", "Para sugerir el precio de lista sobre el neto.", `${po.ref_abierto || 25} % · Renueva ${po.ref_renueva || 15} %`)}
+      ${reg("Aviso antilavado", `${pld.aviso_uma || 6420} UMA de $${pld.uma || 117.31}. Confírmalo con la contadora.`, mxn(umbralAviso()))}
+      <div class="acciones" style="margin-top:12px"><button class="btn btn-yl btn-sm" data-accion="calculadora" data-id="">Calculadora de precio</button></div></div>
+    <div class="caja"><h3>Contratos</h3><p class="sub3">Salen llenos con los datos del panel; lo que falta se escribe en la misma hoja antes de guardar el PDF.</p>
+      ${reg("Promesa con el vendedor", "En el expediente de la grúa, en Herramientas. Lleva el Anexo Renueva cuando aplica.", "1.1")}
+      ${reg("Convenio de depósito", "En cada interesado y en cada operación.", "1.2")}
+      ${reg("Registro de visita", "En cada interesado con visita.", "1.0")}
+      ${reg("Anexo Común", "Va al final de la promesa y del convenio.", "1.1")}
+      <div class="acciones" style="margin-top:12px"><button class="btn btn-cl btn-sm" data-accion="c_anexo" data-id="">Ver el Anexo Común</button></div></div></div>
+    <div class="hoy3-col">${cajaPlantillas(d)}
+    <div class="caja"><h3>Sistema</h3><p class="sub3">Lo que el panel manda a cada quien y las cuentas del equipo.</p>
+      ${reg("Avisos", "Correos y WhatsApp que el sistema manda a vendedores, compradores, inspectores y al equipo.", `<button class="btn btn-cl btn-sm" data-tab="avisos">Ver</button>`)}
+      ${reg("Cuentas y apps", "Métricas, Google Ads, Search Console, base de datos, hospedaje, correos y GitHub.", `<button class="btn btn-cl btn-sm" data-tab="herramientas">Ver</button>`)}
+      ${reg("Meta del mes", "Grúas vendidas y ganancia; se ve en Hoy.", `<button class="btn btn-cl btn-sm" data-accion="metas" data-id="x">${+aj.meta_ventas || +aj.meta_ganancia ? "Cambiar" : "Poner"}</button>`)}
+      ${reg("Exportar a Excel", "Para la contadora o para revisar fuera del panel.", ["inventario", "interesados", "operaciones", "solicitudes"].map((q) => `<button class="btn btn-cl btn-sm" data-accion="exportar" data-id="${q}">${mayus(q)}</button>`).join(" "))}
+      ${reg("Panel en el teléfono", "Ábrelo en el navegador del teléfono y elige «Agregar a pantalla de inicio»: queda como app con el ícono de GrúaXpert.", "")}</div>
+    <div class="caja act3"><div class="caja-cab"><div><h3>Actividad reciente</h3><p class="sub3">Lo último que se hizo en el panel con esta cuenta.</p></div></div>
+      ${act.length ? `<div class="lista3">${act.map((a) => fila3({ ic: "i-reloj", t: COMANDO[a.comando] || ("Hizo: " + a.comando.replace(/_/g, " ")), s: `${a.quien || "Equipo"} · ${hace(a.fecha)}`, r: "" })).join("")}</div>`
+        : `<div class="al-dia"><b>Sin actividad</b>Cada cambio que se haga aparece aquí.</div>`}</div></div></div></section>`;
+}
+
+// ---- Calculadora de precio ---------------------------------------------
+function calculadora(id) {
+  const po = datosP().politica || {}, r = id ? rcDe(id) : {}, neto0 = r.neto_acordado || r.neto_pedido || "";
+  const f = document.createElement("div"); f.className = "hoja-fondo";
+  f.innerHTML = `<form class="hoja aparece" novalidate><h3>Calculadora de precio</h3><p class="nota">${r.nombre ? esc(r.nombre) + ". " : ""}Con el neto del vendedor da el mínimo y un precio sugerido. Si escribes un precio, te dice cuánto queda.</p>
+    <label class="campo"><span>Neto del vendedor, sin IVA</span><input name="n" inputmode="numeric" autocomplete="off" value="${neto0 ? new Intl.NumberFormat("es-MX").format(neto0) : ""}"></label>
+    <div class="campo"><span>Origen</span><div class="seg"><label><input type="radio" name="o" value="abierto"${r.origen === "renueva" ? "" : " checked"}>Abierto</label><label><input type="radio" name="o" value="renueva"${r.origen === "renueva" ? " checked" : ""}>Renueva</label></div></div>
+    <label class="campo"><span>Precio de lista que piensas (opcional)</span><input name="p" inputmode="numeric" autocomplete="off"></label>
+    <div class="calc-r" data-res></div><div class="pie"><button type="button" class="btn btn-cl" data-cerrar>Cerrar</button></div></form>`;
+  document.body.appendChild(f);
+  const form = f.querySelector("form"), res = f.querySelector("[data-res]"), num = (s) => +String(s || "").replace(/[^\d]/g, "") || 0;
+  const calc = () => {
+    const n = num(form.n.value), o = form.querySelector("[name=o]:checked").value, p = num(form.p.value);
+    const c = po.costos || 20000, rr = (o === "renueva" ? (po.cargo_renueva || 1.5) : (po.cargo_abierto || 5)) / 100, m = (po.min_pct || 10) / 100, g = po.min_mxn || 150000, ref = (o === "renueva" ? (po.ref_renueva || 15) : (po.ref_abierto || 25)) / 100;
+    if (!n) { res.innerHTML = `<p class="vacio3">Escribe el neto para calcular.</p>`; return; }
+    const min = Math.ceil(Math.max((n + c) / (1 - rr - m), (n + c + g) / (1 - rr))), sug = Math.max(Math.ceil(n * (1 + ref) / 1000) * 1000, Math.ceil(min / 1000) * 1000);
+    let h = fila("Precio mínimo", `Deja ${po.min_pct || 10} % y al menos ${mxn(g)} de ganancia`, `<span class="gr">${mxn(min)}</span>`)
+      + fila("Precio sugerido", `Neto más ${Math.round(ref * 100)} %, redondeado`, `<span class="gr">${mxn(sug)}</span>`);
+    if (p) { const cargo = Math.round(p * rr), gan = p - n - c - cargo;
+      h += fila("Con tu precio", `Cargo ${mxn(cargo)} · costos ${mxn(c)}`, `<span class="gr">${mxn(gan)}</span>`)
+        + `<div class="calc-v ${p >= min ? "ok" : "no"}">${p >= min ? `Pasa el mínimo: queda ${Math.round(gan / p * 1000) / 10} % de ganancia.` : `Queda ${mxn(min - p)} abajo del mínimo. Sólo Dirección autoriza una excepción.`}</div>`; }
+    res.innerHTML = h;
+  };
+  form.addEventListener("input", calc); form.addEventListener("submit", (e) => e.preventDefault()); calc();
+  const tecla = (e) => { if (e.key === "Escape") cerrar(); }, cerrar = () => { f.remove(); document.removeEventListener("keydown", tecla); };
+  document.addEventListener("keydown", tecla);
+  f.addEventListener("click", (e) => { if (e.target === f || e.target.hasAttribute("data-cerrar")) cerrar(); });
+  if (matchMedia("(pointer:fine)").matches) form.n.focus();
+}
+
+// ---- Hoy ----------------------------------------------------------------
+function gruaQueSigue(d) {
+  const rc = (d.recepcion || []).filter((r) => r.estado === "recibida" || r.estado === "en_revision").sort((a, b) => a.recibida < b.recibida ? -1 : 1)[0];
+  if (rc) return { u: (d.unidades || []).find((u) => u.id === rc.asset_id) || null, r: rc, id: rc.asset_id, n: rc.nombre, fam: rc.familia, folio: rc.folio, ciudad: rc.ciudad };
+  const ACC = ["Aprobar la publicación", "Aprobar que pase a revisada", "Registrar al vendedor", "Autorizar el precio", "Programar la revisión en sitio", "Pedir la publicación"];
+  const us = (d.unidades || []).filter((u) => (!u.recepcion || u.recepcion === "aceptada") && u.publicacion !== "sold");
+  let best = null, bi = 99;
+  us.forEach((u) => { const r = rcDe(u.id), sp = siguientePaso(u, r.asset_id ? r : null), i = sp ? ACC.indexOf(sp[0]) : -1; if (i >= 0 && i < bi) { bi = i; best = { u, r: r.asset_id ? r : null }; } });
+  if (!best) { const u = us.filter((x) => x.publicacion === "published").sort((a, b) => (a.interesados || 0) - (b.interesados || 0))[0]; if (u) { const r = rcDe(u.id); best = { u, r: r.asset_id ? r : null }; } }
+  return best ? { u: best.u, r: best.r, id: best.u.id, n: best.u.nombre, fam: best.u.familia, folio: best.u.folio, ciudad: best.u.ciudad } : null;
+}
+function cajaHeroe(d) {
+  const g = gruaQueSigue(d);
+  if (!g) return `<div class="caja"><h3>La grúa que sigue</h3><div class="al-dia" style="margin-top:10px"><b>Sin grúas en proceso</b>Cuando recibas una, aquí ves su avance y lo que toca.</div><div class="acciones"><button class="btn btn-yl btn-sm" data-accion="recibir">Recibir grúa</button></div></div>`;
+  const et = etapaUnidad(g.u, g.r), sp = siguientePaso(g.u, g.r);
+  return `<div class="caja heroe"><div class="caja-cab" style="margin:0"><div><h3>La grúa que sigue</h3><p class="sub3">La que lleva más tiempo esperando un paso tuyo.</p></div>
+      <button class="lnk" data-tab="tablero">Ver tablero</button></div>
+    <div class="quien3">${g.fam ? `<span class="mini">${ilu(g.fam)}</span>` : ""}<div style="min-width:0"><h4>${esc(g.n)}</h4><p class="sub3">${fol(g.folio)}${g.ciudad ? " · " + esc(g.ciudad) : ""}${g.r && g.r.vendedor && g.r.vendedor !== "Por registrar" ? " · vende " + esc(g.r.vendedor) : ""}</p></div></div>
+    <div class="ruta" aria-label="Etapa: ${esc(ETAPAS_U[et])}">${ETAPAS_U.map((t, i) => `<div class="p ${i < et ? "ok" : i === et ? "ya" : ""}"><i></i><span>${esc(t)}</span></div>`).join("")}</div>
+    ${sp ? `<div class="paso3"><div><small>Sigue</small><b>${esc(sp[0])}</b>${sp[1] ? `<small>${esc(sp[1])}</small>` : ""}</div><div class="acc">${sp[2] || ""}<button class="btn btn-cl btn-sm" data-accion="unidad" data-id="${g.id}">Expediente</button></div></div>` : ""}</div>`;
+}
+function cajaResumen(d, c) {
+  const al = c._al.filter((a) => a.n !== "i"), ap = aprobacionesDe(d), causas = {};
+  al.forEach((a) => { if (a.k && a.k !== "Por aprobar") causas[a.k] = (causas[a.k] || 0) + 1; });
+  const cx = Object.entries(causas).sort((a, b) => b[1] - a[1]).slice(0, 5), mx = Math.max(1, ...cx.map((x) => x[1]));
+  const urg = al.filter((a) => a.n === "c").length;
+  const frase = !al.length ? "Todo va a tiempo. Buen momento para mover el inventario: revisa qué grúa lleva más días sin interesados."
+    : `${urg ? `Hay ${urg} asunto${urg > 1 ? "s" : ""} urgente${urg > 1 ? "s" : ""}` : "Nada urgente"} y ${al.length - urg} por revisar.${cx[0] ? ` Lo que más pesa: ${cx.slice(0, 2).map((x) => x[0].toLowerCase()).join(" y ")}.` : ""}`;
+  return `<div class="resumen"><h3 class="h3">Resumen del día</h3><p class="frase">${esc(frase)}</p>
+    ${cx.length ? `<h5>Por qué</h5>${cx.map(([t, n]) => `<div class="causa"><span>${esc(t)}</span><span class="bar"><i style="width:${Math.round(n / mx * 100)}%"></i></span><b>${n}</b></div>`).join("")}` : ""}
+    <h5>Necesita tu aprobación</h5>${ap.length ? ap.slice(0, 4).map((x) => `<button type="button" class="aprob" data-accion="unidad" data-id="${x.id}"><span class="t"><b>${esc(x.t)}</b><small>${esc(x.s)}</small></span><svg><use href="#i-chev"/></svg></button>`).join("")
+      + (ap.length > 4 ? `<p class="vacio3" style="margin-top:6px">Y ${ap.length - 4} más en Alertas.</p>` : "") : `<p class="vacio3">Nada por aprobar.</p>`}
+    <button class="btn btn-az" data-tab="alertas">Ver las ${al.length || ""} alertas</button></div>`;
+}
+function cajaHallazgos(d, c) {
+  const lim = +((d.ajustes || {}).dias_sin_movimiento || 30), un = d.unidades || [], ops = (d.operaciones || []).filter((o) => !["post_sale", "cancelled", "lost"].includes(o.estado));
+  const ofA = (d.ofertas || []).filter((o) => o.estado === "received" || o.estado === "countered");
+  const vivas = un.filter((u) => u.publicacion === "published"), enVenta = un.filter((u) => u.publicacion === "published" || (rcDe(u.id).en_sitio && !u.publicacion));
+  const sinInt = vivas.filter((u) => !(u.interesados || 0) && (diasEnteros(rcDe(u.id).recibida) || 0) >= lim).length;
+  const coinc = vivas.reduce((a, u) => a + (!yaAvisado(u.id) && buscabanAsi(u, d).length ? 1 : 0), 0);
+  const H = [
+    [ofA.length, "i-etiqueta", "Ofertas por responder", `${ofA.length} oferta${ofA.length === 1 ? "" : "s"}`, mxn(ofA.reduce((a, o) => a + (+o.monto || 0), 0)), "ofertas"],
+    [enVenta.length, "b-inv", "Inventario a la venta", `${enVenta.length} grúa${enVenta.length === 1 ? "" : "s"} en el sitio`, mxn(enVenta.reduce((a, u) => a + (+u.precio_lista || +((rcDe(u.id).en_sitio || {}).precio) || 0), 0)), "unidades"],
+    [ops.length, "i-recibo", "Ganancia esperada", `${ops.length} operaci${ops.length === 1 ? "ón activa" : "ones activas"}`, mxn(ops.reduce((a, o) => a + (+o.margen_esperado || 0), 0)), "operaciones"],
+    [ops.some((o) => +o.dinero_en_resguardo > 0), "i-escudo", "Dinero en resguardo", "Apartados y pagos que aún no se liberan", mxn(ops.reduce((a, o) => a + (+o.dinero_en_resguardo || 0), 0)), "operaciones"],
+    [sinInt, "i-tendencia", "Grúas sin interesados", `${lim} días o más a la venta`, String(sinInt), "alertas"],
+    [coinc, "i-lupa", "Búsquedas que coinciden", "Gente que buscaba una grúa que ya tenemos", String(coinc), "alertas"],
+  ].filter((x) => x[0]);
+  return `<div class="caja"><div class="caja-cab"><div><h3>Hallazgos</h3><p class="sub3">Lo que hay en juego hoy, con cifras.</p></div><button class="lnk" data-tab="resultados">Resultados</button></div>
+    ${H.length ? `<div class="lista3">${H.map(([, ic, t, s, m, k]) => `<div class="fila3 hz clic" data-tab="${k}"><span class="tl i"><svg><use href="#${ic}"/></svg></span><div class="t"><b>${esc(t)}</b><small>${esc(s)}</small></div><div class="r"><span class="monto3">${esc(m)}</span></div></div>`).join("")}</div>`
+      : `<p class="vacio3">Todavía no hay cifras que mostrar.</p>`}</div>`;
+}
+function cajaGrafica(d) {
+  const dias = [], hoy = hoyLocal();
+  for (let i = 13; i >= 0; i--) dias.push(hoyLocal(-i));
+  const cuenta = (xs, f) => { const m = {}; xs.forEach((x) => { const k = x[f] && hoyLocalDe(new Date(x[f])); if (k) m[k] = (m[k] || 0) + 1; }); return m; };
+  const s1 = cuenta((d.bandeja || []).filter((x) => !x.spam), "recibida"), s2 = cuenta(d.visitas || [], "creado"), s3 = cuenta(d.ofertas || [], "recibida");
+  const tot = dias.map((k) => (s1[k] || 0) + (s2[k] || 0) + (s3[k] || 0)), mx = Math.max(1, ...tot), suma = tot.reduce((a, b) => a + b, 0);
+  const h = (n) => n ? `height:${Math.max(4, n / mx * 100)}%` : "height:0";
+  return `<div class="caja"><div class="caja-cab"><div><h3>Movimiento de 14 días</h3><p class="sub3">${suma} en total: solicitudes, interesados y ofertas que llegaron cada día.</p></div>
+      <div class="leyenda"><span><i style="background:var(--azul)"></i>Solicitudes</span><span><i style="background:var(--amarillo-hondo)"></i>Interesados</span><span><i style="background:#9DB4D3"></i>Ofertas</span></div></div>
+    <div class="graf" role="img" aria-label="Movimiento de los últimos 14 días">${dias.map((k, i) => tot[i] ? `<div class="col" title="${fecha(k)}: ${s1[k] || 0} solicitudes, ${s2[k] || 0} interesados, ${s3[k] || 0} ofertas">
+      <i class="s1" style="${h(s1[k])}"></i><i class="s2" style="${h(s2[k])}"></i><i class="s3" style="${h(s3[k])}"></i></div>` : `<div class="col" title="${fecha(k)}: nada"><i class="cero"></i></div>`).join("")}</div>
+    <div class="graf-x">${dias.map((k) => `<span${k === hoy ? ' class="hoyx"' : ""}>${+k.slice(8)}</span>`).join("")}</div></div>`;
+}
+function seccionHoy(d, p, oc) {
+  const items = pendientesHoy(d), c = conteos3(d), hoy = hoyLocal(), en7 = hoyLocal(7), ahora = Date.now();
+  const bHoy = (d.bandeja || []).filter((x) => !x.spam && hoyLocalDe(new Date(x.recibida)) === hoy).length;
+  const rc = (d.recepcion || []).filter((r) => r.estado === "recibida" || r.estado === "en_revision");
+  const un = (d.unidades || []).filter((u) => !u.recepcion || u.recepcion === "aceptada");
+  const vis7 = (d.visitas || []).filter((v) => v.estado === "scheduled" && v.agendada && String(v.agendada).slice(0, 10) >= hoy && String(v.agendada).slice(0, 10) <= en7);
+  const visHoy = vis7.filter((v) => String(v.agendada).slice(0, 10) === hoy).length;
+  const ofA = (d.ofertas || []).filter((o) => o.estado === "received" || o.estado === "countered");
+  const ops = (d.operaciones || []).filter((o) => !["post_sale", "cancelled", "lost"].includes(o.estado));
+  const k3 = (k, t, n, dl, urg) => `<button type="button" data-tab="${k}"><small>${t}</small><b>${n}</b>${dl ? `<span class="dl${urg ? " urg" : ""}">${esc(dl)}</span>` : ""}</button>`;
+  const prox = agendaDe(d, hoy, 7).flatMap((x) => x.ev.map((e) => Object.assign({ f: x.f }, e))).slice(0, 6);
+  return `<section class="sec${oc}" data-panel="hoy">
+    <div class="hoy3-cab aparece"><div><h2>${saludoHora()}, ${esc(firma())}.</h2>
+      <p>${items.length ? `Tienes ${items.length} pendiente${items.length > 1 ? "s" : ""} para hoy. Empieza por los de arriba.` : "Todo al día."}</p></div>
+      <div class="barra-acciones"><button class="btn btn-cl btn-sm" data-accion="contacto">Registrar contacto</button><button class="btn btn-cl btn-sm" data-accion="busqueda">Registrar búsqueda</button><button class="btn btn-cl btn-sm" data-accion="calculadora" data-id="">Calculadora</button></div></div>
+    <div class="kpi3 aparece">${k3("bandeja", "Por contestar", c.bandeja, bHoy ? `+${bHoy} hoy` : "", c.bandeja > 0)}
+      ${k3("recepcion", "Grúas por revisar", rc.length, rc.length ? `${rc.filter((r) => !(r.faltan || []).length).length} listas para aceptar` : "")}
+      ${k3("unidades", "En inventario", un.length, `${un.filter((u) => u.publicacion === "published" || (rcDe(u.id).en_sitio && !u.publicacion)).length} a la venta`)}
+      ${k3("agenda", "Visitas en 7 días", vis7.length, visHoy ? `${visHoy} hoy` : "", visHoy > 0)}
+      ${k3("ofertas", "Ofertas abiertas", ofA.length, ofA.length ? mxnCorto(ofA.reduce((a, o) => a + (+o.monto || 0), 0)) : "", ofA.length > 0)}
+      ${k3("operaciones", "Operaciones activas", ops.length, ops.length ? `${mxnCorto(ops.reduce((a, o) => a + (+o.margen_esperado || 0), 0))} esperados` : "")}</div>
+    <div class="hoy3-g"><div class="hoy3-col">${cajaHeroe(d)}
+        <div class="caja"><div class="caja-cab"><div><h3>Para hoy</h3><p class="sub3">${items.length ? "Lo urgente arriba." : "Nada pendiente."}</p></div><button class="lnk" data-tab="alertas">Alertas${c.alertas ? ` (${c.alertas})` : ""}</button></div>
+          ${items.length ? `<div class="pend">${items.slice(0, vista.hoyTodo ? 999 : 8).map(pendItem).join("")}</div>${items.length > 8 && !vista.hoyTodo ? `<div class="acciones" style="margin-top:12px"><button class="btn btn-cl btn-sm" data-accion="hoy_todo" data-id="1">Ver los ${items.length}</button></div>` : ""}` : `<div class="al-dia"><b>Nada pendiente</b>Cuando llegue una solicitud, una grúa o un seguimiento, aparece aquí.</div>`}</div>
+        ${cajaGrafica(d)}</div>
+      <div class="hoy3-col">${cajaResumen(d, c)}${cajaMeta(d)}
+        <div class="caja"><div class="caja-cab"><div><h3>Próximos 7 días</h3><p class="sub3">Visitas, seguimientos y vencimientos.</p></div><button class="lnk" data-tab="agenda">Agenda</button></div>
+          ${prox.length ? `<div class="lista3">${prox.map((e) => `<div class="fila3 hz"><span class="tl ${e.cl === "ven" ? "a" : "i"}" style="font-weight:800;font-size:13px">${e.f.getDate()}</span><div class="t"><b>${esc(e.t)}</b><small>${e.dia === hoy ? "Hoy" : e.f.toLocaleDateString("es-MX", { weekday: "long" })}${e.h ? " · " + esc(e.h) : ""}${e.s ? " · " + esc(e.s) : ""}</small></div><div class="r"><button class="btn btn-cl btn-sm" ${e.a}>Abrir</button></div></div>`).join("")}</div>`
+            : `<p class="vacio3">Nada agendado. Al guardar una nota puedes pedir que te la recuerde.</p>`}</div>
+        ${cajaHallazgos(d, c)}</div></div></section>`;
+}
+
+// ---- Armado: riel, barra superior y pestañas ----------------------------
+function armarApp(h, n0) {
+  const d = datosP(); aplicarPlantillas(d); const n = conteos3(d), k = vista.pestana, s = SECCIONES[k] || SECCIONES.hoy, rl = rielDe(k), gm = grupoMDe(k);
+  h = ganchosH.reduce((x, f) => f(x, d), h);
+  const URG = { hoy: 1, atender: 1, bandeja: 1, recepcion: 1, ofertas: 1 };
+  const mA = h.match(/<section class="sec[^"]*" data-panel="atender">([\s\S]*?)<\/section>/);
+  if (mA) { h = h.replace(mA[0], "");
+    if ((d.por_atender || []).length) h = h.replace(/(<section class="sec[^"]*" data-panel="bandeja">)/, `$1<h3 class="al3-h">Avisos de clientes desde su panel</h3>${mA[1]}<h3 class="al3-h" style="margin-top:22px">Solicitudes</h3>`); }
+  h += seccionDinero(d, k === "dinero" ? "" : " oculto");
+  h += seccionAlertas(d, k === "alertas" ? "" : " oculto", n._al) + seccionAgenda(d, k === "agenda" ? "" : " oculto") + seccionAjustes(d, k === "ajustes" ? "" : " oculto");
+  const tot = (ks) => ks.reduce((a, kk) => a + (URG[kk] ? (n[kk] || 0) : 0), 0);
+  const riel = RIEL.map(([rk, t, ic, ks]) => { const x = rk === "alertas" ? n.alertasC : rk === "agenda" ? n.agenda : tot(ks);
+    return `<button type="button" data-riel="${rk}" aria-current="${rk === rl[0]}" title="${esc(t)}"><span class="tile"><svg><use href="#${ic}"/></svg></span>${t}${x ? `<span class="pt${rk === "agenda" ? " gris" : ""}">${x > 99 ? "99+" : x}</span>` : ""}</button>`; }).join("");
+  const inf = GRUPOS_M.map(([gg, t, ic, ks]) => { const x = gg === "hoy" ? n.hoy : tot(ks);
+    return `<button type="button" data-grupo3="${gg}" aria-current="${gg === gm[0]}"><svg><use href="#${ic}"/></svg>${t}${x ? `<span class="pt">${x > 99 ? "99+" : x}</span>` : ""}</button>`; }).join("");
+  const tabs = (ks0, cls) => { const ks = ks0.includes(k) || !rielDe(k)[3].includes(ks0[0]) && !grupoMDe(k)[3].includes(ks0[0]) ? ks0 : ks0.concat([k]); return tabs0(ks, cls); };
+  const tabs0 = (ks, cls) => ks.length > 1 ? `<nav class="subt ${cls}">${ks.map((kk) => { const x = kk === "alertas" ? n.alertas : kk === "agenda" ? n.agenda : n[kk];
+    return `<button type="button" data-tab="${kk}" aria-current="${kk === k}">${esc(SECCIONES[kk].t)}${x ? `<span class="n">${x}</span>` : ""}</button>`; }).join("")}</nav>` : "";
+  const tit = k === "hoy" ? "Hoy" : s.t, sub = k === "hoy" ? fechaHoyLarga() : s.d;
+  document.title = (n.alertasC ? `(${n.alertasC}) ` : "") + "Mi panel · GrúaXpert";
+  return `<div class="ap3"><aside class="riel" aria-label="Secciones"><div class="logo3"><img src="/assets/img/logo-240.webp" alt="GrúaXpert" width="78" height="30"></div>${riel}
+      <div class="abajo"><button type="button" data-clic="btn-recargar" title="Actualizar"><span class="tile"><svg><use href="#i-recargar"/></svg></span>Actualizar</button>
+        <button type="button" data-clic="btn-salir" title="Salir"><span class="tile"><svg><use href="#i-salir"/></svg></span>Salir</button></div></aside>
+    <div class="lienzo"><div class="tope"><div class="tit"><h1>${esc(tit)}</h1><p>${esc(sub)}</p></div>
+      <div class="buscador"><svg><use href="#i-lupa"/></svg><input type="search" id="busca-global" placeholder="Buscar o hacer algo" autocomplete="off" aria-label="Buscar en el panel o elegir una acción"><kbd>⌘K</kbd><div class="busca-res oculto" id="busca-res"></div></div>
+      ${n.aprob ? `<button type="button" class="pill solo-d" data-tab="alertas"><i></i>${n.aprob} por aprobar</button>` : ""}
+      <button type="button" class="btn btn-yl btn-sm solo-d" data-accion="recibir"><svg style="width:16px;height:16px"><use href="#i-mas"/></svg>Recibir grúa</button>
+      <button type="button" class="ico" data-tab="alertas" aria-label="Alertas: ${n.alertas}"><svg><use href="#i-campana"/></svg>${n.alertas ? `<span class="pt">${n.alertas > 99 ? "99+" : n.alertas}</span>` : ""}</button>
+      <button type="button" class="yo solo-d" data-accion="firma" data-id="x" title="Atiende: ${esc(firma())}">${esc(firma().charAt(0).toUpperCase())}</button></div>
+      ${tabs(rl[3], "sub-d")}${tabs(gm[3], "sub-m")}${h}</div></div><nav class="barra-inf" aria-label="Secciones">${inf}</nav>`;
+}
+let riel3 = false;
+function activarRiel() {
+  if (riel3) return; riel3 = true;
+  $("#contenido").addEventListener("click", (e) => {
+    const t = e.target.closest("[data-riel],[data-grupo3],[data-clic]"); if (!t) return;
+    if (t.dataset.clic) { const b = document.getElementById(t.dataset.clic); if (b) b.click(); return; }
+    const ul = (vista.ultimoRiel = vista.ultimoRiel || {});
+    if (t.dataset.riel) { const r = RIEL.find((x) => x[0] === t.dataset.riel), c = conteos(datosP()); return irA(ul[r[0]] || r[3].find((x) => c[x]) || r[3][0]); }
+    const g = GRUPOS_M.find((x) => x[0] === t.dataset.grupo3), c = conteos(datosP()); return irA(ul["m" + g[0]] || g[3].find((x) => c[x]) || g[3][0]);
+  });
+  document.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k" && document.body.classList.contains("app-interno")) { const i = $("#busca-global"); if (i) { e.preventDefault(); i.focus(); i.select(); } }
+  });
+}
+function irA(k, key) {
+  if (k === "atender") k = "bandeja";
+  if (!SECCIONES[k]) return;
+  document.body.classList.add("navegando"); vista.expediente = null; vista.revision = null;
+  vista.pestana = k; vista.elegida = true; (vista.ultimoDe = vista.ultimoDe || {})[SECCIONES[k].g] = k;
+  const ul = (vista.ultimoRiel = vista.ultimoRiel || {}); ul[rielDe(k)[0]] = k; ul["m" + grupoMDe(k)[0]] = k;
+  if (key) { (vista.filtros = vista.filtros || {})[k] = "*"; (vista.todos = vista.todos || {})[k] = true; }
+  pintar(ultimo); window.scrollTo({ top: 0 });
+  if (key) { const el = document.querySelector(`[data-panel="${k}"] [data-key="${key}"]`);
+    if (el) { el.scrollIntoView({ block: "center" }); el.classList.add("marcada"); setTimeout(() => el.classList.remove("marcada"), 2400); } }
+}
+
+// ---- Buscador con acciones (⌘K) -----------------------------------------
+const ACC_PALETA = [["Recibir grúa", "recibir"], ["Registrar contacto de WhatsApp o llamada", "contacto"], ["Registrar búsqueda de una grúa", "busqueda"],
+  ["Calculadora de precio", "calculadora"], ["Cambiar quién atiende", "firma"], ["Ver alertas", "#alertas"], ["Ver agenda", "#agenda"], ["Ver tablero", "#tablero"],
+  ["Ver resultados", "#resultados"], ["Ajustes", "#ajustes"]];
+function armarBuscador(inp) {
+  const res = $("#busca-res"), D = datosP(), idx = [];
+  const rcPor = Object.fromEntries((D.recepcion || []).map((r) => [r.asset_id, r]));
+  const acciones = ACC_PALETA.map(([t, a]) => ({ t, s: "", k: "Acción", acc: true, x: t, go: () => a[0] === "#" ? irA(a.slice(1)) : ACCIONES[a]() }));
+  (D.unidades || []).forEach((u) => { const r = rcPor[u.id] || {};
+    idx.push({ t: u.nombre, s: `${u.folio}${u.ciudad ? " · " + u.ciudad : ""}`, k: "Grúa", x: [u.nombre, u.folio, u.ciudad, r.vendedor, r.telefono, r.empresa].join(" "), go: () => abrirUnidad(u.id) }); });
+  (D.recepcion || []).filter((r) => !(D.unidades || []).some((u) => u.id === r.asset_id)).forEach((r) =>
+    idx.push({ t: r.nombre, s: `${r.folio} · ${r.vendedor || ""}`, k: "Recepción", x: [r.nombre, r.folio, r.vendedor, r.telefono, r.empresa, r.ciudad].join(" "), go: () => abrirUnidad(r.asset_id) }));
+  (D.bandeja || []).filter((x) => !x.spam).forEach((x) => idx.push({ t: x.nombre || "Sin nombre", s: `${TIPO[x.tipo] || ""} · ${hace(x.recibida)}`, k: "Solicitud",
+    x: [x.nombre, x.telefono, x.empresa, x.mensaje].join(" "), go: () => irA("bandeja", x.id) }));
+  (D.visitas || []).forEach((v) => idx.push({ t: v.cliente || v.contacto || "Cliente", s: v.nombre_unidad || "", k: "Interesado",
+    x: [v.cliente, v.contacto, v.empresa, v.telefono, v.nombre_unidad, v.rfc].join(" "), go: () => irA("interesados", v.id) }));
+  (D.ofertas || []).forEach((o) => idx.push({ t: `${mxn(o.monto)} · ${o.nombre_unidad}`, s: o.comprador || "", k: "Oferta", x: [o.comprador, o.nombre_unidad, o.unidad].join(" "), go: () => irA("ofertas", o.id) }));
+  (D.operaciones || []).forEach((o) => idx.push({ t: o.nombre_unidad, s: `${o.folio} · ${o.comprador || ""}`, k: "Operación", x: [o.folio, o.comprador, o.nombre_unidad].join(" "), go: () => ACCIONES.expediente(o.id) }));
+  acciones.concat(idx).forEach((i) => { i.n = normal(i.x); i.d = i.acc ? "" : i.x.replace(/\D/g, ""); });
+  let hits = [], sel = 0;
+  const marca = () => res.querySelectorAll("[data-i]").forEach((b) => b.classList.toggle("sel", +b.dataset.i === sel));
+  const pinta = () => {
+    const q = normal(inp.value.trim()); sel = 0;
+    if (q.length < 2) { hits = acciones;
+      res.innerHTML = `<div class="grupo3">Acciones</div>` + hits.map((x, i) => `<button type="button" data-i="${i}"><span><b>${esc(x.t)}</b></span><span class="tipo acc">Acción</span></button>`).join("")
+        + `<div class="grupo3">Escribe un folio, nombre, teléfono o grúa para buscar</div>`;
+      res.classList.remove("oculto"); marca(); return; }
+    const qd = q.replace(/\D/g, ""), ws = q.split(/\s+/);
+    hits = acciones.filter((i) => ws.every((w) => i.n.includes(w))).concat(idx.filter((i) => ws.every((w) => i.n.includes(w)) || (qd.length >= 4 && qd.length === q.replace(/\s/g, "").length && i.d.includes(qd)))).slice(0, 12);
+    res.innerHTML = hits.length ? hits.map((x, i) => `<button type="button" data-i="${i}"><span><b>${esc(x.t)}</b><small>${esc(x.s || "")}</small></span><span class="tipo${x.acc ? " acc" : ""}">${x.k}</span></button>`).join("")
+      : `<div class="vacio">Sin resultados para «${esc(inp.value.trim())}».</div>`;
+    res.classList.remove("oculto"); marca();
+  };
+  const ir = (x) => { res.classList.add("oculto"); inp.value = ""; inp.blur(); x.go(); };
+  inp.addEventListener("input", pinta); inp.addEventListener("focus", pinta);
+  inp.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (!hits.length) return; sel = (sel + (e.key === "ArrowDown" ? 1 : -1) + hits.length) % hits.length; marca();
+      const b = res.querySelector(`[data-i="${sel}"]`); if (b) b.scrollIntoView({ block: "nearest" }); }
+    if (e.key === "Enter" && hits[sel]) { e.preventDefault(); ir(hits[sel]); }
+    if (e.key === "Escape") { inp.value = ""; res.classList.add("oculto"); inp.blur(); }
+  });
+  res.addEventListener("click", (e) => { const b = e.target.closest("[data-i]"); if (!b) return; e.stopPropagation(); ir(hits[+b.dataset.i]); });
+  if (!buscaCierre) { buscaCierre = true; document.addEventListener("click", (e) => { if (!e.target.closest(".buscador")) { const r = $("#busca-res"); if (r) r.classList.add("oculto"); } }); }
+  activarRiel();
+}
+
+Object.assign(ACCIONES, {
+  calculadora: (id) => calculadora(id && id !== "x" ? id : null),
+  hoy_todo: () => { vista.hoyTodo = true; document.body.classList.add("navegando"); pintar(ultimo); },
+  al_filtro: (id) => { vista.alFiltro = id; pintar(ultimo); },
+  agenda_mover: (id) => { vista.agendaOff = id === "0" ? 0 : (vista.agendaOff || 0) + (+id); document.body.classList.add("navegando"); pintar(ultimo); },
+  ajuste: async (id, el) => { if (el) el.disabled = true;
+    try { await comando("ajuste_guardar", { p_clave: id, p_valor: el.dataset.v }, llaveNueva()); avisar(el.dataset.v === "si" ? "Resumen diario prendido." : "Resumen diario apagado."); await cargar(); }
+    catch (e) { avisar(e.message); if (el) el.disabled = false; } },
+  ajuste_dias: () => hoja({ titulo: "Grúas sin interesados", nota: "Después de cuántos días a la venta sin un solo interesado sale la alerta.",
+    campos: [{ nombre: "v", etiqueta: "Días", tipo: "tel", requerido: true, valor: (datosP().ajustes || {}).dias_sin_movimiento || 30 }],
+    boton: "Guardar", enviar: async (v, k) => { await comando("ajuste_guardar", { p_clave: "dias_sin_movimiento", p_valor: String(v.v || "").replace(/\D/g, "") }, k); return "Ajuste guardado."; } }),
+});
+
+// ===== Deploy 104: contratos llenos desde el panel (30 nov 2026) ===========
+// Promesa con el vendedor (01, con Anexo Renueva si aplica), convenio de
+// depósito con el comprador (02), registro de visita (06) y Anexo Común 1.1.
+// Lo que el panel sabe ya va escrito; lo que falta queda resaltado para
+// llenarlo en la misma hoja antes de guardar el PDF. La escritura del poder
+// y la cuenta de GrúaXpert se recuerdan en este dispositivo.
+const slugSitio = (m, mo, a, f) => [m, mo, a].filter(Boolean).join(" ").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") + "-" + String(f || "").slice(-6);
+const GX = { razon: "Marin Crane Xperts S.A. de C.V.", rep: "Benjamín Hernández Marín", rfc: "MCX250604CV3",
+  dom: "Calle Maestro Rural No. 23 Int. C, Col. Cooperativo, Texcoco de Mora, Estado de México, C.P. 56227" };
+const recuerdaDoc = (k) => { try { return localStorage.getItem("gx_doc_" + k) || ""; } catch (e) { return ""; } };
+// Dato del contrato: escrito si el panel lo sabe; si no, un espacio para llenarlo aquí.
+const LL = (v, ph, k) => { const val = v != null && String(v).trim() !== "" ? String(v) : k ? recuerdaDoc(k) : "";
+  return `<span class="llenar${val ? " lleno" : ""}" contenteditable="true" spellcheck="false" data-ph="${esc(ph)}"${k ? ` data-k="${k}"` : ""}>${esc(val)}</span>`; };
+const CAS = (on) => `<span class="cas${on ? " si" : ""}" role="checkbox" aria-checked="${!!on}" tabindex="0"></span>`;
+function enLetras(n) {
+  n = Math.round(+n || 0);
+  const U = ["", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez", "once", "doce", "trece", "catorce", "quince", "dieciséis", "diecisiete", "dieciocho", "diecinueve",
+    "veinte", "veintiuno", "veintidós", "veintitrés", "veinticuatro", "veinticinco", "veintiséis", "veintisiete", "veintiocho", "veintinueve"];
+  const T = ["", "", "", "treinta", "cuarenta", "cincuenta", "sesenta", "setenta", "ochenta", "noventa"];
+  const C = ["", "ciento", "doscientos", "trescientos", "cuatrocientos", "quinientos", "seiscientos", "setecientos", "ochocientos", "novecientos"];
+  const d99 = (x) => x < 30 ? U[x] : T[Math.floor(x / 10)] + (x % 10 ? " y " + U[x % 10] : "");
+  const d999 = (x) => x === 100 ? "cien" : [C[Math.floor(x / 100)], d99(x % 100)].filter(Boolean).join(" ");
+  const ap = (s) => s.replace(/veintiuno$/, "veintiún").replace(/uno$/, "un");
+  const d6 = (x) => { const k = Math.floor(x / 1000), r = x % 1000; return [k ? (k === 1 ? "mil" : ap(d999(k)) + " mil") : "", d999(r)].filter(Boolean).join(" "); };
+  if (!n) return "cero pesos 00/100 M.N.";
+  const m = Math.floor(n / 1e6), r = n % 1e6;
+  const t = [m ? (m === 1 ? "un millón" : ap(d6(m)) + " millones") + (r ? "" : " de") : "", d6(r)].filter(Boolean).join(" ");
+  return `${t} pesos 00/100 M.N.`;
+}
+const montoL = (n, ph) => n ? `<b>${mxn(n)}</b> (${esc(enLetras(n).toUpperCase())})` : LL("", ph || "monto");
+const fechaFirma = () => `Texcoco de Mora, Estado de México, a ${fechaLarga(hoyLocal())}`;
+const K = (n, t) => `<p class="cl"><b>${n}. ${t}</b> `;
+const firmas = (a, b) => `<div class="firmas">${[a, b].map(([q, n]) => `<div><i></i><b>${q}</b><span>${n}</span></div>`).join("")}</div>`;
+function cabContrato(nombre, sub, folio, version) {
+  return `<div class="doc-cab"><img src="/assets/img/logo-240.webp" alt="GrúaXpert" width="96" height="37"><div class="dc-d"><small>${esc(version)}</small>${folio ? `<b>${esc(folio)}</b>` : ""}</div></div>
+    <h1 class="ct-h">${esc(nombre)}</h1>${sub ? `<p class="doc-lead">${esc(sub)}</p>` : ""}`;
+}
+const partes = (izq, der) => `<div class="partes"><div><small>${izq[0]}</small><b>${izq[1]}</b><span>${izq[2]}</span></div><div><small>${der[0]}</small><b>${der[1]}</b><span>${der[2]}</span></div></div>`;
+function documentoC(titulo, html) {
+  documento(titulo, `<div class="ct">${html}</div>`);
+  const f = [...document.querySelectorAll(".doc-fondo")].pop(); if (!f) return;
+  const falta = () => f.querySelectorAll(".llenar:not(.lleno)").length;
+  const acc = f.querySelector(".doc-acc b");
+  const pinta = () => { const n = falta(); acc.innerHTML = `${esc(titulo)}<small class="ct-falta">${n ? `Faltan ${n} dato${n > 1 ? "s" : ""}: se llenan aquí, en amarillo` : "Todo lleno. Listo para firmar"}</small>`; };
+  f.addEventListener("input", (e) => { const s = e.target.closest(".llenar"); if (!s) return;
+    s.classList.toggle("lleno", !!s.textContent.trim());
+    if (s.dataset.k) { try { localStorage.setItem("gx_doc_" + s.dataset.k, s.textContent.trim()); } catch (x) {} f.querySelectorAll(`.llenar[data-k="${s.dataset.k}"]`).forEach((o) => { if (o !== s) { o.textContent = s.textContent; o.classList.toggle("lleno", !!s.textContent.trim()); } }); }
+    pinta(); });
+  f.addEventListener("keydown", (e) => { if (e.target.closest(".llenar") && e.key === "Enter") e.preventDefault();
+    if (e.target.matches(".cas") && (e.key === " " || e.key === "Enter")) { e.preventDefault(); e.target.click(); } });
+  f.addEventListener("click", (e) => { const c = e.target.closest(".cas"); if (c) { c.classList.toggle("si"); c.setAttribute("aria-checked", c.classList.contains("si")); } });
+  pinta();
+}
+
+// ---- Anexo Común GrúaXpert 1.1 -------------------------------------------
+const DEFS = [["Activo", "la grúa identificada en el Expediente, con todos sus componentes. En grúas montadas sobre camión, el Activo comprende el chasis (identificado por su NIV) y la superestructura de grúa (identificada por su número de serie), que se documentan por separado."],
+  ["Vendedor", "la persona física o moral propietaria del Activo que celebra la Promesa con GrúaXpert."],
+  ["Comprador", "quien adquiere el Activo de GrúaXpert. Cuando la compra se financia con arrendamiento financiero, el Comprador es la arrendadora."],
+  ["Usuario", "quien operará el Activo. Normalmente es el Comprador; en arrendamiento financiero es el arrendatario. La Garantía Limitada y la capacitación se extienden al Usuario."],
+  ["Promesa", "el contrato de promesa unilateral de compraventa con exclusividad celebrado entre el Vendedor y GrúaXpert."],
+  ["Exclusividad", "el periodo de 90 días naturales desde la firma de la Promesa, renovable por escrito, durante el cual el Vendedor no puede vender, prometer, gravar ni apartar el Activo a favor de terceros."],
+  ["Precio Base", "el precio neto que GrúaXpert pagará al Vendedor si ejerce la Promesa, más el IVA que corresponda. Solo se modifica por acuerdo escrito de ambas partes."],
+  ["Precio de Venta", "el precio neto que el Comprador pagará a GrúaXpert, más IVA."],
+  ["Diligencia Documental", "la revisión de propiedad, facturas, gravámenes, REPUVE e importación descrita en la sección 5."],
+  ["Revisión de Campo", "la revisión física y mecánica del Activo, con evidencia fechada, realizada por un verificador antes de publicar. Vigencia: 90 días."],
+  ["Inspección Especializada", "la inspección detallada (estructura, pluma, sistemas y pruebas de carga, fugas y uso) que se realiza después de que el Comprador entrega el Depósito de Seriedad y la solicita por escrito."],
+  ["Expediente", "el conjunto de documentos, fotografías, reportes de Revisión de Campo e Inspección Especializada, hallazgos y observaciones del Activo, identificado con folio, fecha y huella digital. Es el mismo para el Vendedor, el verificador y el Comprador."],
+  ["Hallazgo Material", "cualquiera de los siguientes, no declarado en el Expediente al momento del Depósito de Seriedad: a. un daño o defecto de estructura o seguridad (pluma, chasis, estabilizadores, gancho, sistemas de seguridad); b. un problema de título, gravamen, reporte de robo o importación; c. una diferencia material entre el Activo y lo documentado en el Expediente; d. una reparación necesaria cuyo costo estimado supere el 3 % del Precio de Venta sin IVA."],
+  ["Correspondencia de Condición", "la obligación de GrúaXpert de entregar el Activo en la condición material documentada en el Expediente aceptado por el Comprador."],
+  ["Componentes Cubiertos", "los componentes listados para cada familia en la sección 3."],
+  ["Garantía Limitada", "la garantía descrita en la sección 2."],
+  ["Depósito de Seriedad", "la cantidad que el Comprador entrega para apartar el Activo: 2 % del Precio de Venta sin IVA, con un mínimo de $30,000 M.N. No es arras, no es pago a cuenta del precio y no se aplica al Precio de Venta. Puede entregarse antes o después de visitar el Activo."],
+  ["Anticipo", "el pago del Precio de Venta completo, más IVA, que el Comprador hace a GrúaXpert después de aprobada la Inspección Especializada y antes de que GrúaXpert adquiera el Activo. Se documenta con factura de anticipo."],
+  ["Fecha de Adquisición", "el momento en que la propiedad del Activo pasa del Vendedor a GrúaXpert, registrado con fecha y hora."],
+  ["Fecha de Entrega", "el momento en que GrúaXpert entrega el Activo al Comprador, registrado en el acta de entrega. Desde ese momento corren la Garantía Limitada y los plazos de reclamación."],
+  ["Cambio de Condición", "cualquier accidente, falla, reparación, modificación, aumento relevante de horas o kilómetros, gravamen o uso distinto que afecte al Activo después de la Revisión de Campo."],
+  ["Retención", "la parte del Precio Base que GrúaXpert conserva temporalmente al pagar a un Vendedor sin operaciones previas con GrúaXpert: 5 % durante 60 días desde la Fecha de Entrega, salvo que un anexo firmado por el Vendedor disponga otra cosa."],
+  ["Día hábil", "de lunes a viernes, excepto días festivos oficiales en México."],
+  ["Registro de Visita", "el documento que firman el interesado y quienes lo acompañan antes de ver el Activo en el lugar donde opera, con sus datos, la identificación revisada, las reglas de seguridad y el compromiso de tratar sobre el Activo sólo con GrúaXpert. Junto con los mensajes de GrúaXpert, sirve como constancia de que el interesado conoció el Activo por medio de GrúaXpert."]];
+const tablaC = (cab, filas) => `<table class="ct-t"><thead><tr>${cab.map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>${filas.map((f) => `<tr>${f.map((c, i) => i ? `<td>${c}</td>` : `<td><b>${c}</b></td>`).join("")}</tr>`).join("")}</tbody></table>`;
+function anexoComun() {
+  const mi = "Motor del camión: partes internas lubricadas", ca = "Caja de velocidades y toma de fuerza";
+  return `<section class="ct-anexo"><div class="doc-cab"><img src="/assets/img/logo-240.webp" alt="GrúaXpert" width="96" height="37"><div class="dc-d"><small>Versión 1.1 · 29 de noviembre de 2026</small></div></div>
+    <h1 class="ct-h">Anexo Común GrúaXpert</h1><p class="doc-lead">${GX.razon} (en adelante, «GrúaXpert»)</p>
+    <p>Este anexo forma parte de todos los contratos de GrúaXpert: la promesa con el vendedor, el convenio de depósito con el comprador, la compraventa definitiva y el contrato con el verificador. Cada contrato lo cita por su número de versión. Si un contrato y este anexo se contradicen, prevalece este anexo, salvo que el contrato diga expresamente lo contrario para un caso concreto.</p>
+    <h2>1. Definiciones</h2><p>Las palabras con mayúscula inicial tienen el mismo significado en todos los contratos:</p>
+    <ol class="ct-def">${DEFS.map(([t, d]) => `<li><b>${t}:</b> ${d}</li>`).join("")}</ol>
+    <h2>2. Garantía Limitada y Correspondencia de Condición</h2>
+    <h3>2.1 Correspondencia de Condición</h3><p>GrúaXpert entrega el Activo en la condición material documentada en el Expediente. Si en la entrega o dentro de los 5 días siguientes el Comprador demuestra una diferencia material con el Expediente que no fue revelada, GrúaXpert la corrige, ajusta el precio de común acuerdo o, si la diferencia constituye un Hallazgo Material, permite la rescisión con devolución de lo pagado.</p>
+    <h3>2.2 Garantía Limitada de 30 días</h3><ol class="ct-def">
+      <li><b>Qué cubre:</b> fallas de los Componentes Cubiertos que se manifiesten dentro de los 30 días naturales siguientes a la Fecha de Entrega, aunque no existieran al momento de la venta.</li>
+      <li><b>Tope:</b> la responsabilidad total de GrúaXpert bajo esta garantía no excede el 5 % del Precio de Venta sin IVA.</li>
+      <li><b>Remedio:</b> reparación o reposición de la pieza o del componente afectado, a elección de GrúaXpert, en el lugar que GrúaXpert designe o en el sitio del Usuario.</li>
+      <li><b>Procedimiento:</b> el Usuario debe avisar por escrito (correo o WhatsApp registrado) dentro de la vigencia y a más tardar 5 días hábiles después de detectar la falla; detener la operación del componente afectado para no agravar el daño; y dar acceso al Activo para diagnóstico.</li>
+      <li><b>Exclusiones:</b> desgaste normal; elementos de consumo y desgaste (llantas, frenos, embrague, mangueras, sellos y retenes, filtros, baterías, cable de acero, poleas, focos, vidrios); mal uso; sobrecarga o uso fuera de la tabla de carga; falta de mantenimiento; contaminación de combustible o aceite; accidentes; modificaciones o reparaciones hechas por terceros sin autorización; daños consecuenciales, lucro cesante y paros de obra.</li>
+      <li><b>Lo que la garantía no limita:</b> los derechos del Comprador por dolo, mala fe, problemas de título o de importación, que se rigen por la ley y por la Correspondencia de Condición.</li>
+      <li><b>Plazos legales:</b> conforme al artículo 383 del Código de Comercio, las faltas de calidad visibles se reclaman por escrito dentro de 5 días desde la recepción, y los vicios internos dentro de 30 días.</li></ol>
+    <h2>3. Matriz de Componentes Cubiertos</h2>
+    ${tablaC(["Familia", "Motor", "Transmisión", "Hidráulico principal"], [
+      ["Telescópica sobre camión", "Motor del camión: bloque, cabeza, cigüeñal, árbol de levas y partes internas lubricadas", "Caja de velocidades del camión y toma de fuerza", "Bomba principal, válvula de control principal, malacate principal (motor y reductor), motor y reductor de giro, cilindro de elevación y cilindros de telescopiado (cuerpo y vástago)"],
+      ["Todo terreno (RT)", "Motor del equipo: bloque, cabeza, cigüeñal, árbol de levas y partes internas lubricadas", "Transmisión, convertidor de par y ejes motrices (partes internas)", "Bomba principal, válvula de control principal, malacate principal, motor y reductor de giro, cilindros de elevación y telescopiado, cilindros de estabilizadores"],
+      ["Titán", mi, ca, "Bomba principal, válvula de control principal, malacate, mecanismo de giro, cilindros de elevación y extensión de pluma"],
+      ["Articulada tipo HIAB", mi, ca, "Bomba principal, válvula de control principal, cilindros de elevación, articulación y extensión (cuerpo y vástago), mecanismo de giro (cremallera o corona)"],
+      ["Carry deck", "Motor del equipo: partes internas lubricadas", "Transmisión o sistema hidrostático de tracción", "Bomba principal, válvula de control principal, malacate, mecanismo de giro, cilindros de elevación y telescopiado"]])}
+    <p>El limitador de momento de carga y los sistemas de seguridad no forman parte de la Garantía Limitada; su funcionamiento se verifica y documenta en la Inspección Especializada y en el acta de entrega, y queda cubierto por la Correspondencia de Condición.</p>
+    <h2>4. Calendario de la operación</h2><p>Los contratos, el motor y la contabilidad siguen el mismo orden. Ningún paso ocurre antes que el anterior, salvo el Depósito de Seriedad, que el Comprador puede entregar antes de la visita si quiere asegurar el Activo.</p>
+    ${tablaC(["Paso", "Quién", "Documento", "Dinero"], [
+      ["1. Diligencia Documental de publicación", "GrúaXpert", "Registro de consultas", "—"], ["2. Promesa con Exclusividad", "Vendedor y GrúaXpert", "Promesa", "—"],
+      ["3. Revisión de Campo", "Verificador", "Reporte en el Expediente", "Pago fijo al verificador"], ["4. Publicación", "GrúaXpert", "Ficha pública", "—"],
+      ["5. Visita (en persona o por videollamada)", "Interesado, GrúaXpert y operador del Vendedor", "Registro de Visita, si es en persona", "Sin costo para el interesado"],
+      ["6. Depósito de Seriedad", "Comprador", "Convenio de depósito, con identificación del Comprador", "Entra el Depósito (pasivo, no es ingreso)"],
+      ["7. Inspección Especializada, a solicitud escrita del Comprador", "Especialista", "Reporte en el Expediente", "Pago al especialista"],
+      ["8. Anticipo", "Comprador", "Factura de anticipo", "Entra el Precio de Venta completo más IVA"],
+      ["9. Diligencia Documental de cierre (consultas de las últimas 72 horas)", "GrúaXpert", "Registro de consultas", "—"],
+      ["10. Ejercicio de la Promesa y compra", "GrúaXpert y Vendedor", "Compraventa Vendedor a GrúaXpert y factura del Vendedor", "Sale el Precio Base más IVA, menos la Retención si aplica"],
+      ["11. Venta al Comprador", "GrúaXpert y Comprador", "Compraventa definitiva y factura final que aplica el Anticipo", "—"],
+      ["12. Entrega", "GrúaXpert, Comprador y Usuario", "Acta de entrega", "Se devuelve el Depósito de Seriedad (máximo 5 días hábiles)"],
+      ["13. Garantía y retenciones", "GrúaXpert", "—", "A los 60 días se libera la Retención; a los 90, la ganancia retenida"]])}
+    <p><b>Regla de oro:</b> los pasos 10, 11 y 12 ocurren el mismo día. Si la entrega no puede ser el mismo día, GrúaXpert contrata un seguro para el Activo por el intervalo.</p>
+    <h2>5. Diligencia Documental</h2>
+    ${tablaC(["Revisión", "Al publicar", "Antes de cerrar"], [
+      ["Identidad y facultades del Vendedor (identificación, RFC, constancia fiscal, acta y poderes si es persona moral)", "Obligatoria", "Confirmar"],
+      ["Factura de origen y cadena de transmisiones, validada ante el SAT", "Obligatoria", "Confirmar"], ["Capacidad del Vendedor de emitir factura", "Obligatoria", "Obligatoria"],
+      ["RUG (garantías mobiliarias)", "Obligatoria", "Repetir"], ["REPUVE (si el Activo tiene NIV vehicular)", "Obligatoria", "Repetir"],
+      ["Chasis y grúa con serie y origen propios", "Obligatoria", "Confirmar"], ["Pedimento e importación (si es importada)", "Obligatoria", "Confirmar"],
+      ["Declaración de no gravamen y, si hubo crédito o arrendamiento, carta de liberación", "Obligatoria", "Confirmar"],
+      ["Declaración de no Cambio de Condición", "—", "Obligatoria"], ["Identidad del Comprador (identificación, RFC y constancia fiscal; acta y poderes si es persona moral)", "—", "Obligatoria desde el Depósito"]])}
+    <p>Las consultas de cierre deben tener menos de 72 horas al momento del paso 10.</p>
+    <h2>6. Clasificación del Comprador</h2><p>Antes del convenio de depósito, el Comprador declara el uso del Activo: producción, renta, servicios a terceros o comercialización. Si declara uso final personal (consumidor final), la operación se detiene y requiere aprobación de la dirección, porque aplica la Ley Federal de Protección al Consumidor con garantía mínima de 90 días.</p>
+    <h2>7. Marín Grúas</h2><p>La compra incluye la posibilidad de solicitar la incorporación del Activo a la operación de renta de Marín Grúas. La incorporación es opcional y no implica prioridad, volumen mínimo, ingresos, rentabilidad ni plazo para recibir oportunidades. Las asignaciones siguen criterios operativos de capacidad, zona, disponibilidad, documentación y desempeño.</p>
+    <h2>8. Servicios posteriores a la venta</h2><p>Traslado, capacitación del operador y reventa se contratan con GrúaXpert. Los accesorios Elevant y el mantenimiento están disponibles, sujetos a compatibilidad, ubicación y alcance, y se cotizan por separado. La capacitación se imparte por un agente capacitador externo registrado ante la STPS, que emite la constancia de habilidades; GrúaXpert no certifica operadores.</p>
+    <h2>9. Pagos e identificación</h2><ol class="ct-def">
+      <li>Todos los pagos entre las partes se hacen por transferencia, desde y hacia cuentas a nombre de las partes. GrúaXpert no recibe ni paga en efectivo, ni acepta pagos de terceros sin acuerdo escrito.</li>
+      <li>GrúaXpert integra y conserva un expediente de identificación del Comprador y del Vendedor, y presenta los avisos que la ley le exija, conforme a la Ley Federal para la Prevención e Identificación de Operaciones con Recursos de Procedencia Ilícita y a su reglamento. Las partes entregarán la información y los documentos que esa ley requiera.</li>
+      <li>Ningún empleado, verificador, operador o Vendedor está autorizado para recibir dinero del Comprador por cuenta de GrúaXpert.</li></ol>
+    ${docPie}</section>`;
+}
+
+// ---- 01 · Promesa con el vendedor ----------------------------------------
+function datosActivo(id) {
+  const r = rcDe(id), u = unidadV(id) || {}, fam = r.familia || u.familia;
+  return { r, u, folio: r.folio || u.folio, nombre: r.nombre || u.nombre, fam: FAMILIA[fam] || "", marca: r.marca, modelo: r.modelo, anio: r.anio,
+    cap: r.capacidad_t || u.capacidad_t, hor: r.horometro || u.horometro, ciudad: r.ciudad || u.ciudad, edo: r.estado_rep || u.estado };
+}
+const fichaA = (a, conSerie) => `<div class="ct-ficha">${[["Folio", a.folio], ["Familia", a.fam], ["Marca", a.marca], ["Modelo", a.modelo], ["Año", a.anio],
+    ["Capacidad", a.cap ? +a.cap + " t" : ""], ["Horómetro", a.hor ? new Intl.NumberFormat("es-MX").format(a.hor) + " h" : ""], ["Ubicación", [a.ciudad, a.edo].filter(Boolean).join(", ")]]
+    .map(([k, v]) => `<div><small>${k}</small>${LL(v, k.toLowerCase())}</div>`).join("")}
+  ${conSerie ? `<div><small>Número de serie de la grúa</small>${LL("", "serie de la grúa")}</div><div><small>NIV del chasis</small>${LL("", "NIV, si va sobre camión")}</div><div class="ancho"><small>Configuración</small>${LL("", "pluma, plumín, contrapeso, accesorios")}</div>` : ""}</div>`;
+function contratoPromesa(id) {
+  const a = datosActivo(id), r = a.r, neto = r.neto_acordado || r.neto_pedido, ren = r.origen === "renueva";
+  const vend = r.vendedor && r.vendedor !== "Por registrar" ? r.vendedor : "", quien = r.empresa || vend;
+  const html = `${cabContrato("Promesa de compraventa y exclusividad", "Opción de Compra GrúaXpert: promesa unilateral de compraventa, exclusividad y autorización de evaluación de activo industrial.", a.folio, "Versión 1.1 · Rige con el Anexo Común 1.1")}
+    ${partes(["GrúaXpert", GX.razon, `Representada por ${GX.rep} · RFC ${GX.rfc}`], ["El Vendedor", LL(quien, "nombre o razón social del Vendedor"), `Representado por ${LL(r.empresa ? vend : quien, "nombre de quien firma")}`])}
+    <div class="ct-monto"><small>Precio Base</small><b>${neto ? mxn(neto) : LL("", "Precio Base")}</b><span>${neto ? esc(enLetras(neto).toUpperCase()) + ", " : ""}más IVA. Sólo cambia por acuerdo escrito de ambas partes.</span></div>
+    <p>Contrato que celebran, por una parte, <b>${GX.razon}</b>, que opera comercialmente como GrúaXpert («GrúaXpert»), representada por ${GX.rep}, y por la otra ${LL(quien, "nombre o razón social del Vendedor")} («el Vendedor»), representado por ${LL(r.empresa ? vend : quien, "nombre de quien firma")}, conforme a las siguientes declaraciones y cláusulas.</p>
+    <h2>Declaraciones</h2>
+    <p><b>I. GrúaXpert declara</b> ser una sociedad mexicana con RFC ${GX.rfc} y domicilio en ${GX.dom}, y que su representante cuenta con facultades para obligarla, según ${LL("", "escritura del poder: número, fecha y notario", "poder")}.</p>
+    <p><b>II. El Vendedor declara, bajo protesta de decir verdad:</b></p><ol class="ct-def">
+      <li>Ser el único propietario del Activo y tener plena facultad para venderlo.</li>
+      <li>Que el Activo está libre de gravámenes, reserva de dominio, arrendamiento financiero, fideicomiso, embargo o cualquier derecho de tercero, o que los existentes están descritos en el Anexo B junto con su carta de liberación.</li>
+      <li>Que el Activo fue legalmente importado, en su caso, y que los números de serie y NIV corresponden a sus documentos.</li>
+      <li>Que ha revelado todos los defectos, reparaciones mayores y accidentes que conoce, listados en el Anexo C.</li>
+      <li>Que puede emitir factura (CFDI) válida por la venta.</li><li>Que la información y los documentos entregados son auténticos.</li></ol>
+    <h2>Cláusulas</h2>
+    ${K("PRIMERA", "Objeto.")}El Vendedor se obliga a celebrar con GrúaXpert la compraventa definitiva del Activo descrito en el Anexo A, si GrúaXpert ejerce por escrito su derecho dentro de la Exclusividad. GrúaXpert no queda obligada a comprar mientras no ejerza.</p>
+    ${K("SEGUNDA", "Precio Base.")}El Precio Base es de ${montoL(neto, "Precio Base")} más IVA. Solo puede modificarse por acuerdo escrito de ambas partes. Ninguna parte puede fijarlo o cambiarlo unilateralmente.</p>
+    ${K("TERCERA", "Exclusividad.")}Durante 90 días naturales desde la firma, renovables por escrito, el Vendedor no puede vender, prometer, apartar, gravar ni ofrecer el Activo a terceros, ni retirarlo de su ubicación sin aviso.</p>
+    ${K("CUARTA", "Autorización de evaluación y visitas.")}El Vendedor autoriza la Diligencia Documental, la Revisión de Campo, la toma de fotografías y video, las visitas de interesados con Registro de Visita, coordinadas por GrúaXpert en los horarios que el Vendedor indique, y la Inspección Especializada cuando exista un Comprador con Depósito de Seriedad. Las pruebas funcionales las realiza un operador autorizado del Vendedor; el verificador observa y documenta. Si las condiciones no son seguras, la prueba no se realiza. El Vendedor atenderá a los interesados sólo por medio de GrúaXpert y no les dará precio ni condiciones de venta.</p>
+    ${K("QUINTA", "Hallazgo Material.")}Si la Inspección Especializada revela un Hallazgo Material no declarado, GrúaXpert podrá: (i) ejercer la Promesa al Precio Base; (ii) proponer por escrito un precio ajustado, que solo aplica si el Vendedor lo acepta por escrito; o (iii) no ejercer la Promesa, sin responsabilidad para ninguna de las partes.</p>
+    ${K("SEXTA", "Cambio de Condición.")}El Vendedor avisará por escrito a GrúaXpert, dentro de las 24 horas siguientes, cualquier Cambio de Condición. GrúaXpert podrá suspender la publicación y repetir la Revisión de Campo. Antes del cierre, el Vendedor firmará una declaración de no Cambio de Condición.</p>
+    ${K("SÉPTIMA", "No elusión.")}Durante la Exclusividad y los 12 meses siguientes, el Vendedor no venderá el Activo, directa o indirectamente, a ninguna persona que GrúaXpert le haya presentado o que haya conocido el Activo por medio de GrúaXpert. Si lo hace, pagará a GrúaXpert, como pena convencional, el 10 % del Precio Base. Se acredita que una persona conoció el Activo por medio de GrúaXpert, entre otros medios, con su Registro de Visita, con los mensajes que GrúaXpert le envió sobre el Activo o con un convenio de depósito.</p>
+    ${K("OCTAVA", "Condiciones para ejercer.")}GrúaXpert solo ejercerá la Promesa cuando estén aprobadas la Diligencia Documental de cierre y la Inspección Especializada, y el Comprador haya pagado el Anticipo.</p>
+    ${K("NOVENA", "Compraventa y pago.")}Al ejercer, las partes firmarán la compraventa definitiva. El Vendedor emitirá su factura por el Precio Base más IVA y GrúaXpert pagará el mismo día por transferencia a una cuenta a nombre del Vendedor, menos la Retención cuando aplique. La propiedad pasa a GrúaXpert en la Fecha de Adquisición registrada en el acta.</p>
+    ${K("DÉCIMA", "Entrega por cuenta de GrúaXpert.")}Si el Activo no cambia de ubicación, el Vendedor lo conservará y entregará al Comprador por cuenta y orden de GrúaXpert, sin poder disponer de él, conforme a la instrucción escrita de GrúaXpert.</p>
+    ${K("DÉCIMA PRIMERA", "Retención.")}Si el Vendedor no tiene operaciones previas con GrúaXpert, esta retendrá el 5 % del Precio Base durante 60 días desde la Fecha de Entrega. La Retención se libera sin intereses al vencer el plazo, descontando lo que corresponda por la cláusula siguiente.</p>
+    ${K("DÉCIMA SEGUNDA", "Responsabilidad del Vendedor frente a GrúaXpert.")}El Vendedor responde e indemnizará a GrúaXpert por: (1) problemas de título, gravámenes, importación o identidad del Activo, sin límite de tiempo; (2) falsedad en sus declaraciones o documentos, sin límite de tiempo; (3) defectos que conocía y no reveló; (4) fallas de los Componentes Cubiertos que GrúaXpert deba atender bajo la Garantía Limitada y cuya causa existía antes de la venta, durante los 60 días siguientes a la Fecha de Entrega. GrúaXpert podrá aplicar la Retención a estos conceptos, con aviso y evidencia.</p>
+    ${K("DÉCIMA TERCERA", "Confidencialidad y datos personales.")}Las partes usarán la información recibida solo para este contrato y conforme al aviso de privacidad de GrúaXpert. GrúaXpert no publicará datos del Vendedor; solo la ciudad y el estado del Activo.</p>
+    ${K("DÉCIMA CUARTA", "Terminación.")}La Promesa termina si vence la Exclusividad sin renovación, si GrúaXpert renuncia por escrito o si se celebra la compraventa definitiva. La cláusula séptima sigue vigente después de la terminación, por el plazo que ella misma señala.</p>
+    ${K("DÉCIMA QUINTA", "Firma electrónica.")}Las partes aceptan firmar por medios electrónicos que identifiquen al firmante y conserven el documento íntegro, conforme al artículo 1834 Bis del Código Civil Federal y a los artículos 89 y siguientes del Código de Comercio.</p>
+    ${K("DÉCIMA SEXTA", "Ley y jurisdicción.")}Este contrato es mercantil. Se rige por el Código de Comercio y, de forma supletoria, por el Código Civil Federal. Las partes se someten a los tribunales competentes de Texcoco, Estado de México, y renuncian a cualquier otro fuero que pudiera corresponderles por su domicilio presente o futuro.</p>
+    <p class="ct-lugar">${fechaFirma()}.</p>
+    ${firmas(["GrúaXpert", GX.rep], ["El Vendedor", LL(r.empresa ? vend : quien, "nombre de quien firma")])}
+    <section class="ct-sigue"><h2>Anexo A · Identificación del Activo</h2>${fichaA(a, true)}<p class="ct-nota">Las fotografías del Activo forman parte del Expediente con folio ${esc(a.folio || "")}.</p>
+      <h2>Anexo B · Gravámenes existentes y cartas de liberación</h2><div class="ct-lineas">${LL("", "Ninguno, o descríbelos con su carta de liberación")}</div>
+      <h2>Anexo C · Defectos, reparaciones y accidentes declarados</h2><div class="ct-lineas">${LL("", "Lo que el Vendedor declara; si no hay, escribe «Ninguno»")}</div>
+      ${firmas(["GrúaXpert", GX.rep], ["El Vendedor", LL(r.empresa ? vend : quien, "nombre de quien firma")])}</section>
+    ${ren ? `<section class="ct-sigue"><h2>Anexo Renueva</h2><p class="doc-lead">Forma parte de esta Promesa y rige con el Anexo Común 1.1. En lo que se oponga, este anexo prevalece sobre la Promesa y sobre el Anexo Común, como caso concreto pactado expresamente.</p>
+      <ol class="ct-def"><li><b>Precio mínimo.</b> El Precio Base es el neto del Vendedor y no podrá reducirse sin su firma.</li>
+      <li><b>Salida sin penalidad.</b> Mientras no exista un comprador con Depósito de Seriedad pagado, el Vendedor podrá terminar la Exclusividad por escrito, sin pena ni costo alguno. El costo de la Revisión de Campo lo absorbe GrúaXpert. La terminación no extingue la cláusula séptima de la Promesa (no elusión) respecto de las personas que, hasta ese día, hayan conocido el Activo por medio de GrúaXpert; GrúaXpert entregará al Vendedor, con su aviso de terminación, la lista de esas personas.</li>
+      <li><b>Historial de trabajo.</b> El Vendedor autoriza a GrúaXpert a mostrar al comprador el historial de servicios del Activo realizados con Marín Grúas, sin datos de clientes y sin decir en público de qué empresa provienen.</li>
+      <li><b>Sin retención y descuento sobre servicios.</b> La Retención de la cláusula décima primera de la Promesa no aplica al Vendedor. Si procede un reclamo por la cláusula décima segunda, GrúaXpert avisará al Vendedor por escrito con la evidencia y el monto; el Vendedor podrá objetarlo dentro de 5 días hábiles. El monto no objetado, o el que resulte de resolver la objeción, se descontará de los pagos que ${GX.razon} le deba por servicios de Marín Grúas, para lo cual el Vendedor autoriza expresamente la compensación. Si esos pagos no alcanzan, el Vendedor pagará la diferencia por transferencia dentro de 10 días hábiles.</li></ol>
+      ${firmas(["GrúaXpert", GX.rep], ["El Vendedor", LL(r.empresa ? vend : quien, "nombre de quien firma")])}</section>` : ""}
+    ${docPie}${anexoComun()}`;
+  documentoC("Promesa con el vendedor", html);
+}
+
+// ---- 02 · Convenio de depósito con el comprador --------------------------
+function contratoDeposito(id, deLead) {
+  const D = datosP(); let o = {}, v = {};
+  if (deLead) v = Object.assign({}, buscar("visitas", id)); else { o = buscar("operaciones", id) || {}; const of = (D.ofertas || []).find((x) => x.operacion_id === o.id) || {}; v = Object.assign({}, (D.visitas || []).find((x) => x.id === of.lead_id)); v.rfc = v.rfc || of.rfc; }
+  const folio = o.unidad || v.unidad, u = (D.unidades || []).find((x) => x.folio === folio) || {}, a = u.id ? datosActivo(u.id) : { folio, nombre: o.nombre_unidad || v.nombre_unidad };
+  const precio = o.monto || u.precio_lista || (rcDe(u.id).en_sitio || {}).precio, dep = o.apartado || (precio ? Math.max(30000, Math.ceil(precio * 0.02 / 100) * 100) : 0);
+  const comp = o.comprador || v.empresa || v.cliente || "", rep = v.contacto && v.contacto !== comp ? v.contacto : "";
+  const html = `${cabContrato("Convenio de depósito de seriedad", "Etapa 1 del comprador: depósito de seriedad y promesa condicionada de compraventa.", o.folio || a.folio, "Versión 1.2 · Rige con el Anexo Común 1.1")}
+    ${partes(["GrúaXpert", GX.razon, `Representada por ${GX.rep} · RFC ${GX.rfc}`], ["El Comprador", LL(comp, "nombre o razón social del Comprador"), `RFC ${LL(v.rfc, "RFC")} · representado por ${LL(rep, "nombre de quien firma")}`])}
+    <div class="ct-dos"><div class="ct-monto"><small>Precio de Venta</small><b>${precio ? mxn(precio) : LL("", "Precio de Venta")}</b><span>más IVA · ${esc(a.nombre || "")}</span></div>
+      <div class="ct-monto cl2"><small>Depósito de Seriedad</small><b>${dep ? mxn(dep) : LL("", "Depósito")}</b><span>2 % del precio, mínimo $30,000. No se aplica al precio y se devuelve.</span></div></div>
+    <p>Convenio que celebran <b>${GX.razon}</b>, que opera comercialmente como GrúaXpert («GrúaXpert»), representada por ${GX.rep}, con domicilio en ${GX.dom}, y ${LL(comp, "nombre o razón social del Comprador")} («el Comprador»), con RFC ${LL(v.rfc, "RFC")}, representado por ${LL(rep, "nombre de quien firma")}.</p>
+    <h2>Declaraciones del Comprador</h2><ol class="ct-def">
+      <li>Conoce el Expediente del Activo descrito en el Anexo A, en la versión con folio ${LL(a.folio, "folio")} y huella ${LL("", "huella del expediente")}, y recibió copia.</li>
+      <li>Adquirirá el Activo para: ${CAS()} renta a terceros ${CAS()} servicios de maniobra ${CAS()} uso en su propia actividad productiva ${CAS()} comercialización ${CAS()} otro: ${LL("", "especificar, si aplica")}.</li>
+      <li>Si la compra se financiará con arrendamiento financiero, la arrendadora es ${LL("", "arrendadora o «no aplica»")} y el Usuario será ${LL("", "Usuario o «no aplica»")}.</li>
+      <li>Entregó su identificación oficial y su constancia de situación fiscal (y, si es persona moral, el acta constitutiva y el poder de su representante), y que los recursos con que pagará son de procedencia lícita.</li>
+      <li>${CAS(v.estado === "completed")} Ya vio el Activo (en persona o por videollamada) ${CAS(v.id && v.estado !== "completed")} Aún no lo ve y entrega el Depósito para asegurarlo.</li></ol>
+    <h2>Cláusulas</h2>
+    ${K("PRIMERA", "Naturaleza.")}Este convenio no transmite la propiedad del Activo ni es la compraventa definitiva. GrúaXpert celebrará la compraventa con el Comprador solo después de adquirir el Activo.</p>
+    ${K("SEGUNDA", "Depósito de Seriedad.")}El Comprador entrega ${montoL(dep, "Depósito")}, equivalente al 2 % del Precio de Venta sin IVA (mínimo $30,000 M.N.), como garantía de su interés, por transferencia desde una cuenta a su nombre a la cuenta de GrúaXpert que aparece en el Anexo B. <b>No es arras ni pago a cuenta del precio, y no se aplica al Precio de Venta.</b> Las partes excluyen expresamente la presunción del artículo 381 del Código de Comercio. Mientras el Depósito esté vigente, GrúaXpert no ofrecerá el Activo a otro comprador.</p>
+    ${K("TERCERA", "Precio de Venta.")}${montoL(precio, "Precio de Venta")} más IVA, con las condiciones de entrega del Anexo B.</p>
+    ${K("CUARTA", "Inspección Especializada.")}GrúaXpert ordena la Inspección Especializada a su costo cuando el Comprador lo solicite por escrito, después de haber visto el Activo o de haber renunciado a verlo. El Comprador o su representante pueden presenciarla. El reporte se incorpora al Expediente.</p>
+    ${K("QUINTA", "Resultado de la inspección.")}(1) <b>Sin Hallazgo Material:</b> el Comprador paga el Anticipo dentro de 5 días hábiles. (2) <b>Con Hallazgo Material:</b> el Comprador elige entre continuar con el Expediente actualizado, continuar con el precio ajustado que se acuerde, o retirarse con devolución del 100 % del Depósito.</p>
+    ${K("SEXTA", "Anticipo.")}El Comprador paga el Precio de Venta completo más IVA como anticipo, por transferencia desde una cuenta a su nombre. GrúaXpert emite factura de anticipo. Con el Anticipo, GrúaXpert ejerce su derecho de compra sobre el Activo, lo adquiere y celebra la compraventa definitiva con el Comprador, de preferencia el mismo día.</p>
+    ${K("SÉPTIMA", "Devolución del Depósito.")}GrúaXpert devuelve el 100 % del Depósito dentro de 5 días hábiles, a la misma cuenta de la que se recibió, en cualquiera de estos casos: (i) se celebra la compraventa definitiva y se entrega el Activo; (ii) hay un Hallazgo Material y el Comprador se retira; (iii) GrúaXpert no puede adquirir el Activo; (iv) el Vendedor incumple; (v) el Comprador se retira por escrito antes de que se realice la Inspección Especializada, por cualquier causa, incluida que al ver el Activo no le convenga.</p>
+    ${K("OCTAVA", "Retiro sin causa.")}Si el Comprador se retira sin causa después de realizada la Inspección Especializada, GrúaXpert conserva del Depósito el costo documentado de esa inspección, IVA incluido, como pago por el servicio de inspección que el Comprador solicitó, emite el CFDI correspondiente a nombre del Comprador y devuelve el resto dentro de 5 días hábiles.</p>
+    ${K("NOVENA", "Anticipo pagado sin adquisición.")}Si el Anticipo ya fue pagado y GrúaXpert no puede adquirir el Activo, devuelve el Anticipo completo y el Depósito dentro de 5 días hábiles, y cancela la factura de anticipo conforme a las reglas del SAT.</p>
+    ${K("DÉCIMA", "Vigencia.")}Este convenio vence a los 30 días naturales si no se ha pagado el Anticipo por causa del Comprador, aplicando la cláusula octava si la inspección ya se realizó, o la séptima (v) si no se realizó.</p>
+    ${K("DÉCIMA PRIMERA", "Trato directo con GrúaXpert.")}Todo lo relativo al Activo (precio, condiciones, pagos y entrega) lo trata el Comprador sólo con GrúaXpert y por escrito. Ningún empleado, verificador, operador o vendedor está autorizado para recibir dinero por cuenta de GrúaXpert; un pago hecho a otra cuenta no libera al Comprador frente a GrúaXpert.</p>
+    ${K("DÉCIMA SEGUNDA", "Datos personales, firma electrónica y jurisdicción.")}Los datos se tratan conforme al aviso de privacidad de GrúaXpert. Las partes aceptan firmar por medios electrónicos conforme al artículo 1834 Bis del Código Civil Federal y a los artículos 89 y siguientes del Código de Comercio. Este convenio es mercantil y las partes se someten a los tribunales competentes de Texcoco, Estado de México, renunciando a cualquier otro fuero.</p>
+    <p class="ct-lugar">${fechaFirma()}.</p>
+    ${firmas(["GrúaXpert", GX.rep], ["El Comprador", LL(rep || comp, "nombre de quien firma")])}
+    <section class="ct-sigue"><h2>Anexo A · Expediente del Activo</h2>${fichaA(a, false)}<p class="ct-nota">Huella del expediente: ${LL("", "huella")}.</p>
+      <h2>Anexo B · Entrega y cuenta para los pagos</h2>
+      <div class="ct-ficha"><div class="ancho"><small>Lugar de entrega</small>${LL([a.ciudad, a.edo].filter(Boolean).join(", "), "ciudad y estado donde se entrega")}</div>
+        <div class="ancho"><small>Traslado</small><b>Se cotiza aparte.</b></div>
+        <div class="ancho"><small>Cuenta de GrúaXpert para el Depósito y el Anticipo</small>${LL("", "banco, CLABE y titular Marin Crane Xperts S.A. de C.V.", "cuenta")}</div></div>
+      <p class="ct-nota">Sólo se paga por transferencia a esta cuenta, a nombre de ${GX.razon}. Nunca en efectivo ni a cuentas de personas.</p></section>
+    ${docPie}${anexoComun()}`;
+  documentoC("Convenio de depósito", html);
+}
+
+// ---- 06 · Registro de visita ---------------------------------------------
+function hojaRegistro(id) {
+  const v = buscar("visitas", id) || {}, r = v.registro || {}, D = datosP(), u = (D.unidades || []).find((x) => x.folio === v.unidad) || {}, a = u.id ? datosActivo(u.id) : { folio: v.unidad, nombre: v.nombre_unidad };
+  const acom = String(r.acompanantes || "").split(/[,;\n]| y /).map((s) => s.trim()).filter(Boolean);
+  const cuando = v.agendada ? fecha(v.agendada, true) : "";
+  const reg = (t) => `<li>${t}</li>`;
+  const html = `${cabContrato("Registro de visita", "Para ver la grúa en el lugar donde opera. Sin costo y sin apartado.", a.folio, "Versión 1.0")}
+    <div class="ct-ficha"><div class="ancho"><small>Grúa</small>${LL(a.nombre, "marca, modelo y año")}</div><div><small>Ciudad</small>${LL(a.ciudad, "ciudad")}</div><div><small>Fecha y hora</small>${LL(cuando, "fecha y hora")}</div><div><small>Folio</small>${LL(a.folio, "folio")}</div></div>
+    <h2>Quién visita</h2><div class="ct-ficha"><div class="ancho"><small>Nombre</small>${LL(r.nombre || v.contacto || v.cliente, "nombre completo")}</div><div><small>Empresa</small>${LL(r.empresa || v.empresa, "empresa")}</div><div><small>Ciudad</small>${LL(r.ciudad, "ciudad")}</div>
+      <div><small>WhatsApp</small>${LL(v.telefono, "WhatsApp")}</div><div><small>Correo</small>${LL("", "correo")}</div><div class="ancho"><small>Identificación vista</small>${CAS()} INE ${CAS()} Pasaporte ${CAS()} Otra: ${LL("", "cuál")}</div></div>
+    <h2>Quién te acompaña</h2><table class="ct-t ct-acom"><thead><tr><th>Nombre</th><th>Función</th><th>Identificación vista</th><th>Firma</th></tr></thead><tbody>
+      ${[0, 1, 2].map((i) => `<tr><td>${LL(acom[i] || "", "nombre")}</td><td>${LL("", "operador, técnico…")}</td><td>${CAS()} Sí</td><td></td></tr>`).join("")}</tbody></table>
+    <h2>Reglas de la visita</h2><ul class="ct-reglas">${[
+      "Casco, chaleco y calzado de seguridad.", "Fuera del radio de giro y de la carga.", "La grúa la opera el operador del lugar. Probarla uno mismo, sólo con su autorización y la del coordinador.",
+      "Fotos y video de la grúa, sí; de otras unidades, personas o instalaciones, no.", "La ubicación es confidencial.", "Sólo entran las personas de este registro."].map(reg).join("")}</ul>
+    <div class="ct-compromiso"><small>Compromiso</small><p>Cualquier trato, oferta o pago sobre esta grúa lo hago sólo con GrúaXpert y por escrito. En el lugar no se paga nada, y nunca a cuentas que no sean de ${GX.razon}.</p>
+      <span>${CAS(!!r.acepto_at)} Acepto${r.acepto_at ? ` · respondió «Acepto» por WhatsApp el ${fecha(r.acepto_at)}` : ""}</span></div>
+    <p class="ct-nota">Tus datos se usan sólo para organizar y dar seguridad a esta visita, conforme al aviso de privacidad de GrúaXpert: gruaxpert.com.mx/aviso-de-privacidad/</p>
+    ${firmas(["Quien visita", LL(r.nombre || v.contacto || v.cliente, "nombre")], ["Coordinador de GrúaXpert", LL(firma(), "nombre")])}${docPie}`;
+  documentoC("Registro de visita", html);
+}
+Object.assign(ACCIONES, {
+  c_promesa: (id) => contratoPromesa(id),
+  c_deposito: (id) => contratoDeposito(id, false),
+  c_deposito_lead: (id) => contratoDeposito(id, true),
+  c_registro: (id) => hojaRegistro(id),
+  c_anexo: () => documentoC("Anexo Común", anexoComun()),
+});
+ACC_PALETA.splice(4, 0, ["Anexo Común de los contratos", "c_anexo"]);
+
+// ===== Deploy 106: expedientes dentro del lienzo y panel que se actualiza solo ==
+// El expediente de una operación y la revisión de una grúa se abrían como página
+// aparte, sin menú ni buscador; ahora se ven dentro del lienzo, con el riel.
+// El panel se refresca cada 90 s (y al volver a la pestaña) sin perder lo que
+// estás haciendo, y avisa cuando llegan solicitudes nuevas.
+function enLienzo(h, tab, titulo, sub) {
+  if (!ultimo || ultimo.perfil !== "interno" || !SECCIONES[tab]) { $("#contenido").innerHTML = h; return; }
+  vista.pestana = tab; vista.elegida = true; document.body.classList.add("navegando", "app-interno");
+  $("#contenido").innerHTML = armarApp(`<section class="sec exp3" data-panel="${tab}">${h}</section>`, conteos(datosP()));
+  const t = document.querySelector(".tope .tit"); if (t) t.innerHTML = `<h1>${esc(titulo)}</h1>${sub ? `<p>${esc(sub)}</p>` : ""}`;
+  document.querySelectorAll(".lienzo .subt [aria-current]").forEach((b) => b.setAttribute("aria-current", "false"));
+  activarApp(); window.scrollTo({ top: 0 });
+}
+const ocupado = () => !!document.querySelector(".hoja-fondo,.doc-fondo,.cajon-fondo") || vista.expediente || vista.revision
+  || (document.activeElement && document.activeElement.matches("input,textarea,select,[contenteditable]"));
+let refrescando = false;
+async function refrescoSilencioso() {
+  if (refrescando || document.hidden || !sesion || demo || !ultimo || ultimo.perfil !== "interno" || ocupado()) return;
+  refrescando = true;
+  try {
+    const p = await comando("mi_panel");
+    if (ocupado() || JSON.stringify(p.datos) === JSON.stringify(ultimo.datos)) return;
+    const antes = conteos(ultimo.datos || {}), despues = conteos(p.datos || {}), y = window.scrollY;
+    ultimo = p; document.body.classList.add("navegando"); pintar(ultimo); window.scrollTo(0, y);
+    const nb = despues.bandeja - antes.bandeja, nr = despues.recepcion - antes.recepcion, na = despues.atender - antes.atender;
+    const t = [nb > 0 ? `${nb} solicitud${nb > 1 ? "es nuevas" : " nueva"}` : "", nr > 0 ? `${nr} grúa${nr > 1 ? "s" : ""} por revisar` : "", na > 0 ? `${na} aviso${na > 1 ? "s" : ""} de clientes` : ""].filter(Boolean);
+    if (t.length) avisar("Llegó: " + t.join(", ") + ".");
+  } catch (e) { /* sin red: se reintenta en la siguiente vuelta */ }
+  finally { refrescando = false; }
+}
+setInterval(refrescoSilencioso, 90000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) setTimeout(refrescoSilencioso, 400); });
+
+// ===== Deploy 107: «Aplica todas» (30 nov 2026) ============================
+// Propuesta para el comprador, siguiente paso obligatorio por interesado,
+// mensajes de WhatsApp editables, lista para publicar, revisión de fotos al
+// subirlas, sección Dinero, seguimientos con responsable y panel más ordenado
+// (una sola bandeja; avisos y cuentas dentro de Ajustes).
+Object.assign(SECCIONES, {
+  dinero: { g: "mas", t: "Dinero", d: "Lo que entra, lo que sale y lo que hay que liberar, por operación.", ic: "i-recibo" },
+});
+SECCIONES.bandeja.t = "Bandeja";
+SECCIONES.bandeja.d = "Lo que escriben compradores y vendedores: por el sitio, por WhatsApp o desde su panel.";
+FILTROS.interesados.splice(1, 0, ["sinpaso", "Sin siguiente paso"]);
+const MSJ_ORIG = Object.assign({}, MSJ);
+const MSJ_NOMBRE = { visita: "Agendar visita", registro: "Registro para la visita", apartado: "Apartado opcional", fraude: "Si pregunta si es fraude",
+  descuento: "Si pide descuento", identificacion: "Por qué pedimos identificación", renueva: "Renueva: primer mensaje al aliado", renueva2: "Renueva: segundo mensaje" };
+function aplicarPlantillas(d) { Object.keys(MSJ_ORIG).forEach((k) => { MSJ[k] = MSJ_ORIG[k]; }); Object.entries((d && d.plantillas) || {}).forEach(([k, t]) => { if (k in MSJ_ORIG) MSJ[k] = t; }); }
+
+// ---- Siguiente paso por interesado -----------------------------------------
+function sinSiguientePaso(v) {
+  if (!v || v.estado_interesado === "converted" || ["sold"].includes(v.publicacion_estado) || ["cancelled", "no_show", "lost"].includes(v.estado)) return false;
+  if (v.estado === "scheduled" && v.agendada && new Date(v.agendada) > new Date()) return false;
+  return !notasDe(v.id).some((n) => n.seguimiento && !n.hecho);
+}
+const opcionesEquipo = () => EQUIPO.concat(EQUIPO.includes(firma()) ? [] : [firma()]).map((t) => ({ v: t, t }));
+function hojaSeguimiento(ent, id, titulo, nota, obligatorio) {
+  hoja({ titulo, nota,
+    campos: [{ nombre: "texto", etiqueta: obligatorio ? "¿Qué sigue?" : "Nota", tipo: "texto_largo", requerido: true },
+      { nombre: "cuando", etiqueta: obligatorio ? "¿Cuándo?" : "Volver a contactar", tipo: "select", requerido: obligatorio, valor: obligatorio ? "1" : "", opciones: (obligatorio ? [] : [{ v: "", t: "Sin seguimiento" }]).concat([{ v: "0", t: "Hoy" }, { v: "1", t: "Mañana" },
+        { v: "3", t: "En 3 días" }, { v: "7", t: "En una semana" }, { v: "15", t: "En 15 días" }, { v: "f", t: "Otra fecha" }]) },
+      { nombre: "fecha", etiqueta: "Fecha, si elegiste otra", tipo: "fecha" },
+      { nombre: "resp", etiqueta: "¿Quién lo hace?", tipo: "select", requerido: true, valor: firma(), opciones: opcionesEquipo() }],
+    boton: obligatorio ? "Guardar siguiente paso" : "Guardar nota", enviar: async (v, k) => {
+      if (v.cuando === "f" && !v.fecha) throw new Error("Elige la fecha.");
+      const seg = v.cuando === "f" ? v.fecha : v.cuando !== "" && v.cuando != null ? hoyLocal(+v.cuando) : null;
+      await comando("nota_agregar", { p_entidad: ent, p_entidad_id: id, p_texto: v.texto, p_firma: firma(), p_seguimiento: seg, p_responsable: seg ? v.resp : null }, k);
+      return seg ? `Listo. El ${fecha(seg)} le aparece a ${v.resp} en Hoy y en la Agenda.` : "Nota guardada."; } });
+}
+
+const enVentaFolio = (folio) => { const u = (datosP().unidades || []).find((x) => x.folio === folio); return !!(u && (u.publicacion === "published" || rcDe(u.id).en_sitio)); };
+// Tarjetas con muchas acciones: las 3 primeras y WhatsApp a la vista, el resto en «Más».
+function accionesCortas(acc) {
+  if (acc.length <= 4) return `<div class="acciones">${acc.join("")}</div>`;
+  const wa = acc.findIndex((b) => /data-accion="escribir"/.test(b)), vista3 = acc.filter((b, i) => i < 3 || i === wa), resto = acc.filter((b, i) => !(i < 3 || i === wa));
+  return `<div class="acciones">${vista3.join("")}<details class="mas-acc"><summary class="btn btn-cl btn-sm">Más</summary><div class="acciones">${resto.join("")}</div></details></div>`;
+}
+// ---- Propuesta para el comprador -------------------------------------------
+let fotosSitio = null;
+async function fotoPublica(folio) {
+  try {
+    if (!fotosSitio) { fotosSitio = {};
+      const a = await fetch("/feeds/inventario.json", { cache: "no-store" }).then((r) => r.ok ? r.json() : {}).catch(() => ({}));
+      (a.unidades || []).forEach((u) => { if (u.fotos && u.fotos[0]) fotosSitio[u.folio] = u.fotos[0]; });
+      const b = await fetch("https://ybnkmqvrawbgpimtsese.supabase.co/functions/v1/gx-sitio").then((r) => r.ok ? r.json() : {}).catch(() => ({}));
+      (b.unidades || []).forEach((u) => { if (u.fotos && u.fotos[0] && !fotosSitio[u.folio]) fotosSitio[u.folio] = u.fotos[0]; }); }
+    return fotosSitio[folio] || "";
+  } catch (e) { return ""; }
+}
+async function propuesta(leadId) {
+  const v = buscar("visitas", leadId) || {}, D = datosP(), u = (D.unidades || []).find((x) => x.folio === v.unidad) || {}, r = u.id ? rcDe(u.id) : {};
+  const precio = u.precio_lista || (r.en_sitio || {}).precio, foto = await fotoPublica(u.folio), po = D.politica || {};
+  const fam = FAMILIA[u.familia] || "", puntos = { telescopic: 62, rough_terrain: 62, titan: 62, articulated_hiab: 61, carry_deck: 59 }[u.familia] || 62;
+  const url = r.en_sitio && r.en_sitio.ruta ? "gruaxpert.com.mx" + r.en_sitio.ruta : u.folio && r.marca ? `gruaxpert.com.mx/gruas/${slugSitio(r.marca, r.modelo, r.anio, u.folio)}/` : "gruaxpert.com.mx/gruas/";
+  const dato = (k, x) => x ? `<div><small>${k}</small><b>${esc(String(x))}</b></div>` : "";
+  const quien = v.contacto || v.cliente || "", vence = hoyLocal(15);
+  const html = `${docCab("Propuesta", `Folio ${u.folio || v.unidad || ""} · ${fecha(hoyLocal())}`)}
+    <p class="doc-lead">Para <b>${esc(quien)}</b>${v.empresa && v.empresa !== quien ? ` · ${esc(v.empresa)}` : ""}</p>
+    ${foto ? `<img class="pr-foto" src="${esc(foto)}" alt="${esc(u.nombre || "")}">` : ""}
+    <div class="doc-caja"><h2>${esc(u.nombre || v.nombre_unidad || "")}</h2><div class="doc-datos">${dato("Tipo", fam)}${dato("Año", r.anio)}${dato("Capacidad", (r.capacidad_t || u.capacidad_t) ? +(r.capacidad_t || u.capacidad_t) + " t" : "")}
+      ${dato("Horómetro", (r.horometro || u.horometro) ? new Intl.NumberFormat("es-MX").format(r.horometro || u.horometro) + " h" : "")}${dato("Está en", u.ciudad || r.ciudad)}</div></div>
+    <div class="doc-neto"><small>Precio</small><b>${precio ? mxn(precio) : "Por confirmar"}</b><span>Más IVA si requieres factura. El traslado se cotiza aparte.</span></div>
+    <h3>El precio incluye</h3><ul class="doc-pasos"><li><b>Revisión en sitio de ${puntos} puntos</b>, con reporte por escrito, fotos y video.</li><li><b>Papeles en regla:</b> factura, número de serie cotejado y sin gravámenes.</li>
+      <li><b>30 días de garantía</b> en motor, transmisión e hidráulico principal.</li><li><b>Entrega con expediente:</b> contrato, factura a tu nombre y el historial de la unidad.</li></ul>
+    <h3>Cómo sigue</h3><ol class="doc-pasos"><li><b>Mírala trabajar</b>, en persona con tu operador o por videollamada en vivo. Sin costo.</li>
+      <li><b>Apártala si quieres</b> con el 2 % (mínimo $30,000). Es opcional y se devuelve completo.</li><li><b>Inspección especializada</b> antes de pagar, a nuestro costo.</li>
+      <li><b>Pagas y la recibes</b> el mismo día, todo por contrato y transferencia a cuentas de Marin Crane Xperts S.A. de C.V.</li></ol>
+    <p class="doc-nota">Precio vigente hasta el ${fecha(vence)}, salvo venta previa. Ficha completa: ${esc(url)}</p>${docPie}`;
+  documento("Propuesta", html);
+}
+
+// ---- Lista para publicar ------------------------------------------------------
+function listaPublicar(u, rr, id) {
+  if (!u || ["published", "reserved", "sold"].includes(u.publicacion) || (rr && rr.estado !== "aceptada") || (rr && rr.en_sitio)) return "";
+  const fotos = (u.fotos_ficha || []).length, rev = !!(u.inspeccion_vigente_hasta || (u.revision && u.revision.estado === "approved"));
+  const B = (acc, t) => `<button class="btn btn-cl btn-sm" data-accion="${acc}" data-id="${id}">${t}</button>`;
+  const it = [
+    [!rr || !sinVendedor(rr), "Vendedor registrado", "Nombre, WhatsApp y empresa.", rr ? B("vendedor", "Registrar") : ""],
+    [!rr || !!(rr.neto_acordado || rr.neto_pedido), "Neto del vendedor", "Lo que recibe, sin IVA.", rr ? B("vendedor", "Escribir") : ""],
+    [!!u.precio_lista, "Precio autorizado", "Arriba del mínimo, o con excepción de Dirección.", B(rr ? "rc_precio" : "precio", "Autorizar")],
+    [fotos >= 6, `Fotos de la ficha (${fotos} de 6)`, "Frente, costados, pluma, cabina y placa de serie; la primera es la portada.", B("fotos_ficha", fotos ? "Agregar" : "Subir")],
+    [!u.documentos_pendientes, "Documentos", u.documentos_pendientes ? `Faltan ${u.documentos_pendientes}; se revisan abajo.` : "Completos.", ""],
+    [rev, "Revisión en sitio", rev ? "Aprobada." : "Con el protocolo de su tipo.", u.puede_programar && !u.revision ? B("programar", "Programar") : ""],
+    [!!u.solicitud, "Pedir la publicación", u.solicitud ? "Pedida; la aprueba Dirección." : "Cuando lo de arriba esté listo.", u.puede_pedir ? B("pub_pedir", "Pedir") : ""]];
+  const ok = it.filter((x) => x[0]).length;
+  return `<div class="blq"><h4>Lista para publicar <span class="lp-n">${ok} de ${it.length}</span></h4><div class="lp">${it.map(([si, t, s, b]) =>
+    `<div class="lp-i${si ? " si" : ""}"><span class="lp-c" aria-label="${si ? "Listo" : "Falta"}"></span><div class="t"><b>${t}</b><small>${esc(s)}</small></div>${si ? "" : b}</div>`).join("")}</div></div>`;
+}
+
+// ---- Fotos: tamaño y luz al subirlas -----------------------------------------
+async function revisarFoto(f) {
+  try {
+    if (!/^image\//.test(f.type)) return "";
+    const img = await createImageBitmap(f), lado = Math.max(img.width, img.height);
+    const c = document.createElement("canvas"); c.width = 48; c.height = 48; const x = c.getContext("2d"); x.drawImage(img, 0, 0, 48, 48);
+    const px = x.getImageData(0, 0, 48, 48).data; let s = 0; for (let i = 0; i < px.length; i += 4) s += 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+    const luz = s / (px.length / 4), p = [];
+    if (lado < 1200) p.push("es chica"); if (luz < 55) p.push("está muy oscura"); else if (luz > 230) p.push("está muy clara");
+    return p.length ? `«${f.name}» ${p.join(" y ")}` : "";
+  } catch (e) { return ""; }
+}
+
+// ---- Dinero -----------------------------------------------------------------
+function seccionDinero(d, oc) {
+  const ops = d.operaciones || [], viva = (o) => !["post_sale", "cancelled", "lost"].includes(o.estado), mes = hoyLocal().slice(0, 7);
+  const activas = ops.filter(viva), suma = (xs, f) => xs.reduce((a, o) => a + (+f(o) || 0), 0);
+  const resg = suma(ops, (o) => o.dinero_en_resguardo), cobrado = suma(activas, (o) => o.recibido), porCobrar = suma(activas, (o) => Math.max(0, (+o.monto || 0) - (+o.recibido || 0)));
+  const ganMes = suma(ops.filter((o) => o.estado === "post_sale" && String(o.cerrada || "").slice(0, 7) === mes), (o) => o.margen), esperada = suma(activas, (o) => o.margen_esperado);
+  const k3 = (t, n, dl) => `<button type="button" data-tab="operaciones"><small>${t}</small><b>${mxnCorto(n)}</b>${dl ? `<span class="dl">${esc(dl)}</span>` : ""}</button>`;
+  const hacer = [];
+  ops.forEach((o) => {
+    const dev = +o.apartado_por_liquidar || 0;
+    if (dev && (o.entregada || ["cancelled", "lost"].includes(o.estado))) { const f = o.entregada ? hoyLocalDe(new Date(new Date(o.entregada).getTime() + 7 * 864e5)) : null;
+      hacer.push({ f: f || hoyLocal(), t: `Devolver el apartado: ${mxn(dev)}`, s: `${o.folio} · ${o.comprador || ""}${f ? " · a más tardar el " + fecha(f) : ""}`, id: o.id }); }
+    if (o.estado === "post_sale" && o.entregada) { const f = hoyLocalDe(new Date(new Date(o.entregada).getTime() + 60 * 864e5));
+      if (f >= hoyLocal(-30)) hacer.push({ f, t: "Liberar la retención del vendedor, si se le retuvo", s: `${o.folio} · ${o.nombre_unidad} · el ${fecha(f)}`, id: o.id }); }
+    if (viva(o) && (+o.monto || 0) > (+o.recibido || 0) && +o.recibido > 0) hacer.push({ f: hoyLocal(), t: `Por cobrar: ${mxn(o.monto - o.recibido)}`, s: `${o.folio} · ${o.comprador || ""}`, id: o.id });
+  });
+  hacer.sort((a, b) => a.f < b.f ? -1 : 1);
+  const filas = ops.filter((o) => !["cancelled", "lost"].includes(o.estado)).map((o) => {
+    const real = o.margen != null, g = real ? +o.margen : +o.margen_esperado || 0, dif = real && o.margen_esperado != null ? +o.margen - +o.margen_esperado : null;
+    return `<tr><td><b>${esc(o.nombre_unidad || "")}</b><small>${esc(o.folio)} · ${esc(o.comprador || "")}</small></td><td>${mxn(o.monto)}</td><td>${mxn(o.recibido)}</td><td>${mxn(o.pagado_vendedor)}</td>
+      <td>${+o.dinero_en_resguardo ? mxn(o.dinero_en_resguardo) : "—"}</td><td><b>${mxn(g)}</b><small>${real ? "real" : "esperada"}${dif != null && Math.abs(dif) >= 1 ? ` · <span class="${dif < 0 ? "neg" : "pos"}">${dif > 0 ? "+" : "−"}${mxn(Math.abs(dif))} contra lo esperado</span>` : ""}</small></td>
+      <td><button class="btn btn-cl btn-sm" data-accion="expediente" data-id="${o.id}">Abrir</button></td></tr>`; }).join("");
+  return `<section class="sec${oc}" data-panel="dinero">
+    <div class="kpi3">${k3("Dinero de clientes en resguardo", resg, "No es nuestro todavía")}${k3("Cobrado en operaciones activas", cobrado, "")}${k3("Por cobrar", porCobrar, "")}
+      ${k3("Ganancia esperada", esperada, `${activas.length} operaci${activas.length === 1 ? "ón activa" : "ones activas"}`)}${k3("Ganancia real del mes", ganMes, "Ventas cerradas")}</div>
+    <div class="hoy3-g" style="margin-top:4px"><div class="caja"><div class="caja-cab"><div><h3>Por operación</h3><p class="sub3">Ganancia real cuando la venta cerró; si no, la esperada.</p></div></div>
+        ${filas ? `<div class="din-t"><table><thead><tr><th>Operación</th><th>Precio</th><th>Cobrado</th><th>Pagado al vendedor</th><th>En resguardo</th><th>Ganancia</th><th></th></tr></thead><tbody>${filas}</tbody></table></div>`
+          : `<div class="al-dia"><b>Sin operaciones</b>Cuando se abra una venta, aquí ves su dinero.</div>`}</div>
+      <div class="resumen"><h3 class="h3">Por hacer con el dinero</h3><p class="frase">${hacer.length ? "Devoluciones, cobros y retenciones, por fecha." : "Nada pendiente."}</p>
+        ${hacer.map((x) => `<button type="button" class="aprob" data-accion="expediente" data-id="${x.id}"><span class="t"><b>${esc(x.t)}</b><small>${esc(x.s)}</small></span><svg><use href="#i-chev"/></svg></button>`).join("")}
+        <p class="vacio3" style="margin-top:12px">Todo pago entra y sale por transferencia, desde y hacia cuentas a nombre de las partes.</p></div></div></section>`;
+}
+
+// ---- Mensajes de WhatsApp editables (Ajustes) --------------------------------
+function cajaPlantillas(d) {
+  const cam = (d.plantillas) || {};
+  return `<div class="caja"><h3>Mensajes de WhatsApp</h3><p class="sub3">Los textos listos que salen al tocar «WhatsApp». Cámbialos aquí; vacío regresa al original.</p>
+    <div class="lista3">${Object.keys(MSJ_ORIG).map((k) => fila3({ ic: "i-wa", t: MSJ_NOMBRE[k] || k, s: (cam[k] ? "Cambiado · " : "") + String(MSJ[k]).replace(/\s+/g, " ").slice(0, 80) + "…", r: `<button class="btn btn-cl btn-sm" data-accion="plantilla" data-id="${k}">Editar</button>` })).join("")}</div></div>`;
+}
+
+Object.assign(ACCIONES, {
+  nota: (id, el) => hojaSeguimiento(el.dataset.ent, id, "Agregar nota", `Qué se habló, qué se acordó o qué falta. Queda en la bitácora a nombre de <b>${esc(firma())}</b>.`, false),
+  sig_paso: (id, el) => hojaSeguimiento(el.dataset.ent || "interesado", id, "Siguiente paso", "Qué sigue con este interesado, cuándo y quién lo hace. Le aparece en Hoy y en la Agenda ese día.", true),
+  ver_sinpaso: () => { (vista.filtros = vista.filtros || {}).interesados = "sinpaso"; (vista.todos = vista.todos || {}).interesados = true; irA("interesados"); },
+  propuesta: (id) => propuesta(id),
+  ag_mios: (id) => { vista.agMios = id === "1"; document.body.classList.add("navegando"); pintar(ultimo); },
+  plantilla: (k) => hoja({ titulo: MSJ_NOMBRE[k] || k, nota: "Usa *asteriscos* para negritas de WhatsApp. Si lo dejas vacío, regresa el texto original.",
+    campos: [{ nombre: "t", etiqueta: "Mensaje", tipo: "texto_largo", valor: MSJ[k] }],
+    boton: "Guardar", enviar: async (v, kk) => { const t = String(v.t || "").trim();
+      await comando("plantilla_guardar", { p_clave: k, p_texto: t === MSJ_ORIG[k] ? "" : t }, kk); return t && t !== MSJ_ORIG[k] ? "Mensaje guardado." : "Regresó al original."; } }),
+});
+ACC_PALETA.splice(4, 0, ["Ver el dinero", "#dinero"]);
+
+// ===== Deploy 108: otra ronda (30 nov 2026) ===============================
+// ¿A quién se la ofrezco?, catálogo en PDF, contestar en un toque, pegar un
+// chat de WhatsApp, ficha del cliente y duplicados, referencias de mercado,
+// panel como app, exportar a Excel y meta del mes.
+const digitos = (t) => String(t || "").replace(/\D/g, "").slice(-10);
+const urlSitio = (u) => { const r = rcDe(u.id); return r.en_sitio && r.en_sitio.ruta ? "https://gruaxpert.com.mx" + r.en_sitio.ruta
+  : r.marca ? `https://gruaxpert.com.mx/gruas/${slugSitio(r.marca, r.modelo, r.anio, u.folio)}/` : "https://gruaxpert.com.mx/gruas/"; };
+const enVentaU = (u) => u && (u.publicacion === "published" || (rcDe(u.id).en_sitio && !u.publicacion));
+const ganchosH = [];
+
+// ---- 1. ¿A quién se la ofrezco? -------------------------------------------
+function candidatos(u, d) {
+  const cap = +(u.capacidad_t || 0), fam = (x) => ((d.unidades || []).find((y) => y.folio === x) || {}).familia, vistos = new Set(), out = [];
+  const add = (nombre, tel, porque) => { const t = digitos(tel); if (t.length < 10 || vistos.has(t)) return; vistos.add(t); out.push({ nombre, tel: t, porque }); };
+  (d.visitas || []).filter((v) => v.unidad !== u.folio && v.estado_interesado !== "converted" && v.telefono).forEach((v) => {
+    const fu = (d.unidades || []).find((y) => y.folio === v.unidad) || {};
+    if (fu.familia !== u.familia) return;
+    if (cap && fu.capacidad_t && (+fu.capacidad_t < cap * 0.5 || +fu.capacidad_t > cap * 1.6)) return;
+    add(v.contacto || v.cliente, v.telefono, `Preguntó por la ${v.nombre_unidad || "otra grúa"} ${hace(v.creado)}`); });
+  buscabanAsi(u, d).forEach((x) => add(x.nombre, x.telefono, `Buscaba: ${[FAMILIA[(x.busca || {}).familia], (x.busca || {}).capacidad ? x.busca.capacidad + " t" : ""].filter(Boolean).join(" · ") || "una grúa"} · ${hace(x.recibida)}`));
+  (d.bandeja || []).filter((x) => !x.spam && x.tipo !== "sell_crane" && x.telefono && fam(x.unidad) === u.familia).forEach((x) => add(x.nombre, x.telefono, `Escribió por otra ${FAMILIA[u.familia] || "grúa"} ${hace(x.recibida)}`));
+  return out;
+}
+function ofrecer(id) {
+  const d = datosP(), u = (d.unidades || []).find((x) => x.id === id) || {}, cs = candidatos(u, d), url = urlSitio(u);
+  const precio = u.precio_lista || (rcDe(u.id).en_sitio || {}).precio, clave = (t) => `gx_ofrecido_${u.id}_${t}`;
+  const ya = (t) => { try { return !!localStorage.getItem(clave(t)); } catch (e) { return false; } };
+  const msj = (n) => `Hola ${primerNombre(n) || ""} 👋 Te escribimos de *GrúaXpert*. Acaba de entrar una *${u.nombre}*${u.ciudad ? ` en ${u.ciudad}` : ""}${precio ? `, a *${mxn(precio)}*` : ""}, con revisión en sitio y 30 días de garantía.\n\nPensamos en ti por lo que nos preguntaste. ¿Te mando fotos o agendamos para que la veas trabajar?\n\n${url}`;
+  const f = document.createElement("div"); f.className = "hoja-fondo";
+  f.innerHTML = `<div class="hoja aparece"><h3>¿A quién se la ofrezco?</h3><p class="nota">${esc(u.nombre || "")}. Gente que preguntó por una grúa de este tipo y capacidad, o que la buscaba. Toca «Mandar» y se abre WhatsApp con el mensaje listo; queda marcada en este dispositivo.</p>
+    ${cs.length ? `<div class="lista3">${cs.map((c) => `<div class="fila3"><span class="tl i"><svg><use href="#i-persona"/></svg></span><div class="t"><b>${esc(c.nombre || c.tel)}</b><small>${esc(c.porque)}</small></div>
+      <div class="r">${ya(c.tel) ? `<span class="chip ok">Ya se le mandó</span>` : ""}<a class="btn ${ya(c.tel) ? "btn-cl" : "btn-yl"} btn-sm" data-tel="${c.tel}" href="${esc(wa(c.tel, msj(c.nombre)))}" target="_blank" rel="noopener"><svg><use href="#i-wa"/></svg>Mandar</a></div></div>`).join("")}</div>`
+      : `<div class="al-dia"><b>Todavía nadie</b>Cuando alguien pregunte por una grúa de este tipo o registres una búsqueda parecida, aparece aquí.</div>`}
+    <div class="pie"><button type="button" class="btn btn-cl" data-cerrar>Cerrar</button></div></div>`;
+  document.body.appendChild(f);
+  f.addEventListener("click", (e) => { if (e.target === f || e.target.closest("[data-cerrar]")) return f.remove();
+    const a = e.target.closest("[data-tel]"); if (a) { try { localStorage.setItem(clave(a.dataset.tel), "1"); } catch (x) {} a.classList.replace("btn-yl", "btn-cl"); } });
+}
+
+// ---- 2. Catálogo del mes en PDF -----------------------------------------------
+async function catalogo() {
+  const d = datosP(), us = (d.unidades || []).filter(enVentaU);
+  if (!us.length) return avisar("No hay grúas a la venta todavía.");
+  const fotos = await Promise.all(us.map((u) => fotoPublica(u.folio)));
+  const mes = new Date().toLocaleDateString("es-MX", { month: "long", year: "numeric" });
+  const html = `${docCab("Grúas a la venta", `Catálogo de ${mes}`)}<p class="doc-lead">Con revisión en sitio, papeles en regla y 30 días de garantía. Precio más IVA si requieres factura; el traslado se cotiza aparte.</p>
+    <div class="cat-pdf">${us.map((u, i) => { const r = rcDe(u.id), precio = u.precio_lista || (r.en_sitio || {}).precio;
+      return `<div class="cat-u">${fotos[i] ? `<img src="${esc(fotos[i])}" alt="">` : `<span class="cat-sin">${ilu(u.familia)}</span>`}<div class="cat-t"><small>${esc(FAMILIA[u.familia] || "")}${u.capacidad_t ? " · " + +u.capacidad_t + " t" : ""}${u.ciudad ? " · " + esc(u.ciudad) : ""}</small>
+        <b>${esc(u.nombre)}</b><span class="cat-p">${precio ? mxn(precio) : ""}</span><span class="cat-l">${esc(urlSitio(u).replace("https://", ""))}</span></div></div>`; }).join("")}</div>
+    <p class="doc-nota">Precios vigentes al ${fecha(hoyLocal())}, salvo venta previa. Pregunta por cualquiera por WhatsApp y te la mostramos trabajando.</p>${docPie}`;
+  documento("Catálogo", html);
+}
+
+// ---- 3. Contestar en un toque ----------------------------------------------------
+const escribir0 = ACCIONES.escribir;
+ACCIONES.escribir = (id, el) => {
+  escribir0(id, el);
+  if (!el || el.dataset.ctx !== "solicitud") return;
+  const x = (datosP().bandeja || []).find((b) => b.id === id) || {};
+  if (x.atendida || x.tipo === "sell_crane") return;
+  const f = [...document.querySelectorAll(".hoja-fondo")].pop(); if (!f) return;
+  let hecho = false;
+  const n = f.querySelector(".nota"); if (n) n.insertAdjacentHTML("beforeend", " Al mandarlo, la solicitud queda contestada.");
+  f.addEventListener("click", (e) => {
+    const a = e.target.closest('a[href*="wa.me"]'); if (!a || hecho) return; hecho = true;
+    const t = (a.closest(".msj") && a.closest(".msj").querySelector("b") || {}).textContent || "mensaje";
+    comando("marcar_atendida", { p_submission_id: id, p_nota: `Se le escribió por WhatsApp: ${t}.` }, llaveNueva())
+      .then(() => { x.atendida = true; avisar("Contestada: salió de pendientes."); }).catch((err) => { hecho = false; avisar(err.message); });
+  });
+};
+
+// ---- 4. Pegar un chat de WhatsApp -----------------------------------------------
+const FAM_RE = [["titan", /tit[aá]n/i], ["articulated_hiab", /articulad|hiab|palfinger|fassi|effer|pk\s?\d/i], ["carry_deck", /carry\s?deck|broderson|shuttlelift/i],
+  ["rough_terrain", /todo\s?terreno|\brt\s?\d|rough/i], ["telescopic", /telesc[oó]pic|sobre cami[oó]n|national crane|manitex|terex bt/i]];
+function leerChat(t) {
+  const lineas = String(t).split(/\n/), equipo = /gr[uú]axpert|mar[ií]n gr[uú]as|magdely|katia|diego|brandon/i, nombres = {};
+  lineas.forEach((l) => { const m = l.match(/^\[?[\d/.,\s:apm]+\]?\s*-?\s*([^:]{2,40}):\s/i); if (m && !equipo.test(m[1])) nombres[m[1].trim()] = (nombres[m[1].trim()] || 0) + 1; });
+  const nombre = Object.entries(nombres).sort((a, b) => b[1] - a[1]).map((x) => x[0]).find((x) => !/^\+?\d[\d\s]+$/.test(x)) || "";
+  const tel = (String(t).match(/(?:\+?52\s?1?\s?)?\(?\d{2,3}\)?[\s.-]?\d{3,4}[\s.-]?\d{4}/) || [""])[0];
+  const familia = (FAM_RE.find(([, re]) => re.test(t)) || [""])[0];
+  const cap = (String(t).match(/(\d{1,3}(?:[.,]\d)?)\s*(?:t\b|ton\b|tons\b|toneladas)/i) || [])[1];
+  const vende = /\b(vendo|la vendo|quiero vender|vender mi|se vende)\b/i.test(t), D = datosP();
+  const unidad = (D.unidades || []).find((u) => enVentaU(u) && (String(t).includes(u.folio) || (u.nombre && String(t).toLowerCase().includes(u.nombre.split(" ").slice(0, 2).join(" ").toLowerCase()))));
+  return { nombre, tel: digitos(tel), familia, cap: cap ? cap.replace(",", ".") : "", vende, unidad: unidad && unidad.folio, texto: String(t).trim().slice(0, 1800) };
+}
+function llenar(valores) {
+  const f = [...document.querySelectorAll(".hoja-fondo")].pop(); if (!f) return;
+  Object.entries(valores).forEach(([k, v]) => { if (v == null || v === "") return; const el = f.querySelector(`[name="${k}"]`); if (el && el.type !== "radio") el.value = v; });
+}
+function pegarChat() {
+  hoja({ titulo: "Pegar un chat de WhatsApp", nota: "Pega el chat o el mensaje del cliente. Saco nombre, teléfono, tipo de grúa y capacidad, y abro el registro que toca ya lleno para que lo revises.",
+    campos: [{ nombre: "t", etiqueta: "Chat o mensaje", tipo: "texto_largo", requerido: true }, { nombre: "tel", etiqueta: "Su WhatsApp, si no viene en el texto", tipo: "tel" }],
+    boton: "Leer", enviar: async (v) => {
+      const r = leerChat(v.t); r.tel = r.tel || digitos(v.tel);
+      setTimeout(() => {
+        if (r.vende) { ACCIONES.recibir(); llenar({ p_vendedor_nombre: r.nombre, p_vendedor_telefono: r.tel, p_familia: r.familia, p_capacidad_t: r.cap, p_nota: r.texto }); }
+        else if (r.unidad) { ACCIONES.contacto(); llenar({ p_nombre: r.nombre, p_telefono: r.tel, p_unidad_folio: r.unidad, p_nota: r.texto }); }
+        else { ACCIONES.busqueda(); llenar({ p_nombre: r.nombre, p_telefono: r.tel, p_familia: r.familia, p_capacidad: r.cap, p_nota: r.texto }); }
+      }, 60);
+      return r.vende ? "Quiere vender: revisa y completa la recepción." : r.unidad ? "Pregunta por una grúa nuestra: revisa el contacto." : "Busca una grúa: revisa la búsqueda.";
+    } });
+}
+
+// ---- 5. Ficha del cliente y duplicados -------------------------------------------
+function personas(d) {
+  const P = {};
+  const de = (tel, nombre, empresa) => { const t = digitos(tel); if (t.length < 10) return null; P[t] = P[t] || { tel: t, nombres: new Set(), empresas: new Set(), sol: [], vis: [], of: [], op: [], rfc: "" };
+    if (nombre) P[t].nombres.add(nombre); if (empresa) P[t].empresas.add(empresa); return P[t]; };
+  (d.bandeja || []).filter((x) => !x.spam).forEach((x) => { const p = de(x.telefono, x.nombre, x.empresa); if (p) p.sol.push(x); });
+  (d.visitas || []).forEach((v) => { const p = de(v.telefono, v.contacto || v.cliente, v.empresa || v.cliente); if (!p) return; p.vis.push(v); if (v.rfc) p.rfc = v.rfc;
+    (d.ofertas || []).filter((o) => o.lead_id === v.id).forEach((o) => { p.of.push(o); const op = (d.operaciones || []).find((x) => x.id === o.operacion_id); if (op && !p.op.includes(op)) p.op.push(op); }); });
+  return P;
+}
+function fichaCliente(tel) {
+  const d = datosP(), p = personas(d)[digitos(tel)];
+  if (!p) return avisar("No encontré a nadie con ese teléfono.");
+  const ids = new Set(p.sol.map((x) => x.id).concat(p.vis.map((v) => v.id))), ns = (d.notas || []).filter((n) => ids.has(n.entidad_id));
+  const nom = [...p.nombres][0] || p.tel, emp = [...p.empresas].filter((e) => e !== nom)[0];
+  const bloque = (t, xs, f) => xs.length ? `<h3 class="al3-h">${t}</h3><div class="lista3">${xs.map(f).join("")}</div>` : "";
+  const f = document.createElement("div"); f.className = "hoja-fondo";
+  f.innerHTML = `<div class="hoja aparece hoja-ancha"><h3>${esc(nom)}</h3><p class="nota">${[emp, p.rfc ? "RFC " + p.rfc : "", p.tel].filter(Boolean).map(esc).join(" · ")}${p.nombres.size > 1 ? ` · también como ${[...p.nombres].slice(1).map(esc).join(", ")}` : ""}</p>
+    <div class="acciones" style="margin:0 0 6px"><a class="btn btn-yl btn-sm" href="${esc(wa(p.tel, ""))}" target="_blank" rel="noopener"><svg><use href="#i-wa"/></svg>WhatsApp</a>
+      ${p.vis[0] ? `<button class="btn btn-cl btn-sm" data-sig="${p.vis[0].id}">Poner siguiente paso</button>` : ""}</div>
+    ${bloque("Solicitudes", p.sol, (x) => fila3({ ic: "i-bandeja", t: `${TIPO[x.tipo] || "Solicitud"}${x.atendida ? "" : " · sin contestar"}`, s: `${hace(x.recibida)} · ${String(x.mensaje || "").slice(0, 90)}` }))}
+    ${bloque("Grúas por las que preguntó", p.vis, (v) => fila3({ ic: "i-persona", t: v.nombre_unidad || "Interesado", s: `${v.estado ? estadoVisita(v.estado) : "Interesado"}${v.agendada ? " · " + fecha(v.agendada, true) : ""} · ${hace(v.creado)}` }))}
+    ${bloque("Ofertas", p.of, (o) => fila3({ ic: "i-etiqueta", t: `${mxn(o.monto)} por ${o.nombre_unidad}`, s: `${o.estado} · ${fecha(o.recibida)}` }))}
+    ${bloque("Operaciones", p.op, (o) => fila3({ ic: "i-recibo", t: `${o.folio} · ${o.nombre_unidad}`, s: `${estadoOp(o.estado)} · ${mxn(o.monto)}` }))}
+    ${bloque("Notas", ns, (n) => fila3({ ic: "i-reloj", t: n.texto.slice(0, 120), s: `${n.firma || ""} · ${fecha(n.creada)}${n.seguimiento && !n.hecho ? " · seguimiento el " + fecha(n.seguimiento) : ""}` }))}
+    <div class="pie"><button type="button" class="btn btn-cl" data-cerrar>Cerrar</button></div></div>`;
+  document.body.appendChild(f);
+  f.addEventListener("click", (e) => { if (e.target === f || e.target.closest("[data-cerrar]")) return f.remove();
+    const s = e.target.closest("[data-sig]"); if (s) { f.remove(); ACCIONES.sig_paso(s.dataset.sig, { dataset: { ent: "interesado" } }); } });
+}
+// Después de pintar: «Ya escribió antes» y botón de ficha en solicitudes e interesados.
+function marcarClientes() {
+  const d = datosP(); if (!d.bandeja) return;
+  const P = personas(d), veces = (t) => { const p = P[digitos(t)]; return p ? p.sol.length + p.vis.length : 0; };
+  document.querySelectorAll('[data-panel="bandeja"] article[data-key], [data-panel="interesados"] article[data-key]').forEach((a) => {
+    if (a.dataset.cli) return; a.dataset.cli = "1";
+    const x = (d.bandeja || []).find((b) => b.id === a.dataset.key) || (d.visitas || []).find((v) => v.id === a.dataset.key); if (!x || !x.telefono) return;
+    const n = veces(x.telefono), datos = a.querySelector(".datos") || a.querySelector(".arriba");
+    if (n > 1 && datos) datos.insertAdjacentHTML("beforeend", `<button type="button" class="chip az cli-chip" data-cliente="${digitos(x.telefono)}">Escribió ${n} veces · ver cliente</button>`);
+  });
+}
+new MutationObserver(() => queueMicrotask(marcarClientes)).observe(document.getElementById("contenido"), { childList: true });
+document.addEventListener("click", (e) => { const c = e.target.closest("[data-cliente]"); if (c) { e.stopPropagation(); fichaCliente(c.dataset.cliente); } }, true);
+
+// ---- 6. Referencias de mercado ------------------------------------------------------
+function cajaReferencias(u, id) {
+  if (!u || u.publicacion === "sold") return "";
+  const rs = (datosP().referencias || []).filter((r) => r.asset_id === id), precio = u.precio_lista || (rcDe(id).en_sitio || {}).precio;
+  const prom = rs.length ? rs.reduce((a, r) => a + +r.precio, 0) / rs.length : 0, dif = prom && precio ? (precio - prom) / prom * 100 : null;
+  return `<div class="blq"><h4>Precio de mercado ${rs.length ? `<span class="lp-n">${rs.length} referencia${rs.length > 1 ? "s" : ""}</span>` : ""}</h4>
+    ${rs.length ? `<div class="ref-res"><div><small>Promedio de lo visto</small><b>${mxn(prom)}</b></div><div><small>Nuestro precio</small><b>${precio ? mxn(precio) : "—"}</b></div>
+      <div><small>Diferencia</small><b class="${dif > 0 ? "neg" : "pos"}">${dif == null ? "—" : (dif > 0 ? "+" : "") + Math.round(dif) + " %"}</b></div></div>
+      <div class="lista3">${rs.map((r) => fila3({ ic: "i-etiqueta", t: `${mxn(r.precio)} · ${r.fuente}`, s: [r.descripcion, r.anio, r.horometro ? new Intl.NumberFormat("es-MX").format(r.horometro) + " h" : "", r.firma, fecha(r.fecha)].filter(Boolean).join(" · "),
+        r: `${r.liga ? `<a class="btn btn-cl btn-sm" href="${esc(r.liga)}" target="_blank" rel="noopener">Ver</a>` : ""}<button class="btn btn-cl btn-sm" data-accion="ref_quitar" data-id="${r.id}">Quitar</button>` })).join("")}</div>`
+      : `<p class="sin" style="margin-bottom:8px">Anota precios de grúas parecidas que veas en Marketplace, Mercado Libre u otros sitios: sirven para defender el precio con el vendedor y con el comprador.</p>`}
+    <div class="acciones"><button class="btn btn-cl btn-sm" data-accion="ref_agregar" data-id="${id}">Agregar referencia</button></div></div>`;
+}
+
+// ---- 7. Panel como app (manifiesto e íconos) ---------------------------------------
+(function () {
+  const h = document.head, add = (tag, at) => { const e = document.createElement(tag); Object.entries(at).forEach(([k, v]) => e.setAttribute(k, v)); h.appendChild(e); };
+  if (!h.querySelector('link[rel="manifest"]')) add("link", { rel: "manifest", href: "/panel/manifest.webmanifest" });
+  add("meta", { name: "apple-mobile-web-app-capable", content: "yes" }); add("meta", { name: "mobile-web-app-capable", content: "yes" });
+  add("meta", { name: "apple-mobile-web-app-title", content: "GrúaXpert" }); add("meta", { name: "apple-mobile-web-app-status-bar-style", content: "default" });
+  if (!h.querySelector('link[rel="apple-touch-icon"]')) add("link", { rel: "apple-touch-icon", href: "/assets/img/icono-180.png" });
+})();
+
+// ---- 8. Exportar a Excel (CSV que abre Excel) ---------------------------------------
+function exportar(que) {
+  const d = datosP(), csv = (filas) => "﻿" + filas.map((f) => f.map((c) => { const s = c == null ? "" : String(c); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; }).join(",")).join("\r\n");
+  const T = {
+    inventario: ["inventario", [["Folio", "Grúa", "Tipo", "Capacidad (t)", "Ciudad", "Estado", "Precio de lista", "Neto del vendedor", "Vendedor", "Teléfono", "Origen", "Interesados", "Ofertas", "Documentos pendientes"]]
+      .concat((d.unidades || []).map((u) => { const r = rcDe(u.id); return [u.folio, u.nombre, FAMILIA[u.familia] || "", u.capacidad_t, u.ciudad, estadoU(u, r.asset_id ? r : null), u.precio_lista || (r.en_sitio || {}).precio || "",
+        r.neto_acordado || r.neto_pedido || "", r.vendedor || "", r.telefono || "", r.origen || "", u.interesados || 0, u.ofertas || 0, u.documentos_pendientes || 0]; }))],
+    interesados: ["interesados", [["Cliente", "Contacto", "Empresa", "Teléfono", "RFC", "Grúa", "Folio", "Estado", "Visita", "Canal", "Ofertas", "Registrado"]]
+      .concat((d.visitas || []).map((v) => [v.cliente, v.contacto, v.empresa, v.telefono, v.rfc, v.nombre_unidad, v.unidad, v.estado ? estadoVisita(v.estado) : "Interesado", v.agendada ? fecha(v.agendada, true) : "", v.canal, v.ofertas || 0, fecha(v.creado)]))],
+    operaciones: ["operaciones", [["Folio", "Grúa", "Comprador", "Estado", "Precio", "Cobrado", "Pagado al vendedor", "En resguardo", "Apartado", "Ganancia esperada", "Ganancia real", "Abierta", "Cerrada", "Entregada", "Garantía hasta", "Antilavado: faltan", "Aviso SAT"]]
+      .concat((d.operaciones || []).map((o) => [o.folio, o.nombre_unidad, o.comprador, estadoOp(o.estado), o.monto, o.recibido, o.pagado_vendedor, o.dinero_en_resguardo, o.apartado, o.margen_esperado, o.margen,
+        o.abierta ? fecha(o.abierta) : "", o.cerrada ? fecha(o.cerrada) : "", o.entregada ? fecha(o.entregada) : "", o.garantia_hasta ? fecha(o.garantia_hasta) : "", pldFaltan(o), (o.pld || {}).aviso_folio || ""]))],
+    solicitudes: ["solicitudes", [["Nombre", "Teléfono", "Tipo", "Mensaje", "Recibida", "Contestada"]]
+      .concat((d.bandeja || []).filter((x) => !x.spam).map((x) => [x.nombre, x.telefono, TIPO[x.tipo] || x.tipo, x.mensaje, fecha(x.recibida, true), x.atendida ? "Sí" : "No"]))],
+  };
+  const [nombre, filas] = T[que], b = new Blob([csv(filas)], { type: "text/csv;charset=utf-8" }), a = document.createElement("a");
+  a.href = URL.createObjectURL(b); a.download = `gruaxpert-${nombre}-${hoyLocal()}.csv`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  avisar(`Listo: ${filas.length - 1} renglones. Se abre en Excel.`);
+}
+
+// ---- 9. Meta del mes ------------------------------------------------------------------
+function cajaMeta(d) {
+  const aj = d.ajustes || {}, mv = +aj.meta_ventas || 0, mg = +aj.meta_ganancia || 0, mes = hoyLocal().slice(0, 7);
+  const vendidas = (d.operaciones || []).filter((o) => String(o.cerrada || "").slice(0, 7) === mes && o.estado === "post_sale"), gan = vendidas.reduce((a, o) => a + (+o.margen || 0), 0);
+  const nombreMes = new Date().toLocaleDateString("es-MX", { month: "long" }), dia = new Date().getDate(), finMes = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
+  if (!mv && !mg) return `<div class="caja"><div class="caja-cab"><div><h3>Meta de ${nombreMes}</h3><p class="sub3">Pon cuántas grúas y cuánta ganancia quieres este mes; aquí ves el avance.</p></div></div><div class="acciones"><button class="btn btn-cl btn-sm" data-accion="metas" data-id="x">Poner la meta</button></div></div>`;
+  const barra = (t, v, m, f) => m ? `<div class="meta-f"><div class="meta-t"><span>${t}</span><b>${f(v)} de ${f(m)}</b></div><div class="meta-b"><i style="width:${Math.min(100, Math.round(v / m * 100))}%"></i><em style="left:${Math.round(dia / finMes * 100)}%"></em></div></div>` : "";
+  return `<div class="caja"><div class="caja-cab"><div><h3>Meta de ${nombreMes}</h3><p class="sub3">La raya marca dónde deberías ir hoy (día ${dia} de ${finMes}).</p></div><button class="lnk" data-accion="metas" data-id="x">Cambiar</button></div>
+    ${barra("Grúas vendidas", vendidas.length, mv, String)}${barra("Ganancia", gan, mg, mxnCorto)}</div>`;
+}
+
+// ---- Enganches en el armado y en el expediente ----------------------------------------
+ganchosH.push((h) => h.replace(/(data-panel="unidades">)/, `$1<div class="barra-acciones" style="margin:0 0 14px"><button class="btn btn-cl btn-sm" data-accion="catalogo" data-id="x">Catálogo en PDF</button><button class="btn btn-cl btn-sm" data-accion="exportar" data-id="inventario">Exportar a Excel</button></div>`));
+ganchosH.push((h) => h.replace(/(data-panel="interesados">)/, `$1<div class="barra-acciones" style="margin:0 0 14px"><button class="btn btn-cl btn-sm" data-accion="pegar" data-id="x">Pegar un chat de WhatsApp</button><button class="btn btn-cl btn-sm" data-accion="exportar" data-id="interesados">Exportar a Excel</button></div>`));
+ganchosH.push((h) => h.replace(/(data-panel="bandeja">)/, `$1<div class="barra-acciones" style="margin:0 0 14px"><button class="btn btn-cl btn-sm" data-accion="pegar" data-id="x">Pegar un chat de WhatsApp</button><button class="btn btn-cl btn-sm" data-accion="exportar" data-id="solicitudes">Exportar a Excel</button></div>`));
+Object.assign(ACCIONES, {
+  ofrecer: (id) => ofrecer(id),
+  catalogo: () => catalogo(),
+  pegar: () => pegarChat(),
+  cliente: (tel) => fichaCliente(tel),
+  exportar: (que) => exportar(que),
+  ref_agregar: (id) => hoja({ titulo: "Referencia de mercado", nota: "Una grúa parecida que viste a la venta. Queda en el expediente para comparar el precio.",
+    campos: [{ nombre: "p_fuente", etiqueta: "Dónde la viste", tipo: "select", requerido: true, valor: "Marketplace", opciones: ["Marketplace", "Mercado Libre", "Machinery Trader", "Otro sitio", "Un conocido"].map((t) => ({ v: t, t })) },
+      { nombre: "p_precio", etiqueta: "Precio que pedían", tipo: "dinero", requerido: true }, { nombre: "p_descripcion", etiqueta: "Cuál era (marca, modelo, ciudad)" },
+      { nombre: "p_anio", etiqueta: "Año", tipo: "tel" }, { nombre: "p_horometro", etiqueta: "Horómetro", tipo: "tel" }, { nombre: "p_liga", etiqueta: "Liga del anuncio" }],
+    boton: "Guardar", enviar: async (v, k) => { await comando("referencia_agregar", { p_asset_id: id, ...v, p_anio: +v.p_anio || null, p_horometro: +String(v.p_horometro || "").replace(/\D/g, "") || null, p_firma: firma() }, k); return "Referencia guardada."; } }),
+  ref_quitar: async (id, el) => { if (el) el.disabled = true; try { await comando("referencia_quitar", { p_referencia_id: id }, llaveNueva()); avisar("Referencia quitada."); await cargar(); } catch (e) { avisar(e.message); if (el) el.disabled = false; } },
+  metas: () => { const aj = datosP().ajustes || {}; hoja({ titulo: "Meta del mes", nota: "Grúas vendidas y ganancia que quieres este mes. Pon 0 para no medir una de las dos.",
+    campos: [{ nombre: "v", etiqueta: "Grúas vendidas", tipo: "tel", requerido: true, valor: aj.meta_ventas || "0" }, { nombre: "g", etiqueta: "Ganancia, en pesos", tipo: "dinero", valor: +aj.meta_ganancia || "" }],
+    boton: "Guardar", enviar: async (v) => { await comando("ajuste_guardar", { p_clave: "meta_ventas", p_valor: String(v.v || "0").replace(/\D/g, "") || "0" }, llaveNueva());
+      await comando("ajuste_guardar", { p_clave: "meta_ganancia", p_valor: String(v.g || "0").replace(/\D/g, "") || "0" }, llaveNueva()); return "Meta guardada."; } }); },
+});
+ACC_PALETA.splice(3, 0, ["Pegar un chat de WhatsApp", "pegar"], ["Catálogo en PDF", "catalogo"]);
+
+function activarAcciones() {
+  document.querySelectorAll("#contenido [data-accion]").forEach((el) => el.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    const f = ACCIONES[el.dataset.accion]; if (f) f(el.dataset.id, el);
+  }));
+}
+
+// ---- Expediente de una operación -----------------------------------
+const PASO_FORM = {
+  registrar_apartado: (e, p) => ({ titulo: "Registrar apartado", nota: "2 % del precio, mínimo $30,000. Se devuelve según el contrato; no se aplica al precio.",
+    campos: [{ nombre: "p_monto", etiqueta: "Monto recibido", tipo: "dinero", requerido: true, valor: p.sugerido && p.sugerido.p_monto },
+      { nombre: "p_metodo", etiqueta: "Forma de pago", tipo: "select", requerido: true, valor: "transferencia", opciones: [{ v: "transferencia", t: "Transferencia" }, { v: "cheque", t: "Cheque" }] },
+      { nombre: "p_referencia", etiqueta: "Referencia del depósito", requerido: true }],
+    enviar: (v, k) => comando("registrar_apartado", { p_deal_id: e.id, ...v }, k) }),
+  set_buyer_profile: (e) => ({ titulo: "Uso que le dará el comprador", nota: "Define si aplica la protección al consumidor.",
+    campos: [{ nombre: "p_use", etiqueta: "Uso", tipo: "select", requerido: true, opciones: opciones(USOS) }],
+    enviar: (v, k) => comando("set_buyer_profile", { p_deal_id: e.id, p_use: v.p_use, p_is_leasing: false, p_user_org_id: null }, k) }),
+  approve_consumer_case: (e) => ({ titulo: "Aprobar venta a consumidor final", nota: "Aplica la garantía mínima de 90 días de la ley. Sólo Dirección.",
+    campos: [], enviar: (v, k) => comando("approve_consumer_case", { p_deal_id: e.id }, k) }),
+  resolver_siniestro: (e, p) => ({ titulo: "Resolver el siniestro", nota: esc(p.detalle || ""),
+    campos: [{ nombre: "p_resolucion", etiqueta: "Cómo quedó", tipo: "select", requerido: true, valor: "sin_dano", opciones: [
+        { v: "sin_dano", t: "Sin daño que afecte la venta" }, { v: "reparado", t: "Reparada (con inspección especializada nueva)" },
+        { v: "perdida_total", t: "Pérdida total: se cancela y se devuelve todo" }] },
+      { nombre: "p_nota", etiqueta: "Dictamen o cómo se resolvió", tipo: "texto_largo", requerido: true }],
+    enviar: (v, k) => comando("resolver_siniestro", { p_siniestro_id: p.id, ...v }, k) }),
+  schedule_inspection: (e) => { const ins = (ultimo.datos && ultimo.datos.inspectores) || [];
+    return { titulo: "Agendar la revisión en sitio", nota: `${esc(e.unidad.nombre)} salió en vitrina: antes de cobrar el precio se revisa en sitio. Le aparece al inspector en su app.`,
+      campos: [{ nombre: "p_inspector_id", etiqueta: "Quién la hace", tipo: "select", requerido: true, valor: ins[0] && ins[0].id,
+        opciones: ins.map((x) => ({ v: x.id, t: `${x.nombre} · ${x.rol}` })) }],
+      enviar: (v, k) => comando("schedule_inspection", { p_asset_id: e.unidad.id, p_inspector_id: v.p_inspector_id, p_type: "gx_standard" }, k) }; },
+  registrar_inspeccion_especializada: (e) => ({ titulo: "Inspección especializada", nota: "Va después del apartado y antes de cobrar el precio.",
+    campos: [{ nombre: "p_aprobada", etiqueta: "Resultado", tipo: "sino", si: "Aprobada", no: "Con hallazgo", valor: true },
+      { nombre: "p_reporte", etiqueta: "Referencia del reporte", requerido: true }, { nombre: "p_costo", etiqueta: "Costo de la inspección", tipo: "dinero" },
+      { nombre: "p_paga", etiqueta: "Quién la paga", tipo: "select", valor: "gx_sponsored", opciones: [{ v: "gx_sponsored", t: "GrúaXpert" }, { v: "seller_paid", t: "El vendedor" }, { v: "credited_at_closing", t: "Se acredita al cierre" }] },
+      { nombre: "p_hallazgo", etiqueta: "Hallazgo (si no se aprueba)", tipo: "texto_largo" }],
+    enviar: (v, k) => comando("registrar_inspeccion_especializada", { p_deal_id: e.id, ...v, p_costo: v.p_costo || 0 }, k) }),
+  record_due_diligence: (e, p) => ({ titulo: "Papeles de cierre", nota: "Consultas con menos de 72 horas al momento de comprar.",
+    campos: (p.faltan || []).map((f) => ({ nombre: f, etiqueta: FUENTES[f] || f, tipo: "select", requerido: true, valor: "passed",
+      opciones: [{ v: "passed", t: "Revisado: en orden" }, { v: "not_applicable", t: "No aplica" }, { v: "failed", t: "Con problema" }] }))
+      .concat([{ nombre: "_ref", etiqueta: "Referencia de las consultas", requerido: true }]),
+    enviar: async (v, k) => { for (const f of p.faltan || []) await comando("record_due_diligence",
+      { p_asset_id: e.unidad.id, p_stage: "close", p_source: f, p_result: v[f], p_reference: v._ref, p_notes: null }, k + ":" + f); } }),
+  record_buyer_advance: (e, p) => ({ titulo: "Pago del comprador", nota: "Precio con su factura de anticipo, antes de comprar al vendedor.",
+    campos: [{ nombre: "p_amount", etiqueta: "Monto recibido", tipo: "dinero", requerido: true, valor: p.sugerido && p.sugerido.p_amount },
+      { nombre: "p_cfdi_uuid", etiqueta: "Folio fiscal de la factura de anticipo", requerido: true }, { nombre: "p_reference", etiqueta: "Referencia del pago", requerido: true }],
+    enviar: (v, k) => comando("record_buyer_advance", { p_deal_id: e.id, ...v }, k) }),
+  registrar_seguro_custodia: (e) => ({ titulo: "Seguro de custodia", campos: [{ nombre: "p_poliza", etiqueta: "Número de póliza", requerido: true }],
+    enviar: (v, k) => comando("registrar_seguro_custodia", { p_deal_id: e.id, ...v }, k) }),
+  purchase_from_owner: (e, p) => ({ titulo: "Comprar al vendedor", nota: "La base revisa inspección, papeles, pago del comprador y factura de anticipo antes de dejar pagar.",
+    campos: [{ nombre: "p_amount", etiqueta: "Monto a pagar al vendedor", tipo: "dinero", requerido: true, valor: p.sugerido && p.sugerido.p_amount },
+      { nombre: "p_cfdi_uuid", etiqueta: "Folio fiscal de la factura del vendedor", requerido: true }],
+    enviar: (v, k) => comando("purchase_from_owner", { p_deal_id: e.id, ...v }, k) }),
+  set_buyer_contract: (e) => ({ titulo: "Contrato firmado", campos: [{ nombre: "p_version", etiqueta: "Versión del contrato", requerido: true, valor: "GX-COMPRAVENTA-1.0" },
+      { nombre: "p_bundle_hash", etiqueta: "Huella del expediente firmado", requerido: true }],
+    enviar: (v, k) => comando("set_buyer_contract", { p_deal_id: e.id, ...v }, k) }),
+  close_deal: (e, p) => ({ titulo: "Factura de venta y cierre", nota: `Por ${mxn(e.precio)} más IVA, a nombre de ${esc(e.comprador.razon_social || "")}.`,
+    campos: [{ nombre: "p_cfdi_uuid", etiqueta: "Folio fiscal de la factura de venta", requerido: true }],
+    enviar: (v, k) => comando("close_deal", { p_deal_id: e.id, p_amount: e.precio, ...v }, k) }),
+  record_delivery: (e) => ({ titulo: "Entrega", nota: "Desde hoy corre la garantía.", campos: [{ nombre: "p_at", etiqueta: "Fecha de entrega", tipo: "fecha", requerido: true, valor: hoyLocal() }],
+    enviar: (v, k) => comando("record_delivery", { p_deal_id: e.id, p_at: new Date(v.p_at + "T12:00:00").toISOString() }, k) }),
+  liquidar_apartado: (e, p) => ({ titulo: "Devolver el apartado", nota: `Apartado por devolver: <b>${mxn(e.libro.apartado_por_liquidar)}</b>.`,
+    campos: [{ nombre: "p_caso", etiqueta: "Caso", tipo: "select", requerido: true, valor: (p.sugerido && p.sugerido.p_caso) || "closed_and_delivered", opciones: opciones(CASOS) },
+      { nombre: "p_costo_retenido", etiqueta: "Costo documentado que se retiene", tipo: "dinero", ayuda: "Sólo si el comprador se retiró sin causa." },
+      { nombre: "p_reference", etiqueta: "Referencia de la devolución", requerido: true }],
+    enviar: (v, k) => comando("liquidar_apartado", { p_deal_id: e.id, p_caso: v.p_caso, p_costo_retenido: v.p_costo_retenido || 0, p_method: "transferencia", p_reference: v.p_reference }, k) }),
+  liberar_retencion: (e) => ({ titulo: "Liberar la retención al vendedor", campos: [{ nombre: "p_referencia", etiqueta: "Referencia del pago", requerido: true }],
+    enviar: (v, k) => comando("liberar_retencion", { p_deal_id: e.id, ...v }, k) }),
+};
+
+// ---- Revisión en sitio de una unidad --------------------------------
+const SEVERIDAD = { info: "Informativo", observation: "Observación", fix: "Requiere corrección", blocking: "Bloquea" };
+// La familia de una unidad del expediente o la revisión: la trae la unidad o la lista de unidades.
+const famUnidad = (u) => (u && u.familia) || (((ultimo && ultimo.datos && ultimo.datos.unidades) || []).find((x) => x.folio === (u && u.folio)) || {}).familia || "";
+// Lo que capturó el inspector, como se lee: Sí/No, montos con $, horas con h.
+function valorLegible(q) {
+  const v = String(q.valor).trim();
+  if (/^(true|s[ií])$/i.test(v)) return "Sí";
+  if (/^(false|no)$/i.test(v)) return "No";
+  const n = Number(v.replace(/,/g, ""));
+  if (v !== "" && Number.isFinite(n)) {
+    if (/valor|value|precio|price/i.test(q.k || "")) return mxn(n);
+    const u = q.u || (/hour|horom/i.test(q.k || "") ? "h" : "");
+    return new Intl.NumberFormat("es-MX").format(n) + (u ? " " + u : "");
+  }
+  return v.charAt(0).toUpperCase() + v.slice(1);
+}
+async function abrirRevision(id) {
+  vista.revision = id;
+  const r = await comando("revision_unidad", { p_asset_id: id });
+  const hs = r.hallazgos || [], abiertos = hs.filter((h) => h.estado === "open" || h.estado === "in_correction");
+  let h = `<div class="barra-acciones" style="margin-top:18px"><button class="btn btn-cl btn-sm" id="volver">← Volver</button></div>
+    <section class="oscura aparece" style="margin-top:14px" data-fam="${esc(famUnidad(r.unidad))}">${heroe({ pre: `Revisión ${fol(r.folio)} · protocolo ${esc(r.protocolo || "")}`,
+      titulo: esc(r.unidad.nombre), meta: `${fol(r.unidad.folio)}${r.inspector ? " · " + esc(r.inspector) : ""}${r.enviada ? " · " + fecha(r.enviada, true) : ""}`,
+      chip: `<span class="chip ${r.estado === "approved" ? "ok" : r.estado === "findings" ? "alta" : "yl"}">${esc(mayus(estadoRevision({ ...r, enviada: r.enviada })))}</span>`, fam: famUnidad(r.unidad) })}
+      <div class="cifras">
+        <div class="cifra"><small>Horómetro medido</small><b>${r.horometro != null ? new Intl.NumberFormat("es-MX").format(r.horometro) + " h" : "—"}</b></div>
+        <div class="cifra"><small>Vigente hasta</small><b>${r.vigente_hasta ? fecha(r.vigente_hasta) : "—"}</b></div>
+        <div class="cifra"><small>Hallazgos abiertos</small><b>${abiertos.length}</b></div>
+      </div></section>`;
+  if (hs.length) h += `<section class="sec"><h2>Hallazgos</h2><div class="pieza"><div class="lista">${hs.map((x) =>
+    fila(esc(x.texto), `${esc(SEVERIDAD[x.severidad] || x.severidad)}${x.requisito ? " · " + esc(x.requisito) : ""}${x.nota ? ` · Resuelto: ${esc(x.nota)}` : ""}`,
+      x.estado === "open" || x.estado === "in_correction"
+        ? `<span class="chip ${x.bloquea ? "alta" : "yl"}">${x.bloquea ? "Bloquea" : "Abierto"}</span><button class="btn btn-cl btn-sm" data-accion="resolver" data-id="${x.id}">Resolver</button>`
+        : `<span class="chip ok">Resuelto</span>`)).join("")}</div></div></section>`;
+  h += `<section class="sec"><h2>Resultados por módulo</h2><div class="rejilla">${(r.modulos || []).map((m) => `
+    <div class="pieza aparece"><p class="pre">Módulo ${esc(m.m)}</p><h3 style="margin-top:4px;font-size:19px">${esc(m.t)}</h3>
+      <div class="lista">${(m.reqs || []).map((q) => fila(esc(q.d),
+        `${q.valor != null ? esc(valorLegible(q)) : "Sin respuesta"}${q.nota ? " · " + esc(q.nota) : ""}`,
+        (q.fotos || []).map((f, i) => `<button class="btn btn-cl btn-sm" data-accion="ver_foto" data-id="${esc(f)}">Foto ${i + 1}</button>`).join(""))).join("")}</div></div>`).join("")}</div></section>`;
+  $("#entrada").classList.add("oculto"); $("#panel").classList.remove("oculto");
+  enLienzo(h, "unidades", "Revisión en sitio", r.unidad.nombre + " · " + (r.folio || ""));
+  $("#volver").addEventListener("click", () => { vista.revision = null; vista.pestana = "unidades"; vista.elegida = true; pintar(ultimo); });
+  activarAcciones();
+}
+
+async function abrirExpediente(id) {
+  vista.expediente = id;
+  const e = await comando("expediente_operacion", { p_deal_id: id });
+  e.unidad.id = e.unidad.id || (ultimo && ((ultimo.datos.unidades || []).find((u) => u.folio === e.unidad.folio) || {}).id);
+  const pasos = e.pasos || [];
+  const i = pasos.findIndex((x) => !x.listo);
+  let h = `<div class="barra-acciones" style="margin-top:18px"><button class="btn btn-cl btn-sm" id="volver">← Volver</button></div>
+    <section class="oscura aparece" style="margin-top:14px" data-fam="${esc(famUnidad(e.unidad))}">${heroe({ pre: `Operación ${fol(e.folio)}`, titulo: esc(e.unidad.nombre),
+      meta: `${esc(e.comprador.razon_social || "")}${e.comprador.rfc ? " · " + esc(e.comprador.rfc) : ""}`, chip: `<span class="chip yl">${esc(estadoOp(e.estado))}</span>`,
+      fam: famUnidad(e.unidad), hechos: pasos.filter((x) => x.listo).length, total: pasos.length, texto: "pasos" })}
+      <div class="cifras">
+        <div class="cifra grande"><small>Precio</small><b>${mxn(e.precio)}</b></div>
+        <div class="cifra"><small>Cobrado</small><b>${mxn(e.libro.cobrado)}</b></div>
+        <div class="cifra"><small>Apartado${e.libro.apartado_devuelto ? " devuelto" : ""}</small><b>${mxn(e.libro.apartado_devuelto || e.libro.apartado)}</b></div>
+        ${e.neto_vendedor != null ? `<div class="cifra"><small>Neto vendedor</small><b>${mxn(e.neto_vendedor)}</b></div>` : ""}
+        ${e.libro.en_resguardo ? `<div class="cifra"><small>Dinero del cliente en resguardo</small><b>${mxn(e.libro.en_resguardo)}</b></div>` : ""}
+      </div></section>
+    <section class="sec"><h2>Pasos de la venta</h2><div class="pieza">${pasos.map((p, k) => `
+      <div class="paso ${p.listo ? "listo" : k === i ? "ahora" : ""}"><span class="pt">${p.listo ? "✓" : k + 1}</span>
+        <div class="t"><b>${esc(p.titulo)}</b><span>${esc(p.detalle || "")}</span>${p.listo ? "" : `<em>${esc(p.quien || "")}</em>`}</div>
+        ${!p.listo && e.viva && PASO_FORM[p.comando] ? `<button class="btn ${k === i ? "btn-yl" : "btn-cl"} btn-sm" data-paso="${k}">${k === i ? "Hacer" : "Registrar"}</button>` : ""}
+      </div>`).join("")}</div></section>
+    ${casosEspeciales(e)}
+    ${e.puede_cancelar ? `<section class="sec"><button class="btn btn-peligro btn-sm" id="cancelar">Cancelar operación</button></section>` : ""}`;
+  $("#entrada").classList.add("oculto"); $("#panel").classList.remove("oculto");
+  enLienzo(h, "operaciones", "Operación " + (e.folio || ""), e.unidad.nombre + (e.comprador.razon_social ? " · " + e.comprador.razon_social : ""));
+  $("#volver").addEventListener("click", () => { vista.expediente = null; vista.pestana = "operaciones"; vista.elegida = true; pintar(ultimo); });
+  document.querySelectorAll("[data-paso]").forEach((b) => b.addEventListener("click", () => {
+    const p = pasos[Number(b.dataset.paso)], f = PASO_FORM[p.comando](e, p);
+    hoja({ ...f, boton: f.boton || "Guardar", enviar: async (v, k) => { await f.enviar(v, k); return `${p.titulo}: listo.`; } });
+  }));
+  activarCasos(e);
+  const c = $("#cancelar");
+  if (c) c.addEventListener("click", () => hoja({ titulo: "Cancelar operación", peligro: true,
+    nota: "La unidad queda en pausa. Después hay que devolver el dinero del cliente que esté en resguardo.",
+    campos: [{ nombre: "p_motivo", etiqueta: "Motivo", tipo: "texto_largo", requerido: true },
+      { nombre: "p_perdida", etiqueta: "¿Cómo se registra?", tipo: "sino", si: "Cancelada", no: "Perdida", valor: true }],
+    boton: "Cancelar operación", enviar: async (v, k) => { const r = await comando("cancelar_operacion", { p_deal_id: id, p_motivo: v.p_motivo, p_perdida: !v.p_perdida }, k);
+      return r.por_devolver ? `Cancelada. Por devolver: ${mxn(r.por_devolver)}.` : "Operación cancelada."; } }));
+}
+
+// ---- Casos especiales de una operación (0050) --------------------------
+// Movimientos con su forma de pago y quién pagó; y lo que pasa a veces:
+// un pago que rebota, un tercero que paga, una renegociación, el banco
+// del vendedor, un siniestro antes de la entrega.
+const TIPO_MOV = { reservation: "Apartado", deposit: "Depósito", buyer_payment: "Pago del precio",
+  financing_disbursement: "Financiamiento", seller_payment: "Pago al vendedor", cost: "Costo", commission: "Comisión", release: "Liberación" };
+const paso = (e, c) => (e.pasos || []).find((p) => p.clave === c) || {};
+function casosEspeciales(e) {
+  const dir = Boolean(ultimo && ultimo.datos && ultimo.datos.soy_direccion) || e.neto_vendedor != null, movs = e.movimientos || [], acc = [];
+  const cobros = movs.filter((m) => ["reservation", "deposit", "buyer_payment", "financing_disbursement"].includes(m.tipo) && !m.rebotado && !Number(m.devuelto));
+  const sinAbierto = (e.siniestros || []).some((x) => x.estado === "abierto"), entregada = paso(e, "entrega").listo;
+  if (e.viva && dir && cobros.length && !paso(e, "factura").listo) acc.push(`<button class="btn btn-cl btn-sm" data-caso="rebote">Un pago rebotó</button>`);
+  if (e.viva && dir && !paso(e, "anticipo").listo) acc.push(`<button class="btn btn-cl btn-sm" data-caso="tercero">Pagó un tercero</button>`);
+  if (e.viva && dir && !Number(e.libro.cobrado) && !paso(e, "compra").listo) acc.push(`<button class="btn btn-cl btn-sm" data-caso="renegociar">Renegociar el precio</button>`);
+  if (e.viva && dir && paso(e, "anticipo").listo && !paso(e, "compra").listo) acc.push(`<button class="btn btn-cl btn-sm" data-caso="acreedor">Pagar al banco del vendedor</button>`);
+  if (e.viva && !entregada && !sinAbierto) acc.push(`<button class="btn btn-cl btn-sm" data-caso="siniestro">Registrar un siniestro</button>`);
+  if (e.puede_renunciar) acc.push(`<button class="btn btn-cl btn-sm" data-caso="renuncia">El comprador renuncia a la inspección completa</button>`);
+  let h = "";
+  if (movs.length) h += `<section class="sec"><h2>Movimientos</h2><div class="pieza"><div class="lista">${movs.map((m) =>
+    fila(esc(m.tipo === "seller_payment" && String(m.referencia || "").startsWith("Pago al acreedor") ? "Pago al banco del vendedor" : (TIPO_MOV[m.tipo] || m.tipo)), `${fecha(m.fecha, true)}${m.metodo ? " · " + esc(m.metodo) : ""}${m.pagador ? " · pagó " + esc(m.pagador) : ""}${m.referencia ? " · " + esc(m.referencia) : ""}`,
+      `<div class="monto">${mxn(m.monto)}</div>${m.rebotado ? `<span class="chip alta">Rebotó</span>` : Number(m.devuelto) ? `<span class="chip">Devuelto ${mxn(m.devuelto)}</span>` : ""}`)).join("")}</div></div></section>`;
+  if ((e.renegociaciones || []).length) h += `<section class="sec"><h2>Renegociaciones</h2><div class="pieza"><div class="lista">${e.renegociaciones.map((r) =>
+    fila(`${mxn(r.antes)} → ${mxn(r.nuevo)}`, `${fecha(r.fecha, true)} · ${esc(r.motivo)}`)).join("")}</div></div></section>`;
+  if ((e.siniestros || []).some((x) => x.estado !== "abierto")) h += `<section class="sec"><h2>Siniestros resueltos</h2><div class="pieza"><div class="lista">${e.siniestros.filter((x) => x.estado !== "abierto").map((x) =>
+    fila(esc(x.descripcion), `${fecha(x.fecha, true)} · ${esc({ sin_dano: "Sin daño", reparado: "Reparada", perdida_total: "Pérdida total" }[x.resolucion] || "")} · ${esc(x.nota || "")}`)).join("")}</div></div></section>`;
+  if (acc.length) h += `<section class="sec"><h2>Si pasa algo</h2><div class="acciones">${acc.join("")}</div></section>`;
+  return h;
+}
+function activarCasos(e) {
+  const movs = e.movimientos || [];
+  const FORMS = {
+    rebote: () => ({ titulo: "Un pago rebotó", nota: "Cheque sin fondos o transferencia devuelta. Si es el apartado, la unidad deja de estar apartada hasta que lo reponga; si es el precio, su factura de anticipo se cancela.",
+      campos: [{ nombre: "p_payment_id", etiqueta: "¿Cuál pago?", tipo: "select", requerido: true,
+          opciones: movs.filter((m) => ["reservation", "deposit", "buyer_payment", "financing_disbursement"].includes(m.tipo) && !m.rebotado && !Number(m.devuelto))
+            .map((m) => ({ v: m.id, t: `${TIPO_MOV[m.tipo]} · ${mxn(m.monto)} · ${fecha(m.fecha)}` })) },
+        { nombre: "p_motivo", etiqueta: "Qué pasó", tipo: "texto_largo", requerido: true }],
+      enviar: (v, k) => comando("registrar_rebote", v, k), listo: "Rebote registrado." }),
+    tercero: () => ({ titulo: "Pagó un tercero por el comprador", nota: "Sólo su financiera, su arrendadora, una empresa de su grupo o un socio. La factura sigue a nombre del comprador. GrúaXpert no recibe efectivo.",
+      campos: [{ nombre: "p_tipo", etiqueta: "¿Qué pagó?", tipo: "select", requerido: true, valor: "precio", opciones: [{ v: "apartado", t: "El apartado" }, { v: "precio", t: "Parte del precio" }, { v: "financiamiento", t: "El financiamiento (financiera o arrendadora)" }] },
+        { nombre: "p_monto", etiqueta: "Monto", tipo: "dinero", requerido: true },
+        { nombre: "p_razon_social", etiqueta: "Razón social de quien pagó", requerido: true },
+        { nombre: "p_rfc", etiqueta: "RFC de quien pagó", requerido: true },
+        { nombre: "p_relacion", etiqueta: "Relación con el comprador", tipo: "select", requerido: true, valor: "financiera", opciones: [{ v: "financiera", t: "Su financiera" }, { v: "arrendadora", t: "Su arrendadora" }, { v: "empresa_del_grupo", t: "Empresa de su grupo" }, { v: "socio_o_accionista", t: "Socio o accionista" }] },
+        { nombre: "p_referencia", etiqueta: "Referencia de la transferencia", requerido: true },
+        { nombre: "p_cfdi_uuid", etiqueta: "Folio fiscal de la factura de anticipo (si es precio)" }],
+      enviar: (v, k) => comando("registrar_pago_de_tercero", { p_deal_id: e.id, ...v, p_cfdi_uuid: v.p_cfdi_uuid || null }, k), listo: "Pago registrado con quién lo hizo." }),
+    renegociar: () => ({ titulo: "Renegociar el precio", nota: `Hoy: ${mxn(e.precio)}. Sólo hacia abajo y antes de cobrar el precio. Si queda debajo del mínimo, primero el vendedor firma un neto menor.`,
+      campos: [{ nombre: "p_nuevo_precio", etiqueta: "Precio nuevo", tipo: "dinero", requerido: true },
+        { nombre: "p_motivo", etiqueta: "Qué hallazgo y qué se acordó", tipo: "texto_largo", requerido: true }],
+      enviar: (v, k) => comando("renegociar_precio", { p_deal_id: e.id, ...v }, k), listo: "Precio renegociado." }),
+    acreedor: () => ({ titulo: "Pagar al banco del vendedor", nota: "Cuando la grúa está en garantía: parte del neto va directo al banco contra su carta de saldo. Después Documental registra la liberación del gravamen.",
+      campos: [{ nombre: "p_razon_social", etiqueta: "Banco o financiera", requerido: true }, { nombre: "p_rfc", etiqueta: "RFC", requerido: true },
+        { nombre: "p_monto", etiqueta: "Monto según la carta de saldo", tipo: "dinero", requerido: true },
+        { nombre: "p_carta", etiqueta: "Folio de la carta de saldo", requerido: true }],
+      enviar: (v, k) => comando("pagar_acreedor", { p_deal_id: e.id, ...v }, k), listo: "Pago al banco registrado." }),
+    renuncia: () => ({ titulo: "Renuncia a la inspección completa", nota: "Sólo con tu aprobación, caso por caso. El comprador la pide por escrito y firmada; sin inspección no hay hallazgo que le devuelva el apartado.",
+      campos: [{ nombre: "p_motivo", etiqueta: "Por qué la aceptas", tipo: "texto_largo", requerido: true },
+        { nombre: "p_firma", etiqueta: "Referencia del escrito firmado por el comprador", requerido: true }],
+      enviar: (v, k) => comando("renunciar_inspeccion_completa", { p_deal_id: e.id, ...v }, k), listo: "Renuncia registrada." }),
+    siniestro: () => ({ titulo: "Registrar un siniestro", nota: "Golpe, robo de piezas o daño antes de la entrega. Mientras esté abierto no se le paga al vendedor, no se factura ni se entrega.",
+      campos: [{ nombre: "p_descripcion", etiqueta: "Qué pasó, cuándo y dónde", tipo: "texto_largo", requerido: true }],
+      enviar: (v, k) => comando("registrar_siniestro", { p_deal_id: e.id, ...v }, k), listo: "Siniestro registrado." }),
+  };
+  document.querySelectorAll("[data-caso]").forEach((b) => b.addEventListener("click", () => {
+    const f = FORMS[b.dataset.caso]();
+    hoja({ ...f, boton: "Guardar", enviar: async (v, k) => { await f.enviar(v, k); return f.listo; } });
+  }));
+}
+
+// ---- Inspector -----------------------------------------------------
+function vInspector(d, p) {
+  return `<section class="saludo aparece"><h1>Hola, ${esc(primerNombre(p.nombre))}.</h1>
+    <p>Tus revisiones se hacen desde la app del inspector, que funciona aun sin señal.</p></section>
+    <div class="sec"><a class="btn btn-yl" href="/inspect/">Abrir la app del inspector</a></div>`;
+}
+
+// ---- Recuperar la contraseña (12 nov 2026) ---------------------------
+const TEXTOS = {
+  "form-entrar": ["Entra a tu panel", "El avance de tu compra o de tu venta, en un solo lugar."],
+  "form-olvide": ["Cambia tu contraseña", "Te mandamos una liga a tu correo para que pongas una nueva."],
+  "form-nueva":  ["Pon tu contraseña nueva", "Con ella entras desde ahora."],
+};
+function verForm(id) {
+  ["form-entrar", "form-olvide", "form-nueva"].forEach((f) => $("#" + f).classList.toggle("oculto", f !== id));
+  $("#entrada-t").textContent = TEXTOS[id][0]; $("#entrada-sub").textContent = TEXTOS[id][1];
+  $(".puertas").classList.toggle("oculto", id !== "form-entrar");
+}
+const msgEn = (sel, t) => { const e = $(sel); e.textContent = t || ""; e.classList.toggle("oculto", !t); };
+$("#ir-olvide").addEventListener("click", () => {
+  $("#correo-olvide").value = $("#correo").value.trim(); msgEn("#olvide-msg"); msgEn("#olvide-error"); verForm("form-olvide"); $("#correo-olvide").focus();
+});
+$("#ir-entrar").addEventListener("click", () => { verForm("form-entrar"); });
+$("#form-olvide").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const b = $("#btn-olvide"); b.disabled = true; b.textContent = "Mandando…"; msgEn("#olvide-msg"); msgEn("#olvide-error");
+  try {
+    const r = await fetch(`${SB}/functions/v1/gx-acceso`, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ correo: $("#correo-olvide").value.trim() }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || "No pudimos mandar el correo. Intenta en unos minutos.");
+    msgEn("#olvide-msg", "Si ese correo tiene acceso, ya te llegó la liga. Revisa también la carpeta de spam; la liga vence en una hora.");
+  } catch (err) { msgEn("#olvide-error", err.message); }
+  finally { b.disabled = false; b.textContent = "Mandarme la liga"; }
+});
+const codigoRec = (location.hash.match(/recuperar=([^&]+)/) || [])[1];
+let sesionRec = null;   // si la clave nueva no pasa, el código ya se usó: se reintenta con esta sesión
+$("#form-nueva").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const c1 = $("#clave-nueva").value, c2 = $("#clave-nueva-2").value;
+  msgEn("#nueva-error");
+  if (c1.length < 8) return msgEn("#nueva-error", "La contraseña necesita al menos 8 caracteres.");
+  if (c1 !== c2) return msgEn("#nueva-error", "Las dos contraseñas no coinciden.");
+  const b = $("#btn-nueva"); b.disabled = true; b.textContent = "Guardando…";
+  try {
+    if (!sesionRec) {
+      const v = await fetch(`${SB}/auth/v1/verify`, { method: "POST", headers: { apikey: PUB, "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "recovery", token_hash: decodeURIComponent(codigoRec || "") }) });
+      const j = await v.json().catch(() => ({}));
+      if (!v.ok || !j.access_token) throw new Error("La liga ya se usó o venció. Pide otra desde «¿Olvidaste tu contraseña?».");
+      sesionRec = { access: j.access_token, refresh: j.refresh_token, vence: Date.now() + ((j.expires_in || 3600) - 60) * 1000 };
+    }
+    const u = await fetch(`${SB}/auth/v1/user`, { method: "PUT",
+      headers: { apikey: PUB, Authorization: "Bearer " + sesionRec.access, "Content-Type": "application/json" }, body: JSON.stringify({ password: c1 }) });
+    const ju = await u.json().catch(() => ({}));
+    if (!u.ok) throw new Error(ju.error_code === "same_password" ? "Es la misma contraseña que ya tenías; elige otra."
+      : ju.error_code === "weak_password" ? "Esa contraseña es muy débil; usa una más larga o con números."
+      : (ju.msg || "No pudimos guardar la contraseña. Intenta de nuevo."));
+    guardar(sesionRec); sesionRec = null;
+    $("#clave-nueva").value = ""; $("#clave-nueva-2").value = "";
+    history.replaceState(null, "", location.pathname + location.search);
+    verForm("form-entrar");
+    await cargar();
+  } catch (err) {
+    if (/ya se usó o venció/.test(err.message)) { history.replaceState(null, "", location.pathname + location.search); }
+    msgEn("#nueva-error", err.message);
+  }
+  finally { b.disabled = false; b.textContent = "Guardar y entrar"; }
+});
+
+// Si la liga se abre en una pestaña donde el panel ya estaba abierto, sólo
+// cambia el #: se recarga para leer el código.
+addEventListener("hashchange", () => { if (/recuperar=/.test(location.hash)) location.reload(); });
+if (codigoRec) { guardar(null); mostrarEntrada(); verForm("form-nueva"); }
+else cargar();
+})();

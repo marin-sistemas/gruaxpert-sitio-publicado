@@ -673,6 +673,226 @@ body.app-interno .marco{max-width:1320px}
 .emb-i i{display:block;height:12px;border-radius:6px;background:var(--azul)}
 .emb-i b{text-align:right;font-size:15px;color:var(--tinta)}
 .sin{color:var(--tinta-3);font-size:14px}
+/* ===== Deploy 103: rediseño claro (riel, lienzo blanco, Hoy con resumen, alertas, agenda, ajustes) ===== */
+body.app-interno{--lienzo-b:#FFFFFF;--tinte:#EEF3FB;--tinte-2:#DCE6F5;--hilo:#E6EAF1;--rojo:#A3141C;--ambar:#7A5A00;--ambar-f:#FFF4CC;--gris-f:#F2F4F8}
+body.app-interno .marco{max-width:1480px;padding-top:12px}
+body.app-interno .btn{border-radius:12px}
+body.app-interno .barra{border-radius:20px}
+.ap3{display:block;margin-top:12px}
+.riel{display:none}
+.lienzo{min-width:0}
+@media (min-width:1080px){
+  body.app-interno #panel>.barra{display:none}
+  body.app-interno .marco{padding:16px 16px 24px}
+  .ap3{display:grid;grid-template-columns:84px minmax(0,1fr);gap:16px;align-items:start;margin-top:0}
+  .riel{display:flex;flex-direction:column;align-items:stretch;gap:4px;position:sticky;top:16px;height:calc(100vh - 32px);padding:10px 0}
+  .lienzo{background:var(--lienzo-b);border-radius:28px;box-shadow:0 1px 2px rgba(12,22,38,.04);padding:22px 30px 40px;min-height:calc(100vh - 32px)}
+  .barra-inf,.subt.sub-m{display:none!important}
+}
+.riel .logo3{display:grid;place-items:center;height:52px;margin-bottom:10px}
+.riel .logo3 img{width:62px;height:auto}
+.riel button{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;border:0;background:none;padding:6px 2px;font-size:11.5px;font-weight:700;color:var(--tinta-3);border-radius:14px}
+.riel button .tile{display:grid;place-items:center;width:46px;height:36px;border-radius:12px;transition:background .2s}
+.riel button svg{width:22px;height:22px;color:#7D8A9C;--icd:#C3CCD8}
+.riel button:hover .tile{background:rgba(255,255,255,.7)}
+.riel button[aria-current="true"]{color:var(--azul)}
+.riel button[aria-current="true"] .tile{background:var(--azul);box-shadow:0 6px 14px rgba(4,53,109,.22)}
+.riel button[aria-current="true"] svg{color:#fff;--icd:var(--amarillo)}
+.riel .pt{position:absolute;top:2px;left:calc(50% + 10px);min-width:18px;height:18px;padding:0 5px;border-radius:6px;background:var(--rojo);color:#fff;font-size:10.5px;line-height:18px;text-align:center}
+.riel .pt.gris{background:#C9D2DE;color:var(--tinta)}
+.riel .abajo{margin-top:auto;display:flex;flex-direction:column;gap:2px}
+.riel .abajo button .tile{height:32px}
+.riel .abajo svg{width:19px;height:19px}
+
+/* Barra superior del lienzo */
+.tope{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;margin-bottom:18px}
+.tope .tit{flex:1 1 220px;min-width:0}
+.tope .tit h1{font-size:24px;line-height:1.15}
+.tope .tit p{font-size:13.5px;color:var(--tinta-3);margin-top:2px}
+.tope .buscador{flex:1 1 300px;max-width:400px;margin:0}
+.tope .buscador input{padding-right:52px}
+.tope kbd{position:absolute;right:10px;top:50%;transform:translateY(-50%);padding:2px 7px;border:1px solid var(--hilo);border-radius:6px;background:#fff;font:600 11.5px/1.5 'PJS',sans-serif;color:var(--tinta-3);pointer-events:none}
+.tope .pill{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 14px;border:1px solid var(--hilo);border-radius:12px;background:#fff;font-size:13.5px;font-weight:700;color:var(--tinta-2)}
+.tope .pill i{width:8px;height:8px;border-radius:2px;background:var(--amarillo-hondo)}
+.tope .ico{position:relative;display:grid;place-items:center;width:40px;height:40px;border:1px solid var(--hilo);border-radius:12px;background:#fff}
+.tope .ico svg{width:19px;height:19px}
+.tope .ico .pt{position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;padding:0 5px;border-radius:6px;background:var(--rojo);color:#fff;font-size:10.5px;font-weight:800;line-height:18px;text-align:center}
+.tope .yo{display:grid;place-items:center;width:40px;height:40px;border:0;border-radius:12px;background:var(--tinte);color:var(--azul);font-weight:800;font-size:15px}
+.tope .solo-d{display:none}
+@media (min-width:1080px){.tope .solo-d{display:inline-flex}.tope .ico.solo-d,.tope .yo.solo-d{display:grid}}
+@media (max-width:1079px){.tope .tit h1{font-size:22px}.tope .buscador{order:5;flex-basis:100%;max-width:none}.tope kbd{display:none}}
+
+/* Pestañas de la sección */
+.subt{display:flex;gap:2px;margin:-4px 0 18px;border-bottom:1px solid var(--hilo);overflow-x:auto;scrollbar-width:none}
+.subt::-webkit-scrollbar{display:none}
+.subt button{flex:none;border:0;background:none;padding:10px 14px 11px;margin-bottom:-1px;border-bottom:2px solid transparent;font-weight:700;font-size:14px;color:var(--tinta-3)}
+.subt button[aria-current="true"]{color:var(--azul);border-bottom-color:var(--azul)}
+.subt .n{margin-left:6px;padding:0 6px;border-radius:6px;background:var(--gris-f);font-size:12px;color:var(--tinta-2)}
+.subt.sub-d{display:none}
+@media (min-width:1080px){.subt.sub-d{display:flex}}
+body.app-interno .lienzo .sec[data-panel]{margin-top:0}
+
+/* Hoy */
+.hoy3-cab{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:18px}
+.hoy3-cab h2{font-size:clamp(26px,3vw,34px);line-height:1.1}
+.hoy3-cab p{color:var(--tinta-3);margin-top:6px;font-size:15px}
+.hoy3-cab .barra-acciones{margin:0}
+.kpi3{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border:1px solid var(--hilo);border-radius:20px;margin-bottom:18px;overflow:hidden}
+.kpi3 button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;border:0;background:none;padding:14px 16px;text-align:left;border-top:1px solid var(--hilo);border-left:1px solid var(--hilo);margin:-1px 0 0 -1px;min-width:0}
+.kpi3 button:hover{background:var(--gris-f)}
+.kpi3 small{font-size:12.5px;font-weight:700;color:var(--tinta-3)}
+.kpi3 b{font-family:var(--f-display);font-size:30px;line-height:1.1;letter-spacing:-.03em;color:var(--tinta)}
+.kpi3 .dl{display:inline-block;margin-top:4px;padding:2px 7px;border-radius:6px;background:var(--gris-f);font-size:12px;font-weight:700;color:var(--tinta-2);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kpi3 .dl.urg{background:var(--ambar-f);color:var(--ambar)}
+@media (min-width:720px){.kpi3{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (min-width:1280px){.kpi3{grid-template-columns:repeat(6,minmax(0,1fr))}.kpi3 button{border-top:0;margin-top:0}}
+.hoy3-g{display:grid;gap:18px}
+@media (min-width:1080px){.hoy3-g{grid-template-columns:minmax(0,1.55fr) minmax(320px,1fr);align-items:start}}
+.caja{border:1px solid var(--hilo);border-radius:22px;padding:18px 20px;background:#fff;min-width:0}
+.caja>h3,.caja .h3{font-size:17px;line-height:1.25}
+.caja .sub3{font-size:13px;color:var(--tinta-3);margin-top:2px}
+.caja-cab{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:12px}
+.lnk{border:0;background:none;padding:4px 0;font-weight:700;font-size:13.5px;color:var(--azul-vivo);white-space:nowrap}
+/* Grúa que sigue */
+.heroe{display:grid;gap:14px}
+.heroe .quien3{display:flex;align-items:center;gap:14px;min-width:0}
+.heroe .mini{flex:none;width:84px;height:60px;display:grid;place-items:center;background:var(--gris-f);border-radius:14px}
+.heroe .mini svg{width:72px;height:48px}
+.heroe h4{font-size:19px;line-height:1.2}
+.heroe .sub3{margin-top:3px}
+.ruta{position:relative;display:grid;grid-template-columns:repeat(8,1fr);padding-top:4px}
+.ruta .p{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0}
+.ruta .p::before{content:"";position:absolute;top:8px;left:-50%;width:100%;height:3px;background:var(--hilo)}
+.ruta .p:first-child::before{display:none}
+.ruta .p.ok::before,.ruta .p.ya::before{background:var(--azul)}
+.ruta .p i{position:relative;z-index:1;width:18px;height:18px;border-radius:50%;background:#fff;border:3px solid var(--hilo)}
+.ruta .p.ok i{background:var(--azul);border-color:var(--azul)}
+.ruta .p.ya i{background:var(--amarillo);border-color:var(--azul);box-shadow:0 0 0 4px rgba(254,216,36,.35)}
+.ruta .p span{font-size:11.5px;font-weight:700;color:var(--tinta-3);text-align:center;line-height:1.2}
+.ruta .p.ya span{color:var(--azul)}
+@media (max-width:719px){.ruta .p span{display:none}.ruta .p.ya span{display:block;position:absolute;top:24px;white-space:nowrap}.ruta{padding-bottom:20px}}
+.heroe .paso3{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;background:var(--gris-f);border-radius:14px}
+.heroe .paso3 b{display:block;font-size:15px}
+.heroe .paso3 small{font-size:13px;color:var(--tinta-3)}
+.heroe .paso3 .acc{display:flex;flex-wrap:wrap;gap:8px}
+/* Resumen del día (tinte) */
+.resumen{background:var(--tinte);border:0;border-radius:22px;padding:20px}
+.resumen .frase{font-size:15.5px;line-height:1.5;color:var(--tinta);margin:6px 0 14px}
+.resumen h5{font-size:13px;font-weight:800;color:var(--tinta-2);margin:14px 0 8px}
+.causa{display:grid;grid-template-columns:minmax(0,1fr) 90px 28px;align-items:center;gap:10px;padding:5px 0;font-size:14px}
+.causa .bar{height:8px;border-radius:4px;background:var(--tinte-2);overflow:hidden}
+.causa .bar i{display:block;height:100%;background:var(--azul);border-radius:4px}
+.causa b{text-align:right;font-size:14px}
+.aprob{display:flex;align-items:center;gap:10px;width:100%;border:0;background:#fff;padding:11px 12px;border-radius:14px;margin-top:6px;text-align:left}
+.aprob:hover{box-shadow:0 2px 8px rgba(12,22,38,.06)}
+.aprob .t{flex:1;min-width:0}
+.aprob .t b{display:block;font-size:14px;line-height:1.3}
+.aprob .t small{font-size:12.5px;color:var(--tinta-3)}
+.aprob svg{width:16px;height:16px;flex:none;color:var(--tinta-3)}
+.resumen .btn{width:100%;margin-top:14px}
+.resumen .vacio3{font-size:13.5px;color:var(--tinta-3);padding:4px 0}
+/* Listas */
+.hoy3-col{display:grid;gap:18px;min-width:0}
+.caja .pend{box-shadow:none;padding:0;background:none}
+.lista3{display:grid}
+.fila3{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--hilo);min-width:0}
+.fila3:first-child{border-top:0;padding-top:4px}
+.fila3 .tl{display:grid;place-items:center;flex:none;width:38px;height:38px;border-radius:11px;background:var(--gris-f);color:var(--azul)}
+.fila3 .tl svg{width:19px;height:19px}
+.fila3 .tl.c{color:var(--rojo)}
+.fila3 .tl.a{background:var(--ambar-f);color:var(--ambar)}
+.fila3 .tl.i{background:var(--tinte);color:var(--azul)}
+.fila3 .t{flex:1;min-width:0}
+.fila3 .t b{display:block;font-size:14.5px;line-height:1.3}
+.fila3 .t small{display:block;font-size:12.5px;color:var(--tinta-3);margin-top:2px}
+.fila3 .r{flex:none;display:flex;align-items:center;gap:8px}
+.fila3 .monto3{font-family:var(--f-display);font-weight:800;font-size:16px;white-space:nowrap}
+.fila3.clic{cursor:pointer}
+.fila3.clic:hover .t b{color:var(--azul-vivo)}
+@media (max-width:719px){.fila3{flex-wrap:wrap}.fila3 .r{width:100%;padding-left:50px}.fila3 .r:empty{display:none}.fila3.hz .r{width:auto;padding-left:0}}
+/* Gráfica 14 días */
+.graf{display:grid;grid-template-columns:repeat(14,1fr);gap:6px;align-items:end;height:150px;margin-top:8px}
+.graf .col{display:flex;flex-direction:column-reverse;height:100%;justify-content:flex-start;gap:2px}
+.graf .col i{display:block;border-radius:4px;min-height:0}
+.graf .col .s1{background:var(--azul)}
+.graf .col .s2{background:var(--amarillo-hondo)}
+.graf .col .s3{background:#9DB4D3}
+.graf .col .cero{height:3px;background:var(--hilo);border-radius:2px}
+.graf-x{display:grid;grid-template-columns:repeat(14,1fr);gap:6px;margin-top:6px;font-size:11px;font-weight:700;color:var(--tinta-3);text-align:center}
+.graf-x .hoyx{color:var(--azul)}
+.leyenda{display:flex;flex-wrap:wrap;gap:14px;font-size:12.5px;font-weight:700;color:var(--tinta-2)}
+.leyenda span{display:inline-flex;align-items:center;gap:6px}
+.leyenda i{width:10px;height:10px;border-radius:3px}
+
+/* Alertas */
+.al3-g{display:grid;gap:18px}
+@media (min-width:1080px){.al3-g{grid-template-columns:minmax(0,1.6fr) minmax(300px,1fr);align-items:start}}
+.filtro3{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.filtro3 button{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--hilo);background:#fff;padding:7px 12px;border-radius:10px;font-weight:700;font-size:13.5px;color:var(--tinta-2)}
+.filtro3 button[aria-pressed="true"]{background:var(--azul);border-color:var(--azul);color:#fff}
+.filtro3 .n{font-size:12px;opacity:.8}
+.al3-h{font-size:14px;font-weight:800;color:var(--tinta-2);margin:18px 0 4px}
+.al3-h:first-child{margin-top:0}
+
+/* Agenda */
+.ag3-nav{display:flex;align-items:center;gap:8px;margin-bottom:14px}
+.ag3-nav b{font-size:15px;margin-right:auto}
+.ag3{display:grid;gap:10px}
+@media (min-width:1080px){.ag3{grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}}
+.dia3{border:1px solid var(--hilo);border-radius:18px;padding:12px;min-width:0;min-height:120px;background:#fff}
+.dia3.hoyd{border-color:var(--azul);box-shadow:inset 0 0 0 1px var(--azul)}
+.dia3.atr{background:var(--gris-f)}
+.dia3 .dc{display:flex;align-items:baseline;gap:6px;margin-bottom:8px}
+.dia3 .dc b{font-family:var(--f-display);font-size:22px;line-height:1}
+.dia3 .dc span{font-size:12.5px;font-weight:700;color:var(--tinta-3);text-transform:capitalize}
+.dia3.hoyd .dc b,.dia3.hoyd .dc span{color:var(--azul)}
+.ev3{display:block;width:100%;border:0;text-align:left;padding:8px 9px;margin-top:6px;border-radius:10px;background:var(--gris-f);font-size:12.5px;line-height:1.35;color:var(--tinta)}
+.ev3 b{display:block;font-size:13px}
+.ev3 small{display:block;color:var(--tinta-3);font-size:11.5px;margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ev3.vis{background:var(--tinte)}
+.ev3.ven{background:var(--ambar-f)}
+.ev3.atr{background:#fff;box-shadow:inset 0 0 0 1px #E8C9CB}
+.ev3 .h{font-weight:800;color:var(--azul)}
+.dia3 .nada{font-size:12.5px;color:#9AA5B4;padding-top:2px}
+@media (max-width:1079px){.dia3{min-height:0}.dia3.vacio3{display:none}}
+
+/* Ajustes */
+.aj3-g{display:grid;gap:18px}
+@media (min-width:1080px){.aj3-g{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}}
+.aj-f{display:flex;align-items:center;gap:14px;padding:14px 0;border-top:1px solid var(--hilo)}
+.aj-f:first-of-type{border-top:0}
+.aj-f .t{flex:1;min-width:0}
+.aj-f .t b{display:block;font-size:14.5px}
+.aj-f .t small{display:block;font-size:12.5px;color:var(--tinta-3);margin-top:2px;line-height:1.4}
+.aj-f .v{font-weight:800;font-size:14.5px;white-space:nowrap}
+.switch{position:relative;flex:none;width:46px;height:28px;border:0;border-radius:14px;background:#C9D2DE;transition:background .2s}
+.switch::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(12,22,38,.2);transition:transform .2s var(--suave)}
+.switch[aria-checked="true"]{background:var(--azul)}
+.switch[aria-checked="true"]::after{transform:translateX(18px)}
+.switch:disabled{opacity:.5;cursor:not-allowed}
+.act3 .fila3 .tl{background:var(--tinte);font-weight:800;font-size:13px}
+
+/* Calculadora */
+.calc-r{margin-top:14px;padding:14px 16px;border-radius:16px;background:var(--tinte)}
+.calc-r .fila{padding:8px 0}
+.calc-r .gr{font-family:var(--f-display);font-size:24px;font-weight:800}
+.calc-v{margin-top:10px;padding:10px 12px;border-radius:12px;font-size:14px;font-weight:700}
+.calc-v.ok{background:#E3F6EA;color:#14653A}
+.calc-v.no{background:#fff;color:var(--rojo);box-shadow:inset 0 0 0 1px #E8C9CB}
+
+/* Paleta (buscador sin texto) */
+.busca-res .grupo3{padding:8px 12px 4px;font-size:12px;font-weight:800;color:var(--tinta-3)}
+.busca-res button.sel{background:var(--lienzo)}
+.busca-res .tipo.acc{background:var(--tinte);color:var(--azul)}
+@media (max-width:1079px){
+  .hoy3-g>.hoy3-col{display:contents}
+  .hoy3-g>.hoy3-col:first-child>:nth-child(1){order:1}
+  .hoy3-g>.hoy3-col:last-child>:nth-child(1){order:2}
+  .hoy3-g>.hoy3-col:first-child>:nth-child(2){order:3}
+  .hoy3-g>.hoy3-col:last-child>:nth-child(2){order:4}
+  .hoy3-g>.hoy3-col:last-child>:nth-child(3){order:5}
+  .hoy3-g>.hoy3-col:first-child>:nth-child(3){order:6}
+}
 </style>
 </head>
 <body>
@@ -703,6 +923,14 @@ body.app-interno .marco{max-width:1320px}
   <symbol id="b-ven" viewBox="0 0 24 24"><path fill="currentColor" d="M3 11.6V4.5A1.5 1.5 0 0 1 4.5 3h7.1a1.5 1.5 0 0 1 1 .44l8 8a1.5 1.5 0 0 1 0 2.12l-7.1 7.1a1.5 1.5 0 0 1-2.12 0l-8-8A1.5 1.5 0 0 1 3 11.6Z"/><circle cx="8" cy="8" r="2.2" fill="var(--icd,#FED824)"/></symbol>
   <symbol id="b-mas" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2.2" fill="currentColor"/><rect x="13" y="3" width="8" height="8" rx="2.2" fill="currentColor"/><rect x="3" y="13" width="8" height="8" rx="2.2" fill="currentColor"/><rect x="13" y="13" width="8" height="8" rx="2.2" fill="var(--icd,#FED824)"/></symbol>
   <symbol id="i-tendencia" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></g></symbol>
+  <symbol id="b-ale" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2.5a6.5 6.5 0 0 0-6.5 6.5v4.6L3.6 16.4A1 1 0 0 0 4.4 18h15.2a1 1 0 0 0 .8-1.6l-1.9-2.8V9A6.5 6.5 0 0 0 12 2.5Z"/><path fill="var(--icd,#FED824)" d="M9.2 19.5h5.6a2.8 2.8 0 0 1-5.6 0Z"/></symbol>
+  <symbol id="b-age" viewBox="0 0 24 24"><rect x="2.5" y="4.5" width="19" height="17" rx="3.2" fill="currentColor"/><rect x="6.5" y="2" width="2.4" height="5" rx="1.2" fill="currentColor"/><rect x="15.1" y="2" width="2.4" height="5" rx="1.2" fill="currentColor"/><rect x="13.2" y="13.2" width="5" height="5" rx="1.3" fill="var(--icd,#FED824)"/></symbol>
+  <symbol id="b-res" viewBox="0 0 24 24"><rect x="3" y="12" width="4.6" height="9" rx="1.4" fill="currentColor"/><rect x="9.7" y="7" width="4.6" height="14" rx="1.4" fill="currentColor"/><rect x="16.4" y="3" width="4.6" height="18" rx="1.4" fill="var(--icd,#FED824)"/></symbol>
+  <symbol id="i-ajustes" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></g></symbol>
+  <symbol id="i-alerta" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5 2.5 20h19Z"/><path d="M12 10v4.5M12 17.5h.01"/></g></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5h.01"/></g></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></symbol>
+  <symbol id="i-mas" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-persona" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></g></symbol>
 </svg>
 
@@ -2644,6 +2872,434 @@ Object.assign(ACCIONES, {
   fotos_ficha: (id) => fotosFicha(id),
   acceso_vendedor: (id) => darAcceso("vendedor", id, rcDe(id).vendedor),
   acceso_comprador: (id) => darAcceso("comprador", id, buscar("operaciones", id).comprador),
+});
+
+// ===== Deploy 103: rediseño claro y herramientas (30 nov 2026) =========
+// Riel de iconos con su nombre, lienzo blanco con barra superior (buscador
+// con ⌘K, aprobaciones, «Recibir grúa», alertas y quién atiende), Hoy con
+// cifras, la grúa que sigue, resumen del día y movimiento de 14 días;
+// centro de alertas, agenda de 7 días, ajustes con actividad del equipo,
+// hallazgos y calculadora de precio.
+Object.assign(SECCIONES, {
+  alertas: { g: "hoy", t: "Alertas", d: "Lo que se está atrasando o necesita una decisión.", ic: "i-campana" },
+  agenda:  { g: "hoy", t: "Agenda",  d: "Visitas, seguimientos y vencimientos, día por día.", ic: "i-cal" },
+  ajustes: { g: "mas", t: "Ajustes", d: "Quién atiende, avisos, reglas del negocio y lo que hizo el equipo.", ic: "i-ajustes" },
+});
+const RIEL = [["hoy", "Hoy", "b-hoy", ["hoy"]], ["alertas", "Alertas", "b-ale", ["alertas"]], ["agenda", "Agenda", "b-age", ["agenda"]],
+  ["entradas", "Entradas", "b-ent", ["atender", "bandeja", "recepcion"]], ["inventario", "Inventario", "b-inv", ["unidades", "tablero"]],
+  ["ventas", "Ventas", "b-ven", ["interesados", "ofertas", "operaciones"]], ["resultados", "Resultados", "b-res", ["resultados"]],
+  ["mas", "Más", "b-mas", ["avisos", "herramientas", "ajustes"]]];
+const GRUPOS_M = [["hoy", "Hoy", "b-hoy", ["hoy", "alertas", "agenda"]], ["entradas", "Entradas", "b-ent", ["atender", "bandeja", "recepcion"]],
+  ["inventario", "Inventario", "b-inv", ["unidades", "tablero"]], ["ventas", "Ventas", "b-ven", ["interesados", "ofertas", "operaciones"]],
+  ["mas", "Más", "b-mas", ["resultados", "avisos", "herramientas", "ajustes"]]];
+const rielDe = (k) => RIEL.find((x) => x[3].includes(k)) || RIEL[0];
+const grupoMDe = (k) => GRUPOS_M.find((x) => x[3].includes(k)) || GRUPOS_M[0];
+const mxnCorto = (n) => { n = +n || 0; return n >= 1e6 ? "$" + (Math.round(n / 1e5) / 10).toLocaleString("es-MX") + " M" : n >= 1e3 ? "$" + Math.round(n / 1e3).toLocaleString("es-MX") + " mil" : mxn(n); };
+const diasEnteros = (f) => f ? Math.floor((Date.now() - new Date(f)) / 864e5) : null;
+const yaAvisado = (id) => { try { return !!localStorage.getItem(avisadoKey(id)); } catch (e) { return false; } };
+const fechaHoyLarga = () => { const t = new Date().toLocaleDateString("es-MX", { weekday: "long", day: "numeric", month: "long" }); return t.charAt(0).toUpperCase() + t.slice(1); };
+const B3 = (acc, id, t, yl, extra) => `<button class="btn ${yl ? "btn-yl" : "btn-cl"} btn-sm" data-accion="${acc}" data-id="${id}"${extra || ""}>${t}</button>`;
+const IR3 = (k, t, key, yl) => `<button class="btn ${yl ? "btn-yl" : "btn-cl"} btn-sm" data-ir="${k}"${key ? ` data-key="${key}"` : ""}>${t}</button>`;
+const fila3 = (o) => `<div class="fila3${o.hz ? " hz" : ""}"><span class="tl ${o.n || ""}"><svg><use href="#${o.ic}"/></svg></span>
+  <div class="t"><b>${esc(o.t)}</b>${o.s ? `<small>${esc(o.s)}</small>` : ""}</div><div class="r">${o.r || ""}</div></div>`;
+
+// ---- Aprobaciones y alertas -------------------------------------------
+function aprobacionesDe(d) {
+  const A = [];
+  const T = { "Aprobar la publicación": "Publicar", "Aprobar que pase a revisada": "Pasar a revisada", "Autorizar el precio": "Autorizar el precio" };
+  (d.unidades || []).filter((u) => !u.recepcion || u.recepcion === "aceptada").forEach((u) => {
+    const r = rcDe(u.id), sp = siguientePaso(u, r.asset_id ? r : null);
+    if (sp && T[sp[0]]) A.push({ id: u.id, t: `${T[sp[0]]}: ${u.nombre}`, s: sp[1] });
+  });
+  return A;
+}
+function alertasDe(d) {
+  const A = [], hoy = hoyLocal(), ahora = Date.now(), lim = +((d.ajustes || {}).dias_sin_movimiento || 30);
+  const add = (n, ic, k, t, s, r) => A.push({ n, ic, k, t, s, r });
+  (d.bandeja || []).filter((x) => !x.atendida && !x.spam && ahora - new Date(x.recibida) > 4 * 36e5).forEach((x) =>
+    add("c", "i-bandeja", "Solicitudes sin contestar", `Solicitud sin contestar: ${x.nombre || "sin nombre"}`, `${TIPO[x.tipo] || "Solicitud"} · llegó ${hace(x.recibida)}`,
+      B3("escribir", x.id, "Contestar", true, ` data-ctx="solicitud"`)));
+  (d.por_atender || []).forEach((a) => add(a.urgente ? "c" : "a", "i-campana", "Avisos de clientes", TIPO_AVISO[a.tipo] || "Aviso de un cliente",
+    `${a.quien || ""}${a.nombre_unidad ? " · " + a.nombre_unidad : ""} · ${hace(a.creado)}`, IR3("atender", "Atender", null, true)));
+  (d.visitas || []).filter((v) => v.estado === "scheduled" && v.agendada && new Date(v.agendada) < new Date()).forEach((v) =>
+    add("c", "i-cal", "Visitas por cerrar", `¿Cómo le fue a ${v.cliente || v.contacto || "el cliente"}?`, `Visita del ${fecha(v.agendada, true)} · ${v.nombre_unidad || ""}`, B3("realizada", v.id, "Visita realizada", true)));
+  (d.notas || []).filter((n) => n.seguimiento && !n.hecho && n.seguimiento < hoy).forEach((n) =>
+    add("c", "i-reloj", "Seguimientos vencidos", n.texto.length > 90 ? n.texto.slice(0, 90) + "…" : n.texto, `Seguimiento del ${fecha(n.seguimiento)} · ${nombreEntidad(n)}${n.firma ? " · " + n.firma : ""}`,
+      B3("seg_hecho", n.id, "Hecho") + abrirEnt(n)));
+  (d.ofertas || []).filter((o) => o.estado === "received" || o.estado === "countered").forEach((o) => {
+    const vence = o.vigente_hasta && o.vigente_hasta <= hoyLocal(1);
+    add(vence ? "c" : "a", "i-etiqueta", "Ofertas por responder", `Oferta de ${mxn(o.monto)} por ${o.nombre_unidad}`,
+      `${o.comprador || "Comprador"}${o.vigente_hasta ? (o.vigente_hasta < hoy ? " · venció el " + fecha(o.vigente_hasta) : " · vence el " + fecha(o.vigente_hasta)) : ""}`, IR3("ofertas", "Responder", o.id, true));
+  });
+  (d.operaciones || []).forEach((o) => {
+    if (["cancelled", "lost"].includes(o.estado) && +o.dinero_en_resguardo > 0)
+      add("c", "i-recibo", "Apartados por devolver", `Devolver ${mxn(o.dinero_en_resguardo)} a ${o.comprador || "el comprador"}`, `${o.folio} · ${o.nombre_unidad}`, B3("expediente", o.id, "Abrir"));
+    if ((o.monto || 0) >= umbralAviso() && o.estado !== "cancelled" && o.estado !== "lost") {
+      if (o.cerrada && !(o.pld && o.pld.aviso_folio)) { const v = venceAviso(o), dd = Math.ceil((new Date(v + "T12:00:00") - ahora) / 864e5);
+        add(dd <= 10 ? "c" : "a", "i-escudo", "Antilavado", `Presentar el aviso antilavado de ${o.folio}`, `${dd < 0 ? "Venció el " : "Vence el "}${fecha(v)} · ${mxn(o.monto)}`, B3("pld", o.id, "Antilavado", true)); }
+      else if (!o.cerrada && pldFaltan(o)) add("a", "i-escudo", "Antilavado", `Expediente antilavado incompleto: ${o.folio}`, `Faltan ${pldFaltan(o)} datos · ${o.comprador || ""}`, B3("pld", o.id, "Completar"));
+    }
+  });
+  (d.recepcion || []).forEach((r) => {
+    if ((r.estado === "recibida" || r.estado === "en_revision") && diasEnteros(r.recibida) >= 3)
+      add("a", "i-carpeta", "Revisión previa detenida", `${r.nombre}: revisión previa detenida`, `Lleva ${diasEnteros(r.recibida)} días · faltan ${(r.faltan || []).length} puntos`, B3("unidad", r.asset_id, "Abrir"));
+    if (sinVendedor(r) && r.estado === "aceptada") add("a", "i-persona", "Grúas sin vendedor", `Registrar al vendedor de ${r.nombre}`, `${r.folio} · sin su nombre, WhatsApp y neto no se fija el precio`, B3("vendedor", r.asset_id, "Registrar", true));
+    (r.documentos || []).filter((x) => x.archivo_estado === "recibido").forEach((x) =>
+      add("a", "i-carpeta", "Documentos por revisar", `Revisar ${x.documento}`, `${r.nombre} · llegó ${hace(x.subido)}`, B3("unidad", r.asset_id, "Revisar")));
+  });
+  const vivas = (d.unidades || []).filter((u) => u.publicacion === "published");
+  vivas.forEach((u) => { const r = rcDe(u.id), dd = diasEnteros(r.recibida);
+    if (!(u.interesados || 0) && dd != null && dd >= lim) add("a", "i-tendencia", "Sin interesados", `${u.nombre}: ${dd} días sin interesados`, "Revisa precio, fotos y textos de venta", B3("textos", u.id, "Textos de venta") + B3("unidad", u.id, "Abrir"));
+    const conf = u.confirmacion && u.confirmacion.fecha;
+    if ((!conf || diasEnteros(conf) > 30) && r.telefono) add("a", "i-wa", "Confirmar disponibilidad", `Confirmar que ${u.nombre} sigue disponible`, conf ? `Última confirmación ${hace(conf)}` : "El vendedor no ha confirmado", B3("escribir", u.id, "Escribirle", false, ` data-ctx="vendedor"`));
+    if (u.inspeccion_vigente_hasta && u.inspeccion_vigente_hasta < hoy) add("a", "i-escudo", "Revisión vencida", `Venció la revisión en sitio de ${u.nombre}`, `El ${fecha(u.inspeccion_vigente_hasta)}`, B3("unidad", u.id, "Abrir"));
+  });
+  aprobacionesDe(d).forEach((x) => add("a", "i-escudo", "Por aprobar", x.t, x.s, B3("unidad", x.id, "Revisar", true)));
+  const fall = (d.avisos || []).filter((m) => m.estado === "fallido" || m.estado === "sin_contacto");
+  if (fall.length) add("a", "i-correo", "Avisos que no salieron", `${fall.length} aviso${fall.length > 1 ? "s no salieron" : " no salió"}`, "Revisa el teléfono o el correo y reintenta", IR3("avisos", "Ver avisos"));
+  // Para tu información
+  vivas.concat((d.unidades || []).filter((u) => rcDe(u.id).en_sitio && !u.publicacion)).forEach((u) => { const m = yaAvisado(u.id) ? 0 : buscabanAsi(u, d).length;
+    if (m) add("i", "i-lupa", "Búsquedas que coinciden", `${m} persona${m > 1 ? "s buscaban" : " buscaba"} una grúa como ${u.nombre}`, "Avísales que ya la tenemos", B3("avisar_busqueda", u.id, "Avisarles")); });
+  const nuevas = (d.bandeja || []).filter((x) => !x.spam && ahora - new Date(x.recibida) < 864e5).length;
+  if (nuevas) add("i", "i-bandeja", "", `${nuevas} solicitud${nuevas > 1 ? "es" : ""} en las últimas 24 horas`, "", IR3("bandeja", "Ver"));
+  const man = (d.visitas || []).filter((v) => v.estado === "scheduled" && String(v.agendada || "").slice(0, 10) === hoyLocal(1)).length;
+  if (man) add("i", "i-cal", "", `${man} visita${man > 1 ? "s" : ""} mañana`, "Confírmalas hoy por WhatsApp", IR3("agenda", "Ver agenda"));
+  if ((d.ajustes || {}).resumen_diario === "no") add("i", "i-correo", "", "El resumen diario por correo está apagado", "Se prende en Ajustes", IR3("ajustes", "Ajustes"));
+  return A;
+}
+function conteos3(d) {
+  const c = conteos(d), al = alertasDe(d);
+  c.alertas = al.filter((a) => a.n !== "i").length; c.alertasC = al.filter((a) => a.n === "c").length;
+  c.agenda = agendaDe(d, hoyLocal(), 1).reduce((a, x) => a + x.ev.length, 0);
+  c.aprob = aprobacionesDe(d).length; c._al = al;
+  return c;
+}
+
+// ---- Agenda -----------------------------------------------------------
+function eventosDe(d) {
+  const E = [], hoy = hoyLocal();
+  (d.visitas || []).filter((v) => v.estado === "scheduled" && v.agendada).forEach((v) => { const f = new Date(v.agendada);
+    E.push({ dia: hoyLocalDe(f), h: f.toLocaleTimeString("es-MX", { hour: "numeric", minute: "2-digit" }), cl: "vis", t: `Visita: ${v.cliente || v.contacto || "cliente"}`, s: v.nombre_unidad || "",
+      a: f < new Date() ? `data-accion="realizada" data-id="${v.id}"` : `data-accion="escribir" data-ctx="interesado" data-id="${v.id}"` }); });
+  (d.notas || []).filter((n) => n.seguimiento && !n.hecho).forEach((n) => E.push({ dia: n.seguimiento, cl: "", t: n.texto.length > 70 ? n.texto.slice(0, 70) + "…" : n.texto,
+    s: `${nombreEntidad(n)}${n.firma ? " · " + n.firma : ""}`, a: n.entidad === "unidad" ? `data-accion="unidad" data-id="${n.entidad_id}"` : n.entidad === "operacion" ? `data-accion="expediente" data-id="${n.entidad_id}"` : `data-ir="${n.entidad === "solicitud" ? "bandeja" : "interesados"}" data-key="${n.entidad_id}"` }));
+  (d.ofertas || []).filter((o) => (o.estado === "received" || o.estado === "countered") && o.vigente_hasta).forEach((o) =>
+    E.push({ dia: o.vigente_hasta, cl: "ven", t: `Vence oferta de ${mxnCorto(o.monto)}`, s: o.nombre_unidad, a: `data-ir="ofertas" data-key="${o.id}"` }));
+  (d.unidades || []).filter((u) => u.inspeccion_vigente_hasta && u.publicacion !== "sold").forEach((u) =>
+    E.push({ dia: u.inspeccion_vigente_hasta, cl: "ven", t: "Vence la revisión en sitio", s: u.nombre, a: `data-accion="unidad" data-id="${u.id}"` }));
+  (d.operaciones || []).forEach((o) => {
+    if (o.garantia_hasta) E.push({ dia: String(o.garantia_hasta).slice(0, 10), cl: "ven", t: "Termina la garantía", s: `${o.folio} · ${o.nombre_unidad}`, a: `data-accion="expediente" data-id="${o.id}"` });
+    if (o.cerrada && (o.monto || 0) >= umbralAviso() && !(o.pld && o.pld.aviso_folio)) E.push({ dia: venceAviso(o), cl: "ven", t: "Último día del aviso antilavado", s: o.folio, a: `data-accion="pld" data-id="${o.id}"` });
+  });
+  E.forEach((e) => { e.atr = e.dia < hoy && e.cl !== "ven"; });
+  return E.sort((a, b) => (a.dia + (a.h || "")) < (b.dia + (b.h || "")) ? -1 : 1);
+}
+function agendaDe(d, desde, n) {
+  const E = eventosDe(d), out = [];
+  for (let i = 0; i < n; i++) { const f = new Date(desde + "T12:00:00"); f.setDate(f.getDate() + i); const k = hoyLocalDe(f);
+    out.push({ k, f, ev: E.filter((e) => e.dia === k) }); }
+  return out;
+}
+const ev3 = (e) => `<button type="button" class="ev3 ${e.atr ? "atr" : e.cl}" ${e.a}>${e.h ? `<span class="h">${esc(e.h)}</span> ` : ""}<b>${esc(e.t)}</b>${e.s ? `<small>${esc(e.s)}</small>` : ""}</button>`;
+function seccionAgenda(d, oc) {
+  const off = vista.agendaOff || 0, hoy = hoyLocal(), desde = hoyLocal(off * 7), dias = agendaDe(d, desde, 7);
+  const atr = off === 0 ? eventosDe(d).filter((e) => e.atr) : [];
+  const rango = `${dias[0].f.toLocaleDateString("es-MX", { day: "numeric", month: "short" })} al ${dias[6].f.toLocaleDateString("es-MX", { day: "numeric", month: "short" })}`;
+  return `<section class="sec${oc}" data-panel="agenda"><div class="ag3-nav"><b>${off === 0 ? "Esta semana" : off === 1 ? "La próxima semana" : off < 0 ? "Semana pasada" : "En " + off + " semanas"} · ${rango}</b>
+      <button class="btn btn-cl btn-sm" data-accion="agenda_mover" data-id="-1" aria-label="Semana anterior">‹</button>${off ? `<button class="btn btn-cl btn-sm" data-accion="agenda_mover" data-id="0">Hoy</button>` : ""}
+      <button class="btn btn-cl btn-sm" data-accion="agenda_mover" data-id="1" aria-label="Semana siguiente">›</button></div>
+    ${atr.length ? `<div class="dia3 atr" style="margin-bottom:10px"><div class="dc"><span>Atrasado</span></div>${atr.map(ev3).join("")}</div>` : ""}
+    <div class="ag3">${dias.map((x) => `<div class="dia3${x.k === hoy ? " hoyd" : ""}${x.ev.length ? "" : " vacio3"}"><div class="dc"><b>${x.f.getDate()}</b><span>${x.k === hoy ? "Hoy" : x.f.toLocaleDateString("es-MX", { weekday: "short" })}</span></div>
+      ${x.ev.length ? x.ev.map(ev3).join("") : `<div class="nada">Libre</div>`}</div>`).join("")}</div>
+    ${dias.every((x) => !x.ev.length) && !atr.length ? `<div class="vacio" style="margin-top:12px">Nada en esta semana. Las visitas agendadas, los seguimientos de las notas y los vencimientos aparecen aquí.</div>` : ""}</section>`;
+}
+
+// ---- Alertas ------------------------------------------------------------
+function seccionAlertas(d, oc, al) {
+  const f = vista.alFiltro || "*", N = { c: "Urgentes", a: "Por revisar", i: "Para tu información" };
+  const cnt = (n) => al.filter((a) => n === "*" || a.n === n).length;
+  const grupo = (n) => { const xs = al.filter((a) => a.n === n && (f === "*" || f === n)); return xs.length ? `<h3 class="al3-h">${N[n]}</h3><div class="lista3">${xs.map((a) =>
+    fila3({ n, ic: n === "c" ? "i-alerta" : n === "a" ? a.ic : "i-info", t: a.t, s: a.s, r: a.r })).join("")}</div>` : ""; };
+  const causas = {}; al.filter((a) => a.n !== "i" && a.k).forEach((a) => { causas[a.k] = (causas[a.k] || 0) + 1; });
+  const cx = Object.entries(causas).sort((a, b) => b[1] - a[1]), mx = Math.max(1, ...cx.map((c) => c[1]));
+  return `<section class="sec${oc}" data-panel="alertas"><div class="al3-g"><div class="caja">
+      <div class="filtro3">${[["*", "Todas"], ["c", "Urgentes"], ["a", "Por revisar"], ["i", "Para tu información"]].map(([k, t]) =>
+        `<button type="button" data-accion="al_filtro" data-id="${k}" aria-pressed="${k === f}">${t}<span class="n">${cnt(k)}</span></button>`).join("")}</div>
+      ${grupo("c") + grupo("a") + grupo("i") || `<div class="al-dia"><b>Sin alertas</b>Todo va a tiempo.</div>`}</div>
+    <div class="resumen"><h3 class="h3">De dónde vienen</h3><p class="frase">${cx.length ? `La mayoría son «${esc(cx[0][0].toLowerCase())}». Resolver esas primero baja la lista más rápido.` : "No hay nada atrasado."}</p>
+      ${cx.map(([t, n]) => `<div class="causa"><span>${esc(t)}</span><span class="bar"><i style="width:${Math.round(n / mx * 100)}%"></i></span><b>${n}</b></div>`).join("")}
+      <h5>Reglas</h5><p class="vacio3">Solicitud sin contestar después de 4 horas, visita pasada sin cerrar, seguimiento vencido, oferta por vencer, apartado por devolver y aviso antilavado cerca del día 17. Grúa sin interesados después de ${esc((d.ajustes || {}).dias_sin_movimiento || 30)} días (se cambia en Ajustes).</p></div></div></section>`;
+}
+
+// ---- Ajustes ------------------------------------------------------------
+const COMANDO = { nota_agregar: "Escribió una nota", seguimiento_hecho: "Marcó un seguimiento hecho", completar_vendedor: "Registró a un vendedor", registrar_visita: "Guardó un registro de visita",
+  pld_guardar: "Actualizó el antilavado", ficha_fotos_orden: "Ordenó las fotos de una ficha", ficha_foto_quitar: "Quitó una foto de una ficha", dar_acceso: "Dio acceso al portal",
+  ajuste_guardar: "Cambió un ajuste", recibir_unidad: "Recibió una grúa", revisar_recepcion: "Avanzó una revisión previa", decidir_recepcion: "Decidió sobre una grúa recibida",
+  guardar_historial: "Guardó el historial de una grúa", registrar_contacto: "Registró un contacto", marcar_atendida: "Marcó una solicitud como atendida", registrar_busqueda: "Registró una búsqueda",
+  solicitar_publicacion: "Pidió publicar una grúa", aprobar_publicacion: "Aprobó una publicación", rechazar_publicacion: "Rechazó una publicación", pasar_a_revisada: "Pasó una ficha a revisada",
+  authorize_price: "Autorizó un precio", autorizar_precio_lista: "Autorizó un precio", record_offer: "Registró una oferta", respond_offer: "Respondió una oferta", abrir_operacion: "Abrió una operación",
+  open_deal: "Abrió una operación", registrar_apartado: "Registró un apartado", record_payment: "Registró un pago", subir_archivo: "Subió un archivo", revisar_archivo: "Revisó un archivo",
+  approve_document: "Aprobó un documento", schedule_inspection: "Programó una revisión en sitio", advance_visit: "Avanzó una visita", unpublish: "Quitó una publicación",
+  datos_comprador: "Guardó datos de un comprador", registrar_devolucion: "Registró una devolución", liquidar_apartado: "Liquidó un apartado", cancelar_operacion: "Canceló una operación",
+  reintentar_mensaje: "Reintentó un aviso", atender_aviso: "Atendió un aviso", record_delivery: "Registró una entrega", close_deal: "Cerró una operación", renegociar_precio: "Renegoció un precio" };
+const LECTURAS = new Set(["ver_archivo", "historial_unidad", "expediente_operacion", "fotos_solicitud", "ver_foto_inspeccion", "revision_unidad", "mi_panel", "mi_cola"]);
+function seccionAjustes(d, oc) {
+  const aj = d.ajustes || {}, po = d.politica || {}, dir = puedeDir(), on = aj.resumen_diario !== "no", pld = d.pld || {};
+  const act = (d.actividad || []).filter((a) => !LECTURAS.has(a.comando)).slice(0, 25);
+  const reg = (t, s, v) => `<div class="aj-f"><div class="t"><b>${t}</b>${s ? `<small>${s}</small>` : ""}</div><span class="v">${v}</span></div>`;
+  return `<section class="sec${oc}" data-panel="ajustes"><div class="aj3-g"><div class="hoy3-col">
+    <div class="caja"><h3>Preferencias</h3>
+      <div class="aj-f"><div class="t"><b>Atiende en este dispositivo</b><small>Va en cada nota y en la firma de los mensajes. El equipo entra con la misma cuenta.</small></div>
+        <button class="btn btn-cl btn-sm" data-accion="firma" data-id="x">${esc(firma())}</button></div>
+      <div class="aj-f"><div class="t"><b>Resumen diario por correo</b><small>A las 8 de la mañana a ventas@ con copia a sistemas@, sólo cuando hay pendientes.${dir ? "" : " Lo cambia Dirección."}</small></div>
+        <button class="switch" role="switch" aria-checked="${on}" aria-label="Resumen diario por correo" data-accion="ajuste" data-id="resumen_diario" data-v="${on ? "no" : "si"}"${dir ? "" : " disabled"}></button></div>
+      <div class="aj-f"><div class="t"><b>Avisar de grúas sin interesados</b><small>Días a la venta sin un solo interesado antes de que salga en Alertas.</small></div>
+        <button class="btn btn-cl btn-sm" data-accion="ajuste_dias" data-id="x"${dir ? "" : " disabled"}>${esc(aj.dias_sin_movimiento || 30)} días</button></div></div>
+    <div class="caja"><h3>Reglas del negocio</h3><p class="sub3">Con estas cifras se calcula el precio mínimo de cada grúa.</p>
+      ${reg("Costos por venta", "Revisión, traslados, comisiones y trámites, estimados por grúa.", mxn(po.costos || 20000))}
+      ${reg("Ganancia mínima", "Lo que debe quedar después del neto, los costos y el cargo.", `${po.min_pct || 10} % y ${mxn(po.min_mxn || 150000)}`)}
+      ${reg("Cargo de venta", "Del precio de lista.", `${po.cargo_abierto || 5} % · Renueva ${po.cargo_renueva || 1.5} %`)}
+      ${reg("Margen de referencia", "Para sugerir el precio de lista sobre el neto.", `${po.ref_abierto || 25} % · Renueva ${po.ref_renueva || 15} %`)}
+      ${reg("Aviso antilavado", `${pld.aviso_uma || 6420} UMA de $${pld.uma || 117.31}. Confírmalo con la contadora.`, mxn(umbralAviso()))}
+      <div class="acciones" style="margin-top:12px"><button class="btn btn-yl btn-sm" data-accion="calculadora" data-id="">Calculadora de precio</button></div></div></div>
+    <div class="caja act3"><div class="caja-cab"><div><h3>Actividad reciente</h3><p class="sub3">Lo último que se hizo en el panel con esta cuenta.</p></div></div>
+      ${act.length ? `<div class="lista3">${act.map((a) => fila3({ ic: "i-reloj", t: COMANDO[a.comando] || ("Hizo: " + a.comando.replace(/_/g, " ")), s: `${a.quien || "Equipo"} · ${hace(a.fecha)}`, r: "" })).join("")}</div>`
+        : `<div class="al-dia"><b>Sin actividad</b>Cada cambio que se haga aparece aquí.</div>`}</div></div></section>`;
+}
+
+// ---- Calculadora de precio ---------------------------------------------
+function calculadora(id) {
+  const po = datosP().politica || {}, r = id ? rcDe(id) : {}, neto0 = r.neto_acordado || r.neto_pedido || "";
+  const f = document.createElement("div"); f.className = "hoja-fondo";
+  f.innerHTML = `<form class="hoja aparece" novalidate><h3>Calculadora de precio</h3><p class="nota">${r.nombre ? esc(r.nombre) + ". " : ""}Con el neto del vendedor da el mínimo y un precio sugerido. Si escribes un precio, te dice cuánto queda.</p>
+    <label class="campo"><span>Neto del vendedor, sin IVA</span><input name="n" inputmode="numeric" autocomplete="off" value="${neto0 ? new Intl.NumberFormat("es-MX").format(neto0) : ""}"></label>
+    <div class="campo"><span>Origen</span><div class="seg"><label><input type="radio" name="o" value="abierto"${r.origen === "renueva" ? "" : " checked"}>Abierto</label><label><input type="radio" name="o" value="renueva"${r.origen === "renueva" ? " checked" : ""}>Renueva</label></div></div>
+    <label class="campo"><span>Precio de lista que piensas (opcional)</span><input name="p" inputmode="numeric" autocomplete="off"></label>
+    <div class="calc-r" data-res></div><div class="pie"><button type="button" class="btn btn-cl" data-cerrar>Cerrar</button></div></form>`;
+  document.body.appendChild(f);
+  const form = f.querySelector("form"), res = f.querySelector("[data-res]"), num = (s) => +String(s || "").replace(/[^\d]/g, "") || 0;
+  const calc = () => {
+    const n = num(form.n.value), o = form.querySelector("[name=o]:checked").value, p = num(form.p.value);
+    const c = po.costos || 20000, rr = (o === "renueva" ? (po.cargo_renueva || 1.5) : (po.cargo_abierto || 5)) / 100, m = (po.min_pct || 10) / 100, g = po.min_mxn || 150000, ref = (o === "renueva" ? (po.ref_renueva || 15) : (po.ref_abierto || 25)) / 100;
+    if (!n) { res.innerHTML = `<p class="vacio3">Escribe el neto para calcular.</p>`; return; }
+    const min = Math.ceil(Math.max((n + c) / (1 - rr - m), (n + c + g) / (1 - rr))), sug = Math.max(Math.ceil(n * (1 + ref) / 1000) * 1000, Math.ceil(min / 1000) * 1000);
+    let h = fila("Precio mínimo", `Deja ${po.min_pct || 10} % y al menos ${mxn(g)} de ganancia`, `<span class="gr">${mxn(min)}</span>`)
+      + fila("Precio sugerido", `Neto más ${Math.round(ref * 100)} %, redondeado`, `<span class="gr">${mxn(sug)}</span>`);
+    if (p) { const cargo = Math.round(p * rr), gan = p - n - c - cargo;
+      h += fila("Con tu precio", `Cargo ${mxn(cargo)} · costos ${mxn(c)}`, `<span class="gr">${mxn(gan)}</span>`)
+        + `<div class="calc-v ${p >= min ? "ok" : "no"}">${p >= min ? `Pasa el mínimo: queda ${Math.round(gan / p * 1000) / 10} % de ganancia.` : `Queda ${mxn(min - p)} abajo del mínimo. Sólo Dirección autoriza una excepción.`}</div>`; }
+    res.innerHTML = h;
+  };
+  form.addEventListener("input", calc); form.addEventListener("submit", (e) => e.preventDefault()); calc();
+  const tecla = (e) => { if (e.key === "Escape") cerrar(); }, cerrar = () => { f.remove(); document.removeEventListener("keydown", tecla); };
+  document.addEventListener("keydown", tecla);
+  f.addEventListener("click", (e) => { if (e.target === f || e.target.hasAttribute("data-cerrar")) cerrar(); });
+  if (matchMedia("(pointer:fine)").matches) form.n.focus();
+}
+
+// ---- Hoy ----------------------------------------------------------------
+function gruaQueSigue(d) {
+  const rc = (d.recepcion || []).filter((r) => r.estado === "recibida" || r.estado === "en_revision").sort((a, b) => a.recibida < b.recibida ? -1 : 1)[0];
+  if (rc) return { u: (d.unidades || []).find((u) => u.id === rc.asset_id) || null, r: rc, id: rc.asset_id, n: rc.nombre, fam: rc.familia, folio: rc.folio, ciudad: rc.ciudad };
+  const ACC = ["Aprobar la publicación", "Aprobar que pase a revisada", "Registrar al vendedor", "Autorizar el precio", "Programar la revisión en sitio", "Pedir la publicación"];
+  const us = (d.unidades || []).filter((u) => (!u.recepcion || u.recepcion === "aceptada") && u.publicacion !== "sold");
+  let best = null, bi = 99;
+  us.forEach((u) => { const r = rcDe(u.id), sp = siguientePaso(u, r.asset_id ? r : null), i = sp ? ACC.indexOf(sp[0]) : -1; if (i >= 0 && i < bi) { bi = i; best = { u, r: r.asset_id ? r : null }; } });
+  if (!best) { const u = us.filter((x) => x.publicacion === "published").sort((a, b) => (a.interesados || 0) - (b.interesados || 0))[0]; if (u) { const r = rcDe(u.id); best = { u, r: r.asset_id ? r : null }; } }
+  return best ? { u: best.u, r: best.r, id: best.u.id, n: best.u.nombre, fam: best.u.familia, folio: best.u.folio, ciudad: best.u.ciudad } : null;
+}
+function cajaHeroe(d) {
+  const g = gruaQueSigue(d);
+  if (!g) return `<div class="caja"><h3>La grúa que sigue</h3><div class="al-dia" style="margin-top:10px"><b>Sin grúas en proceso</b>Cuando recibas una, aquí ves su avance y lo que toca.</div><div class="acciones"><button class="btn btn-yl btn-sm" data-accion="recibir">Recibir grúa</button></div></div>`;
+  const et = etapaUnidad(g.u, g.r), sp = siguientePaso(g.u, g.r);
+  return `<div class="caja heroe"><div class="caja-cab" style="margin:0"><div><h3>La grúa que sigue</h3><p class="sub3">La que lleva más tiempo esperando un paso tuyo.</p></div>
+      <button class="lnk" data-tab="tablero">Ver tablero</button></div>
+    <div class="quien3">${g.fam ? `<span class="mini">${ilu(g.fam)}</span>` : ""}<div style="min-width:0"><h4>${esc(g.n)}</h4><p class="sub3">${fol(g.folio)}${g.ciudad ? " · " + esc(g.ciudad) : ""}${g.r && g.r.vendedor && g.r.vendedor !== "Por registrar" ? " · vende " + esc(g.r.vendedor) : ""}</p></div></div>
+    <div class="ruta" aria-label="Etapa: ${esc(ETAPAS_U[et])}">${ETAPAS_U.map((t, i) => `<div class="p ${i < et ? "ok" : i === et ? "ya" : ""}"><i></i><span>${esc(t)}</span></div>`).join("")}</div>
+    ${sp ? `<div class="paso3"><div><small>Sigue</small><b>${esc(sp[0])}</b>${sp[1] ? `<small>${esc(sp[1])}</small>` : ""}</div><div class="acc">${sp[2] || ""}<button class="btn btn-cl btn-sm" data-accion="unidad" data-id="${g.id}">Expediente</button></div></div>` : ""}</div>`;
+}
+function cajaResumen(d, c) {
+  const al = c._al.filter((a) => a.n !== "i"), ap = aprobacionesDe(d), causas = {};
+  al.forEach((a) => { if (a.k && a.k !== "Por aprobar") causas[a.k] = (causas[a.k] || 0) + 1; });
+  const cx = Object.entries(causas).sort((a, b) => b[1] - a[1]).slice(0, 5), mx = Math.max(1, ...cx.map((x) => x[1]));
+  const urg = al.filter((a) => a.n === "c").length;
+  const frase = !al.length ? "Todo va a tiempo. Buen momento para mover el inventario: revisa qué grúa lleva más días sin interesados."
+    : `${urg ? `Hay ${urg} asunto${urg > 1 ? "s" : ""} urgente${urg > 1 ? "s" : ""}` : "Nada urgente"} y ${al.length - urg} por revisar.${cx[0] ? ` Lo que más pesa: ${cx.slice(0, 2).map((x) => x[0].toLowerCase()).join(" y ")}.` : ""}`;
+  return `<div class="resumen"><h3 class="h3">Resumen del día</h3><p class="frase">${esc(frase)}</p>
+    ${cx.length ? `<h5>Por qué</h5>${cx.map(([t, n]) => `<div class="causa"><span>${esc(t)}</span><span class="bar"><i style="width:${Math.round(n / mx * 100)}%"></i></span><b>${n}</b></div>`).join("")}` : ""}
+    <h5>Necesita tu aprobación</h5>${ap.length ? ap.slice(0, 4).map((x) => `<button type="button" class="aprob" data-accion="unidad" data-id="${x.id}"><span class="t"><b>${esc(x.t)}</b><small>${esc(x.s)}</small></span><svg><use href="#i-chev"/></svg></button>`).join("")
+      + (ap.length > 4 ? `<p class="vacio3" style="margin-top:6px">Y ${ap.length - 4} más en Alertas.</p>` : "") : `<p class="vacio3">Nada por aprobar.</p>`}
+    <button class="btn btn-az" data-tab="alertas">Ver las ${al.length || ""} alertas</button></div>`;
+}
+function cajaHallazgos(d, c) {
+  const lim = +((d.ajustes || {}).dias_sin_movimiento || 30), un = d.unidades || [], ops = (d.operaciones || []).filter((o) => !["post_sale", "cancelled", "lost"].includes(o.estado));
+  const ofA = (d.ofertas || []).filter((o) => o.estado === "received" || o.estado === "countered");
+  const vivas = un.filter((u) => u.publicacion === "published");
+  const sinInt = vivas.filter((u) => !(u.interesados || 0) && (diasEnteros(rcDe(u.id).recibida) || 0) >= lim).length;
+  const coinc = vivas.reduce((a, u) => a + (!yaAvisado(u.id) && buscabanAsi(u, d).length ? 1 : 0), 0);
+  const H = [
+    [ofA.length, "i-etiqueta", "Ofertas por responder", `${ofA.length} oferta${ofA.length === 1 ? "" : "s"}`, mxn(ofA.reduce((a, o) => a + (+o.monto || 0), 0)), "ofertas"],
+    [vivas.length, "b-inv", "Inventario a la venta", `${vivas.length} grúa${vivas.length === 1 ? "" : "s"} publicadas`, mxn(vivas.reduce((a, u) => a + (+u.precio_lista || 0), 0)), "unidades"],
+    [ops.length, "i-recibo", "Ganancia esperada", `${ops.length} operaci${ops.length === 1 ? "ón activa" : "ones activas"}`, mxn(ops.reduce((a, o) => a + (+o.margen_esperado || 0), 0)), "operaciones"],
+    [ops.some((o) => +o.dinero_en_resguardo > 0), "i-escudo", "Dinero en resguardo", "Apartados y pagos que aún no se liberan", mxn(ops.reduce((a, o) => a + (+o.dinero_en_resguardo || 0), 0)), "operaciones"],
+    [sinInt, "i-tendencia", "Grúas sin interesados", `${lim} días o más a la venta`, String(sinInt), "alertas"],
+    [coinc, "i-lupa", "Búsquedas que coinciden", "Gente que buscaba una grúa que ya tenemos", String(coinc), "alertas"],
+  ].filter((x) => x[0]);
+  return `<div class="caja"><div class="caja-cab"><div><h3>Hallazgos</h3><p class="sub3">Lo que hay en juego hoy, con cifras.</p></div><button class="lnk" data-tab="resultados">Resultados</button></div>
+    ${H.length ? `<div class="lista3">${H.map(([, ic, t, s, m, k]) => `<div class="fila3 hz clic" data-tab="${k}"><span class="tl i"><svg><use href="#${ic}"/></svg></span><div class="t"><b>${esc(t)}</b><small>${esc(s)}</small></div><div class="r"><span class="monto3">${esc(m)}</span></div></div>`).join("")}</div>`
+      : `<p class="vacio3">Todavía no hay cifras que mostrar.</p>`}</div>`;
+}
+function cajaGrafica(d) {
+  const dias = [], hoy = hoyLocal();
+  for (let i = 13; i >= 0; i--) dias.push(hoyLocal(-i));
+  const cuenta = (xs, f) => { const m = {}; xs.forEach((x) => { const k = x[f] && hoyLocalDe(new Date(x[f])); if (k) m[k] = (m[k] || 0) + 1; }); return m; };
+  const s1 = cuenta((d.bandeja || []).filter((x) => !x.spam), "recibida"), s2 = cuenta(d.visitas || [], "creado"), s3 = cuenta(d.ofertas || [], "recibida");
+  const tot = dias.map((k) => (s1[k] || 0) + (s2[k] || 0) + (s3[k] || 0)), mx = Math.max(1, ...tot), suma = tot.reduce((a, b) => a + b, 0);
+  const h = (n) => n ? `height:${Math.max(4, n / mx * 100)}%` : "height:0";
+  return `<div class="caja"><div class="caja-cab"><div><h3>Movimiento de 14 días</h3><p class="sub3">${suma} en total: solicitudes, interesados y ofertas que llegaron cada día.</p></div>
+      <div class="leyenda"><span><i style="background:var(--azul)"></i>Solicitudes</span><span><i style="background:var(--amarillo-hondo)"></i>Interesados</span><span><i style="background:#9DB4D3"></i>Ofertas</span></div></div>
+    <div class="graf" role="img" aria-label="Movimiento de los últimos 14 días">${dias.map((k, i) => tot[i] ? `<div class="col" title="${fecha(k)}: ${s1[k] || 0} solicitudes, ${s2[k] || 0} interesados, ${s3[k] || 0} ofertas">
+      <i class="s1" style="${h(s1[k])}"></i><i class="s2" style="${h(s2[k])}"></i><i class="s3" style="${h(s3[k])}"></i></div>` : `<div class="col" title="${fecha(k)}: nada"><i class="cero"></i></div>`).join("")}</div>
+    <div class="graf-x">${dias.map((k) => `<span${k === hoy ? ' class="hoyx"' : ""}>${+k.slice(8)}</span>`).join("")}</div></div>`;
+}
+function seccionHoy(d, p, oc) {
+  const items = pendientesHoy(d), c = conteos3(d), hoy = hoyLocal(), en7 = hoyLocal(7), ahora = Date.now();
+  const bHoy = (d.bandeja || []).filter((x) => !x.spam && hoyLocalDe(new Date(x.recibida)) === hoy).length;
+  const rc = (d.recepcion || []).filter((r) => r.estado === "recibida" || r.estado === "en_revision");
+  const un = (d.unidades || []).filter((u) => !u.recepcion || u.recepcion === "aceptada");
+  const vis7 = (d.visitas || []).filter((v) => v.estado === "scheduled" && v.agendada && String(v.agendada).slice(0, 10) >= hoy && String(v.agendada).slice(0, 10) <= en7);
+  const visHoy = vis7.filter((v) => String(v.agendada).slice(0, 10) === hoy).length;
+  const ofA = (d.ofertas || []).filter((o) => o.estado === "received" || o.estado === "countered");
+  const ops = (d.operaciones || []).filter((o) => !["post_sale", "cancelled", "lost"].includes(o.estado));
+  const k3 = (k, t, n, dl, urg) => `<button type="button" data-tab="${k}"><small>${t}</small><b>${n}</b>${dl ? `<span class="dl${urg ? " urg" : ""}">${esc(dl)}</span>` : ""}</button>`;
+  const prox = agendaDe(d, hoy, 7).flatMap((x) => x.ev.map((e) => Object.assign({ f: x.f }, e))).slice(0, 6);
+  return `<section class="sec${oc}" data-panel="hoy">
+    <div class="hoy3-cab aparece"><div><h2>${saludoHora()}, ${esc(firma())}.</h2>
+      <p>${items.length ? `Tienes ${items.length} pendiente${items.length > 1 ? "s" : ""} para hoy. Empieza por los de arriba.` : "Todo al día."}</p></div>
+      <div class="barra-acciones"><button class="btn btn-cl btn-sm" data-accion="contacto">Registrar contacto</button><button class="btn btn-cl btn-sm" data-accion="busqueda">Registrar búsqueda</button><button class="btn btn-cl btn-sm" data-accion="calculadora" data-id="">Calculadora</button></div></div>
+    <div class="kpi3 aparece">${k3("bandeja", "Por contestar", c.bandeja, bHoy ? `+${bHoy} hoy` : "", c.bandeja > 0)}
+      ${k3("recepcion", "Grúas por revisar", rc.length, rc.length ? `${rc.filter((r) => !(r.faltan || []).length).length} listas para aceptar` : "")}
+      ${k3("unidades", "En inventario", un.length, `${un.filter((u) => u.publicacion === "published").length} a la venta`)}
+      ${k3("agenda", "Visitas en 7 días", vis7.length, visHoy ? `${visHoy} hoy` : "", visHoy > 0)}
+      ${k3("ofertas", "Ofertas abiertas", ofA.length, ofA.length ? mxnCorto(ofA.reduce((a, o) => a + (+o.monto || 0), 0)) : "", ofA.length > 0)}
+      ${k3("operaciones", "Operaciones activas", ops.length, ops.length ? `${mxnCorto(ops.reduce((a, o) => a + (+o.margen_esperado || 0), 0))} esperados` : "")}</div>
+    <div class="hoy3-g"><div class="hoy3-col">${cajaHeroe(d)}
+        <div class="caja"><div class="caja-cab"><div><h3>Para hoy</h3><p class="sub3">${items.length ? "Lo urgente arriba." : "Nada pendiente."}</p></div><button class="lnk" data-tab="alertas">Alertas${c.alertas ? ` (${c.alertas})` : ""}</button></div>
+          ${items.length ? `<div class="pend">${items.slice(0, vista.hoyTodo ? 999 : 8).map(pendItem).join("")}</div>${items.length > 8 && !vista.hoyTodo ? `<div class="acciones" style="margin-top:12px"><button class="btn btn-cl btn-sm" data-accion="hoy_todo" data-id="1">Ver los ${items.length}</button></div>` : ""}` : `<div class="al-dia"><b>Nada pendiente</b>Cuando llegue una solicitud, una grúa o un seguimiento, aparece aquí.</div>`}</div>
+        ${cajaGrafica(d)}</div>
+      <div class="hoy3-col">${cajaResumen(d, c)}
+        <div class="caja"><div class="caja-cab"><div><h3>Próximos 7 días</h3><p class="sub3">Visitas, seguimientos y vencimientos.</p></div><button class="lnk" data-tab="agenda">Agenda</button></div>
+          ${prox.length ? `<div class="lista3">${prox.map((e) => `<div class="fila3 hz"><span class="tl ${e.cl === "ven" ? "a" : "i"}" style="font-weight:800;font-size:13px">${e.f.getDate()}</span><div class="t"><b>${esc(e.t)}</b><small>${e.dia === hoy ? "Hoy" : e.f.toLocaleDateString("es-MX", { weekday: "long" })}${e.h ? " · " + esc(e.h) : ""}${e.s ? " · " + esc(e.s) : ""}</small></div><div class="r"><button class="btn btn-cl btn-sm" ${e.a}>Abrir</button></div></div>`).join("")}</div>`
+            : `<p class="vacio3">Nada agendado. Al guardar una nota puedes pedir que te la recuerde.</p>`}</div>
+        ${cajaHallazgos(d, c)}</div></div></section>`;
+}
+
+// ---- Armado: riel, barra superior y pestañas ----------------------------
+function armarApp(h, n0) {
+  const d = datosP(), n = conteos3(d), k = vista.pestana, s = SECCIONES[k] || SECCIONES.hoy, rl = rielDe(k), gm = grupoMDe(k);
+  const URG = { hoy: 1, atender: 1, bandeja: 1, recepcion: 1, ofertas: 1 };
+  h += seccionAlertas(d, k === "alertas" ? "" : " oculto", n._al) + seccionAgenda(d, k === "agenda" ? "" : " oculto") + seccionAjustes(d, k === "ajustes" ? "" : " oculto");
+  const tot = (ks) => ks.reduce((a, kk) => a + (URG[kk] ? (n[kk] || 0) : 0), 0);
+  const riel = RIEL.map(([rk, t, ic, ks]) => { const x = rk === "alertas" ? n.alertasC : rk === "agenda" ? n.agenda : tot(ks);
+    return `<button type="button" data-riel="${rk}" aria-current="${rk === rl[0]}" title="${esc(t)}"><span class="tile"><svg><use href="#${ic}"/></svg></span>${t}${x ? `<span class="pt${rk === "agenda" ? " gris" : ""}">${x > 99 ? "99+" : x}</span>` : ""}</button>`; }).join("");
+  const inf = GRUPOS_M.map(([gg, t, ic, ks]) => { const x = gg === "hoy" ? n.hoy : tot(ks);
+    return `<button type="button" data-grupo3="${gg}" aria-current="${gg === gm[0]}"><svg><use href="#${ic}"/></svg>${t}${x ? `<span class="pt">${x > 99 ? "99+" : x}</span>` : ""}</button>`; }).join("");
+  const tabs = (ks, cls) => ks.length > 1 ? `<nav class="subt ${cls}">${ks.map((kk) => { const x = kk === "alertas" ? n.alertas : kk === "agenda" ? n.agenda : n[kk];
+    return `<button type="button" data-tab="${kk}" aria-current="${kk === k}">${esc(SECCIONES[kk].t)}${x ? `<span class="n">${x}</span>` : ""}</button>`; }).join("")}</nav>` : "";
+  const tit = k === "hoy" ? "Hoy" : s.t, sub = k === "hoy" ? fechaHoyLarga() : s.d;
+  return `<div class="ap3"><aside class="riel" aria-label="Secciones"><div class="logo3"><img src="/assets/img/logo-240.webp" alt="GrúaXpert" width="78" height="30"></div>${riel}
+      <div class="abajo"><button type="button" data-clic="btn-recargar" title="Actualizar"><span class="tile"><svg><use href="#i-recargar"/></svg></span>Actualizar</button>
+        <button type="button" data-clic="btn-salir" title="Salir"><span class="tile"><svg><use href="#i-salir"/></svg></span>Salir</button></div></aside>
+    <div class="lienzo"><div class="tope"><div class="tit"><h1>${esc(tit)}</h1><p>${esc(sub)}</p></div>
+      <div class="buscador"><svg><use href="#i-lupa"/></svg><input type="search" id="busca-global" placeholder="Buscar o hacer algo" autocomplete="off" aria-label="Buscar en el panel o elegir una acción"><kbd>⌘K</kbd><div class="busca-res oculto" id="busca-res"></div></div>
+      ${n.aprob ? `<button type="button" class="pill solo-d" data-tab="alertas"><i></i>${n.aprob} por aprobar</button>` : ""}
+      <button type="button" class="btn btn-yl btn-sm solo-d" data-accion="recibir"><svg style="width:16px;height:16px"><use href="#i-mas"/></svg>Recibir grúa</button>
+      <button type="button" class="ico" data-tab="alertas" aria-label="Alertas: ${n.alertas}"><svg><use href="#i-campana"/></svg>${n.alertas ? `<span class="pt">${n.alertas > 99 ? "99+" : n.alertas}</span>` : ""}</button>
+      <button type="button" class="yo solo-d" data-accion="firma" data-id="x" title="Atiende: ${esc(firma())}">${esc(firma().charAt(0).toUpperCase())}</button></div>
+      ${tabs(rl[3], "sub-d")}${tabs(gm[3], "sub-m")}${h}</div></div><nav class="barra-inf" aria-label="Secciones">${inf}</nav>`;
+}
+let riel3 = false;
+function activarRiel() {
+  if (riel3) return; riel3 = true;
+  $("#contenido").addEventListener("click", (e) => {
+    const t = e.target.closest("[data-riel],[data-grupo3],[data-clic]"); if (!t) return;
+    if (t.dataset.clic) { const b = document.getElementById(t.dataset.clic); if (b) b.click(); return; }
+    const ul = (vista.ultimoRiel = vista.ultimoRiel || {});
+    if (t.dataset.riel) { const r = RIEL.find((x) => x[0] === t.dataset.riel), c = conteos(datosP()); return irA(ul[r[0]] || r[3].find((x) => c[x]) || r[3][0]); }
+    const g = GRUPOS_M.find((x) => x[0] === t.dataset.grupo3), c = conteos(datosP()); return irA(ul["m" + g[0]] || g[3].find((x) => c[x]) || g[3][0]);
+  });
+  document.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k" && document.body.classList.contains("app-interno")) { const i = $("#busca-global"); if (i) { e.preventDefault(); i.focus(); i.select(); } }
+  });
+}
+function irA(k, key) {
+  if (!SECCIONES[k]) return;
+  document.body.classList.add("navegando");
+  vista.pestana = k; vista.elegida = true; (vista.ultimoDe = vista.ultimoDe || {})[SECCIONES[k].g] = k;
+  const ul = (vista.ultimoRiel = vista.ultimoRiel || {}); ul[rielDe(k)[0]] = k; ul["m" + grupoMDe(k)[0]] = k;
+  if (key) { (vista.filtros = vista.filtros || {})[k] = "*"; (vista.todos = vista.todos || {})[k] = true; }
+  pintar(ultimo); window.scrollTo({ top: 0 });
+  if (key) { const el = document.querySelector(`[data-panel="${k}"] [data-key="${key}"]`);
+    if (el) { el.scrollIntoView({ block: "center" }); el.classList.add("marcada"); setTimeout(() => el.classList.remove("marcada"), 2400); } }
+}
+
+// ---- Buscador con acciones (⌘K) -----------------------------------------
+const ACC_PALETA = [["Recibir grúa", "recibir"], ["Registrar contacto de WhatsApp o llamada", "contacto"], ["Registrar búsqueda de una grúa", "busqueda"],
+  ["Calculadora de precio", "calculadora"], ["Cambiar quién atiende", "firma"], ["Ver alertas", "#alertas"], ["Ver agenda", "#agenda"], ["Ver tablero", "#tablero"],
+  ["Ver resultados", "#resultados"], ["Ajustes", "#ajustes"]];
+function armarBuscador(inp) {
+  const res = $("#busca-res"), D = datosP(), idx = [];
+  const rcPor = Object.fromEntries((D.recepcion || []).map((r) => [r.asset_id, r]));
+  const acciones = ACC_PALETA.map(([t, a]) => ({ t, s: "", k: "Acción", acc: true, x: t, go: () => a[0] === "#" ? irA(a.slice(1)) : ACCIONES[a]() }));
+  (D.unidades || []).forEach((u) => { const r = rcPor[u.id] || {};
+    idx.push({ t: u.nombre, s: `${u.folio}${u.ciudad ? " · " + u.ciudad : ""}`, k: "Grúa", x: [u.nombre, u.folio, u.ciudad, r.vendedor, r.telefono, r.empresa].join(" "), go: () => abrirUnidad(u.id) }); });
+  (D.recepcion || []).filter((r) => !(D.unidades || []).some((u) => u.id === r.asset_id)).forEach((r) =>
+    idx.push({ t: r.nombre, s: `${r.folio} · ${r.vendedor || ""}`, k: "Recepción", x: [r.nombre, r.folio, r.vendedor, r.telefono, r.empresa, r.ciudad].join(" "), go: () => abrirUnidad(r.asset_id) }));
+  (D.bandeja || []).filter((x) => !x.spam).forEach((x) => idx.push({ t: x.nombre || "Sin nombre", s: `${TIPO[x.tipo] || ""} · ${hace(x.recibida)}`, k: "Solicitud",
+    x: [x.nombre, x.telefono, x.empresa, x.mensaje].join(" "), go: () => irA("bandeja", x.id) }));
+  (D.visitas || []).forEach((v) => idx.push({ t: v.cliente || v.contacto || "Cliente", s: v.nombre_unidad || "", k: "Interesado",
+    x: [v.cliente, v.contacto, v.empresa, v.telefono, v.nombre_unidad, v.rfc].join(" "), go: () => irA("interesados", v.id) }));
+  (D.ofertas || []).forEach((o) => idx.push({ t: `${mxn(o.monto)} · ${o.nombre_unidad}`, s: o.comprador || "", k: "Oferta", x: [o.comprador, o.nombre_unidad, o.unidad].join(" "), go: () => irA("ofertas", o.id) }));
+  (D.operaciones || []).forEach((o) => idx.push({ t: o.nombre_unidad, s: `${o.folio} · ${o.comprador || ""}`, k: "Operación", x: [o.folio, o.comprador, o.nombre_unidad].join(" "), go: () => ACCIONES.expediente(o.id) }));
+  acciones.concat(idx).forEach((i) => { i.n = normal(i.x); i.d = i.acc ? "" : i.x.replace(/\D/g, ""); });
+  let hits = [], sel = 0;
+  const marca = () => res.querySelectorAll("[data-i]").forEach((b) => b.classList.toggle("sel", +b.dataset.i === sel));
+  const pinta = () => {
+    const q = normal(inp.value.trim()); sel = 0;
+    if (q.length < 2) { hits = acciones;
+      res.innerHTML = `<div class="grupo3">Acciones</div>` + hits.map((x, i) => `<button type="button" data-i="${i}"><span><b>${esc(x.t)}</b></span><span class="tipo acc">Acción</span></button>`).join("")
+        + `<div class="grupo3">Escribe un folio, nombre, teléfono o grúa para buscar</div>`;
+      res.classList.remove("oculto"); marca(); return; }
+    const qd = q.replace(/\D/g, ""), ws = q.split(/\s+/);
+    hits = acciones.filter((i) => ws.every((w) => i.n.includes(w))).concat(idx.filter((i) => ws.every((w) => i.n.includes(w)) || (qd.length >= 4 && qd.length === q.replace(/\s/g, "").length && i.d.includes(qd)))).slice(0, 12);
+    res.innerHTML = hits.length ? hits.map((x, i) => `<button type="button" data-i="${i}"><span><b>${esc(x.t)}</b><small>${esc(x.s || "")}</small></span><span class="tipo${x.acc ? " acc" : ""}">${x.k}</span></button>`).join("")
+      : `<div class="vacio">Sin resultados para «${esc(inp.value.trim())}».</div>`;
+    res.classList.remove("oculto"); marca();
+  };
+  const ir = (x) => { res.classList.add("oculto"); inp.value = ""; inp.blur(); x.go(); };
+  inp.addEventListener("input", pinta); inp.addEventListener("focus", pinta);
+  inp.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (!hits.length) return; sel = (sel + (e.key === "ArrowDown" ? 1 : -1) + hits.length) % hits.length; marca();
+      const b = res.querySelector(`[data-i="${sel}"]`); if (b) b.scrollIntoView({ block: "nearest" }); }
+    if (e.key === "Enter" && hits[sel]) { e.preventDefault(); ir(hits[sel]); }
+    if (e.key === "Escape") { inp.value = ""; res.classList.add("oculto"); inp.blur(); }
+  });
+  res.addEventListener("click", (e) => { const b = e.target.closest("[data-i]"); if (!b) return; e.stopPropagation(); ir(hits[+b.dataset.i]); });
+  if (!buscaCierre) { buscaCierre = true; document.addEventListener("click", (e) => { if (!e.target.closest(".buscador")) { const r = $("#busca-res"); if (r) r.classList.add("oculto"); } }); }
+  activarRiel();
+}
+
+Object.assign(ACCIONES, {
+  calculadora: (id) => calculadora(id || null),
+  hoy_todo: () => { vista.hoyTodo = true; document.body.classList.add("navegando"); pintar(ultimo); },
+  al_filtro: (id) => { vista.alFiltro = id; pintar(ultimo); },
+  agenda_mover: (id) => { vista.agendaOff = id === "0" ? 0 : (vista.agendaOff || 0) + (+id); document.body.classList.add("navegando"); pintar(ultimo); },
+  ajuste: async (id, el) => { if (el) el.disabled = true;
+    try { await comando("ajuste_guardar", { p_clave: id, p_valor: el.dataset.v }, llaveNueva()); avisar(el.dataset.v === "si" ? "Resumen diario prendido." : "Resumen diario apagado."); await cargar(); }
+    catch (e) { avisar(e.message); if (el) el.disabled = false; } },
+  ajuste_dias: () => hoja({ titulo: "Grúas sin interesados", nota: "Después de cuántos días a la venta sin un solo interesado sale la alerta.",
+    campos: [{ nombre: "v", etiqueta: "Días", tipo: "tel", requerido: true, valor: (datosP().ajustes || {}).dias_sin_movimiento || 30 }],
+    boton: "Guardar", enviar: async (v, k) => { await comando("ajuste_guardar", { p_clave: "dias_sin_movimiento", p_valor: String(v.v || "").replace(/\D/g, "") }, k); return "Ajuste guardado."; } }),
 });
 
 function activarAcciones() {

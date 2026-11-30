@@ -298,8 +298,8 @@ function tonos(){[].forEach.call(c.querySelectorAll(".cf-b"),function(b){var r=b
 function oscuroEn(x,y){var el=document.elementFromPoint(x,y);
   while(el&&el!==document.documentElement){var cs=getComputedStyle(el),k=rgb(cs.backgroundColor);
     if(k&&k.a>0.5)return(0.2126*k.r+0.7152*k.g+0.0722*k.b)<110;
-    if(cs.backgroundImage&&cs.backgroundImage!=="none"){var g=rgb(cs.backgroundImage);if(g)return(0.2126*g.r+0.7152*g.g+0.0722*g.b)<110;if(/url\(/.test(cs.backgroundImage))return true;}
-    if(el.tagName==="IMG"||el.tagName==="VIDEO")return true;el=el.parentElement;}
+    if(cs.backgroundImage&&cs.backgroundImage!=="none"){var g=rgb(cs.backgroundImage);if(g)return(0.2126*g.r+0.7152*g.g+0.0722*g.b)<110;if(/url\(/.test(cs.backgroundImage))return false;}
+    if(el.tagName==="IMG"||el.tagName==="VIDEO")return false;el=el.parentElement;}
   return false;}
 function pinta(){pend=false;var v=window.scrollY>umbral()&&!enPie;c.classList.toggle("ver",v);if(v)tonos();}
 addEventListener("scroll",function(){if(!pend){pend=true;requestAnimationFrame(pinta);}},{passive:true});

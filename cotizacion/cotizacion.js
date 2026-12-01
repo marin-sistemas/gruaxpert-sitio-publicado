@@ -74,7 +74,7 @@
   const marca = (t) => `<h3 class="cx-marca">${ic("lista")}${t}</h3>`;
   const hoja = (c, n, de, cuerpo, cls) => `<section class="cx-hoja ${cls || ""}">${banda(c)}<div class="cx-cuerpo">${cuerpo}</div>${pie(n, de)}</section>`;
 
-  // Lo que incluye: el equipo elige qué va (condiciones.incluye); por omisión, todo menos la capacitación.
+  // Lo que incluye: el equipo elige qué va (condiciones.incluye). La capacitación del operador no va aquí: tiene costo adicional (1 dic 2026).
   const INCLUYE_BASE = ["revision", "papeles", "garantia", "ves", "marin"];
   const INCLUYE_TODO = (c) => {
     const ps = (c.opciones || []).map((o) => num(o.puntos)).filter(Boolean), p = ps.length && ps.every((x) => x === ps[0]) ? ps[0] : 0;
@@ -82,7 +82,6 @@
       papeles: ["doc", "Papeles en regla", "Factura de origen, número de serie verificado y sin gravámenes."],
       garantia: ["escudo", "30 días de garantía", "En motor, transmisión e hidráulico principal."],
       ves: ["ojo", "La ves trabajando", "En persona o por videollamada, antes de decidir."],
-      capacitacion: ["llave", "Capacitación a tu operador", "En la operación de la grúa, al momento de la entrega."],
       marin: ["pin", "Respaldo de Marín Grúas", "Aliados comerciales con presencia en más de 200 municipios."] };
   };
   const INCLUYE = (c) => { const t = INCLUYE_TODO(c), ks = Array.isArray((c.condiciones || {}).incluye) ? c.condiciones.incluye : INCLUYE_BASE;
@@ -98,7 +97,7 @@
     r.push(["La ves trabajando", ks.includes("ves"), ks.includes("ves") ? "Incluido" : "No incluido"]);
     const ins = ex(/inspecci/i); r.push(["Inspección especializada", true, ins && !ins.incluido && num(ins.monto) ? mxn(ins.monto) : "Si la pides"]);
     const tr = ex(/traslado|flete|env[ií]o/i); r.push(["Traslado", !!tr, tr ? (tr.incluido || !num(tr.monto) ? "Incluido" : mxn(tr.monto)) : "Se cotiza aparte"]);
-    const cap = ex(/capacit/i); r.push(["Capacitación al operador", ks.includes("capacitacion") || !!cap, cap ? (cap.incluido || !num(cap.monto) ? "Incluido" : mxn(cap.monto)) : ks.includes("capacitacion") ? "Incluido" : "Se cotiza aparte"]);
+    const cap = ex(/capacit/i); r.push(["Capacitación al operador", !!cap, cap ? (cap.incluido || !num(cap.monto) ? "Incluido" : mxn(cap.monto)) : "Costo adicional"]);
     r.push(["Respaldo Marín Grúas", ks.includes("marin"), ks.includes("marin") ? "Incluido" : "No incluido"]);
     return r;
   }
@@ -148,7 +147,7 @@
           <div class="cx-tb-t"><span>Total</span><b>${mxn(t.total, true)}</b></div><p>Cifras en pesos mexicanos. Factura a tu nombre.</p></div></div>
       <div class="cx-notas3"><div>${ic("doc")}<p><b>Documentación.</b> Factura de origen, número de serie verificado y comprobante sin gravámenes, revisados antes de publicarse.</p></div>
         <div>${ic("sello")}<p><b>Revisión en sitio.</b> ${num(o.puntos) ? `${num(o.puntos)} puntos revisados` : "Revisada punto por punto"} por nuestro equipo, con reporte por escrito que forma parte de su expediente.</p></div>
-        <div>${ic("aviso")}<p><b>No incluido (salvo que se indique por escrito).</b> Traslado, placas, seguro de transporte, refacciones y accesorios que no aparezcan en el desglose.</p></div></div>
+        <div>${ic("aviso")}<p><b>No incluido (salvo que se indique por escrito).</b> Traslado, capacitación del operador, placas, seguro de transporte, refacciones y accesorios que no aparezcan en el desglose.</p></div></div>
       <div class="cx-galeria cx-g${Math.max(fs.length, 1)}">${fs.length ? fs.map((f, k) => foto(f, k ? "cx-f-min" : "cx-f-gal", o.titulo)).join("") : foto("", "cx-f-gal")}</div>
       <div class="cx-fila2b"><div class="cx-card">${marca("Ficha técnica")}<dl class="cx-ficha">${ficha(o).map(([a, b]) => `<div><dt>${esc(a)}</dt><dd>${esc(b)}</dd></div>`).join("")}</dl></div>
         <div class="cx-card">${marca("Propuesta económica")}${tabla(o, 1)}${o.nota ? `<p class="cx-nota">${esc(o.nota)}</p>` : ""}</div></div>`, "cx-hd");
@@ -244,6 +243,7 @@
     ["camion", "Entrega y traslado", [
       ["Lugar de entrega", "La unidad se entrega en su ubicación actual, salvo que el desglose incluya el traslado."],
       ["Traslado", "Si el cliente lo pide, GrúaXpert cotiza y coordina el traslado; su costo y condiciones van por escrito."],
+      ["Capacitación del operador", "Tiene costo adicional. Si el cliente la pide, GrúaXpert la cotiza por escrito y se imparte al momento de la entrega."],
       ["Expediente", "Con la unidad se entregan su factura, el reporte de revisión, las fotografías y los documentos que acreditan su procedencia."]]],
     ["escudo", "Garantía limitada", [
       ["Cobertura", "30 días naturales desde la entrega en motor, transmisión e hidráulico principal."],
@@ -379,6 +379,7 @@
       ["Disponibilidad", "La grúa queda asegurada para ti sólo con el depósito de seriedad; mientras tanto puede venderse a otro cliente."],
       ["Pagos", "Sólo por transferencia, a cuentas a nombre de Marin Crane Xperts S.A. de C.V. Los datos bancarios se entregan por escrito al firmar. Nadie está autorizado a recibir efectivo."],
       ["Traslado", cond.traslado || "No está incluido, salvo que aparezca en el desglose. Lo cotizamos según el destino."],
+      ["Capacitación", "La capacitación de tu operador tiene costo adicional; la cotizamos aparte, salvo que aparezca en el desglose."],
       ["Garantía", "30 días en motor, transmisión e hidráulico principal; no cubre desgaste normal ni mal uso."],
       ["Equipo seminuevo", "Se entrega en las condiciones documentadas en su expediente y en el reporte de revisión."]];
     document.title = `Cotización ${C.folio} · GrúaXpert`;

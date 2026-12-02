@@ -304,8 +304,13 @@ function oscuroEn(x,y){var l=document.elementsFromPoint?document.elementsFromPoi
     if(cs.backgroundImage&&cs.backgroundImage!=="none"){var g=rgb(cs.backgroundImage);if(g)return(0.2126*g.r+0.7152*g.g+0.0722*g.b)<110;if(/url\(/.test(cs.backgroundImage))return false;}
     if(el.tagName==="IMG"||el.tagName==="VIDEO")return false;el=el.parentElement;}
   return false;}
-function pinta(){pend=false;var v=window.scrollY>umbral()&&!enPie;c.classList.toggle("ver",v);if(v)tonos();}
-addEventListener("scroll",function(){if(!pend){pend=true;requestAnimationFrame(pinta);}},{passive:true});
+/* Se ven mientras la persona se mueve por la página y se esconden solos 2 s después de que se detiene,
+   para no tapar lo que está leyendo. Si toca uno de los botones, se quedan un rato más. */
+var mueve=false,tq=0;
+function quieto(ms){clearTimeout(tq);tq=setTimeout(function(){if(av&&!av.hidden){quieto(1500);return;}mueve=false;pinta();},ms);}
+function pinta(){pend=false;var v=window.scrollY>umbral()&&!enPie&&mueve;c.classList.toggle("ver",v);if(v)tonos();}
+addEventListener("scroll",function(){mueve=true;quieto(2000);if(!pend){pend=true;requestAnimationFrame(pinta);}},{passive:true});
+c.addEventListener("pointerdown",function(){mueve=true;quieto(4000);},{passive:true});
 addEventListener("resize",pinta,{passive:true});
 if(pie&&"IntersectionObserver"in window)new IntersectionObserver(function(e){enPie=e[0].isIntersecting;pinta();},{threshold:0.05}).observe(pie);
 pinta();

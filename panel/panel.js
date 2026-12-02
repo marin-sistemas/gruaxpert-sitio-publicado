@@ -4593,20 +4593,47 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
   const AJ = { anio: 0.04, horas: 0.015, cap: 0.6, cierre: 0.95, rapida: 0.93, prima: 1.08 };
   const FUENTES = ["Mercado Libre", "Marketplace", "Machinery Trader", "Ritchie Bros.", "IronPlanet", "Distribuidor", "Otro sitio", "Un conocido"];
   const tc = () => +(datosP().ajustes || {}).tipo_cambio || 18;
+  // Costo puesto en México de una grúa del extranjero: arancel + DTA + agente aduanal sobre el precio, más el flete de su tipo.
+  const IMP = () => { let j = {}; try { j = JSON.parse((datosP().ajustes || {}).importacion || "{}"); } catch (e) { j = {}; }
+    return { arancel: +j.arancel_pct || 0, dta: j.dta_pct == null ? 0.8 : +j.dta_pct, agente: j.agente_pct == null ? 1.5 : +j.agente_pct, flete: j.flete || {} }; };
+  function puestoMx(r, fam) {
+    if (r.origen !== "ext" || !(+r.precio)) return null;
+    const im = IMP(), pct = (im.arancel + im.dta + im.agente) / 100, flete = +(im.flete[fam || r.familia] || 0);
+    return { v: +r.precio * (1 + pct) + flete, pct, flete };
+  }
   function comparables(s, d) {
     const cap = +s.capacidad || 0, refs = d.referencias || [], un = d.unidades || [];
     return refs.map((r) => {
-      const o = r.asset_id === s.id ? null : un.find((x) => x.id === r.asset_id);
-      if (r.asset_id !== s.id) {
-        if (!o || o.familia !== s.familia) return null;
-        const rc = +r.capacidad_t || +o.capacidad_t || 0;
+      if (r.tipo === "nueva") return null;
+      const propia = !!s.id && r.asset_id === s.id;
+      const o = !propia && r.asset_id ? un.find((x) => x.id === r.asset_id) : null;
+      if (!propia) {
+        if (s.id && r.asset_id === s.id) return null;
+        const fam = r.familia || (o && o.familia);
+        if (!fam || fam !== s.familia) return null;
+        const rc = +r.capacidad_t || (o ? +o.capacidad_t : 0) || 0;
         if (cap && rc && Math.abs(rc - cap) / cap > 0.35) return null;
       }
-      return Object.assign({}, r, { _propia: r.asset_id === s.id, _cap: +r.capacidad_t || (o ? +o.capacidad_t : cap) || 0 });
+      return Object.assign({}, r, { _propia: propia, _cap: +r.capacidad_t || (o ? +o.capacidad_t : cap) || 0 });
     }).filter(Boolean);
   }
+  // Precio de nueva: el mismo modelo si lo hay; si no, modelos del mismo tipo con capacidad parecida, ajustados por capacidad.
+  function nuevaDe(s, d) {
+    const cap = +s.capacidad || 0, mod = String(s.modelo || "").toLowerCase().replace(/\W/g, "");
+    const xs = (d.referencias || []).filter((r) => r.tipo === "nueva" && r.familia === s.familia && r.vigente !== false).map((r) => {
+      const rc = +r.capacidad_t || 0, mismo = !!mod && String(r.modelo || "").toLowerCase().replace(/\W/g, "") === mod;
+      if (!mismo && cap && rc && Math.abs(rc - cap) / cap > 0.35) return null;
+      const pm = puestoMx(r, s.familia); let p = pm ? pm.v : +r.precio;
+      if (!mismo && cap && rc && Math.abs(cap - rc) / cap >= 0.05) p *= Math.min(1.4, Math.max(0.7, Math.pow(cap / rc, AJ.cap)));
+      return { p, r, mismo };
+    }).filter(Boolean);
+    if (!xs.length) return null;
+    const m = xs.filter((x) => x.mismo), use = m.length ? m : xs, ps = use.map((x) => x.p).sort((a, b) => a - b);
+    return { p: Math.round(cuantil(ps, 0.5) / 10000) * 10000, n: use.length, mismo: !!m.length, refs: use.map((x) => x.r) };
+  }
   function ajustar(s, r) {
-    const aj = []; let p = +r.precio;
+    const aj = [], pm = puestoMx(r, s.familia); let p = pm ? pm.v : +r.precio;
+    if (pm) aj.push(["Puesto en México", `${Math.round(pm.pct * 1000) / 10} % + flete ${mxnCorto(pm.flete)}`, pm.v / +r.precio]);
     const sa = +s.anio, ra = +r.anio;
     if (sa && ra && sa !== ra) { const f = Math.min(1.35, Math.max(0.7, Math.pow(1 + AJ.anio, sa - ra))); p *= f; aj.push(["Año", `${ra} → ${sa}`, f]); }
     const sh = +s.horas, rh = +r.horometro;
@@ -4618,6 +4645,8 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
     if (s.marca && r.marca && r.marca.toLowerCase() === String(s.marca).toLowerCase()) w += 0.2;
     if (s.modelo && r.modelo && r.modelo.toLowerCase().replace(/\W/g, "") === String(s.modelo).toLowerCase().replace(/\W/g, "")) w += 0.3;
     if (dias > 180) w *= 0.6;
+    if (r.vigente === false) w *= 0.6;
+    if (r.origen === "ext") w *= 0.85;
     return { p, aj, w, dias };
   }
   const cuantil = (xs, q) => { if (!xs.length) return 0; const i = (xs.length - 1) * q, lo = Math.floor(i), hi = Math.ceil(i); return xs[lo] + (xs[hi] - xs[lo]) * (i - lo); };
@@ -4627,20 +4656,20 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
     return xs.length ? xs[xs.length - 1].p : 0;
   }
   function calcular(s, d) {
-    const C = comparables(s, d).map((r) => Object.assign(r, ajustar(s, r)));
-    if (!C.length) return { n: 0, C };
+    const C = comparables(s, d).map((r) => Object.assign(r, ajustar(s, r))), nueva = nuevaDe(s, d);
+    if (!C.length) return { n: 0, C, nueva };
     const ps = C.map((r) => r.p).sort((a, b) => a - b), q1 = cuantil(ps, 0.25), q3 = cuantil(ps, 0.75), iqr = q3 - q1, md = cuantil(ps, 0.5);
     // Fuera de rango: lejos de la caja intercuartil Y a más de 25 % de la mediana (un grupo apretado no tira anuncios buenos).
     C.forEach((r) => { r.fuera = (C.length >= 4 && (r.p < q1 - 1.5 * iqr || r.p > q3 + 1.5 * iqr) && Math.abs(r.p / md - 1) > 0.25) || r.p < md * 0.35 || r.p > md * 2.8; });
     const B = C.filter((r) => !r.fuera), bs = B.map((r) => r.p).sort((a, b) => a - b);
-    if (!B.length) return { n: 0, C };
+    if (!B.length) return { n: 0, C, nueva };
     const med = medianaP(B), p25 = cuantil(bs, 0.25), p75 = cuantil(bs, 0.75);
     let anuncio = med * AJ.prima; if (B.length >= 3) anuncio = Math.min(anuncio, p75 * 1.05);
     const red = (x) => Math.round(x / 10000) * 10000;
     const disp = med ? (p75 - p25) / med : 1;
     const conf = B.length >= 5 && disp < 0.25 ? "alta" : B.length >= 3 ? "media" : "baja";
     return { n: B.length, C, med, p25: red(p25), p75: red(p75), min: bs[0], max: bs[bs.length - 1], anuncio: red(anuncio), mercado: red(med * AJ.cierre), rapida: red(p25 * AJ.rapida), conf, disp,
-      otras: B.filter((r) => !r._propia).length };
+      otras: B.filter((r) => !r._propia).length, nueva, mx: B.filter((r) => r.origen !== "ext").length, ext: B.filter((r) => r.origen === "ext").length };
   }
   // Compatibilidad: el resto del panel sigue usando mercadoDe(u, d).
   mercadoDe = function (u, d) {
@@ -4677,10 +4706,10 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
       const dias = Math.round(r.dias), orig = r.moneda === "USD" && r.precio_original ? `US$${miles(r.precio_original)} · ` : "";
       return `<div class="rdr-fila${r.fuera ? " fuera" : ""}"><div class="rdr-c1"><b>${esc(r.descripcion || [r.marca, r.modelo].filter(Boolean).join(" ") || r.fuente)}</b>
           <span>${esc([r.fuente, r.anio, r.horometro ? miles(r.horometro) + " h" : "", r._cap ? r._cap + " t" : "", r.ciudad].filter(Boolean).join(" · "))}</span>
-          <small>${r.fecha_anuncio ? "Anuncio del " + esc(fecha(r.fecha_anuncio)) : "Visto el " + esc(fecha(r.fecha))}${dias > 120 ? " · viejo" : ""}${r._propia ? "" : " · de otra grúa parecida"}${r.firma ? " · " + esc(r.firma) : ""}</small></div>
+          <small><em class="mk-o ${r.origen === "ext" ? "ext" : "mx"}">${r.origen === "ext" ? esc(r.pais || "Extranjero") : "México"}</em>${r.vigente === false ? `<em class="mk-o baja">Ya no publicada</em>` : ""}${r.fecha_anuncio ? "Anuncio del " + esc(fecha(r.fecha_anuncio)) : "Visto el " + esc(fecha(r.fecha))}${dias > 120 ? " · viejo" : ""}${r._propia ? "" : r.asset_id ? " · de otra grúa parecida" : " · del mercado"}${r.capturado_por === "barrido" ? " · leída sola" : r.firma ? " · " + esc(r.firma) : ""}</small></div>
         <div class="rdr-c2"><span>Anuncio ${orig}${G.mxn(+r.precio)}</span>${r.aj.length ? `<small>${r.aj.map(([t, x, f]) => `${t} ${f >= 1 ? "+" : "−"}${Math.abs(Math.round((f - 1) * 100))} %`).join(" · ")}</small>` : `<small>sin ajuste</small>`}
           <b>${G.mxn(Math.round(r.p / 1000) * 1000)}</b>${r.fuera ? `<em>fuera de rango, no cuenta</em>` : ""}</div>
-        <div class="rdr-c3">${r.liga ? `<a class="btn btn-cl btn-sm" href="${esc(r.liga)}" target="_blank" rel="noopener">Ver</a>` : ""}${quitar && r._propia ? `<button class="btn btn-cl btn-sm" data-accion="ref_quitar" data-id="${r.id}">Quitar</button>` : ""}</div></div>`; }).join("")}</div>`;
+        <div class="rdr-c3">${r.liga ? `<a class="btn btn-cl btn-sm" href="${esc(r.liga)}" target="_blank" rel="noopener">Ver</a>` : ""}${quitar && (r._propia || !r.asset_id) ? `<button class="btn btn-cl btn-sm" data-accion="ref_quitar" data-id="${r.id}">Quitar</button>` : ""}</div></div>`; }).join("")}</div>`;
   }
   function argumentos(u, R, precio, neto) {
     const nombre = (u.marca && u.modelo ? [u.marca, u.modelo, u.anio].filter(Boolean).join(" ") : u.nombre) || "grúa";
@@ -4700,7 +4729,8 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
     const head = `<div class="rdr aparece" data-radar="${id}"><div class="rdr-cab"><div><p class="rdr-k">${ri("radar")}Radar de precios</p>
         <h4>${R.n ? `${R.n} ${R.n === 1 ? "comparable" : "comparables"} · confianza ${R.conf}` : "Sin comparables todavía"}</h4></div>
         <button class="btn btn-yl btn-sm" data-accion="rd_agregar" data-id="${id}">${ri("radar")}Agregar comparable</button></div>`;
-    if (!R.n) return `${head}<div class="rdr-vacio"><p>Anota 3 o más anuncios de grúas parecidas (Mercado Libre, Machinery Trader, distribuidores). El Radar los ajusta por año, horas y capacidad, quita los que no cuadran y te da tres precios: <b>anuncio</b>, <b>mercado</b> y <b>salida rápida</b>.</p>
+    const precio0 = +(u.precio_lista || (r.en_sitio || {}).precio) || 0;
+    if (!R.n) return `${head}${cajaNueva(R.nueva, precio0)}<div class="rdr-vacio"><p>Anota 3 o más anuncios de grúas parecidas (Mercado Libre, Machinery Trader, distribuidores). El Radar los ajusta por año, horas y capacidad, quita los que no cuadran y te da tres precios: <b>anuncio</b>, <b>mercado</b> y <b>salida rápida</b>.</p>
       ${R.C.length ? tablaComp(R, true) : ""}</div></div>`;
     const origen = r.origen || "abierto", net = netoQueCabe(precio || R.anuncio, origen, d), etq = etiquetaDe(precio, R);
     const pedido = +(r.neto_pedido || 0), arg = argumentos({ marca: r.marca || u.marca, modelo: r.modelo || u.modelo, anio: s.anio, nombre: u.nombre || r.nombre }, R, precio, net.sug);
@@ -4710,6 +4740,7 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
       <div class="rdr-tres"><div class="rdr-t rdr-t-a"><small>Precio de anuncio</small><b>${G.mxn(R.anuncio)}</b><span>Mediana ajustada + 8 % por revisión, papeles y garantía</span></div>
         <div class="rdr-t rdr-t-m"><small>Valor de mercado</small><b>${G.mxn(R.mercado)}</b><span>Lo que se cierra: los anuncios bajan cerca de 5 % al negociar</span></div>
         <div class="rdr-t rdr-t-r"><small>Salida rápida</small><b>${G.mxn(R.rapida)}</b><span>Para venderla en unas semanas: cuartil bajo menos 7 %</span></div></div>
+      ${cajaNueva(R.nueva, precio)}
       ${franja(R, [["Nuestro", precio, "nuestro"], ["Mercado", R.mercado, "mercado"]])}
       <div class="rdr-cifras">${precio ? `<div><small>Nuestro precio</small><b>${G.mxn(precio)}</b>${veredicto}</div>` : ""}
         <div><small>Neto que cabe (${origen === "renueva" ? "Renueva" : "mercado abierto"})</small><b>${G.mxn(net.sug)}</b><span>máximo ${G.mxn(net.max)} para cumplir el piso</span></div>
@@ -4722,6 +4753,13 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
         <div><b>${ri("oferta")}Para el vendedor</b><pre>${esc(arg.vendedor)}</pre><button type="button" class="btn btn-cl btn-sm" data-rd-copiar="v">Copiar</button></div></div></div>`;
   }
   cajaReferencias = cajaRadar;
+  function cajaNueva(N, precio, mini) {
+    if (!N) return "";
+    const pct = precio ? Math.round(precio / N.p * 100) : null;
+    return `<div class="mk-nueva${mini ? " mini" : ""}">${ri("estrella")}<div><small>Nueva hoy, puesta en México</small><b>${G.mxn(N.p)}</b>
+      <span>${N.mismo ? "Mismo modelo" : "Modelo parecido, ajustado por capacidad"} · ${N.n} ${N.n === 1 ? "referencia" : "referencias"}${N.refs.some((x) => /^(ESTIMADO|SUPUESTO)/.test(x.notas || "")) ? " · estimado" : ""}</span></div>
+      ${pct ? `<div class="mk-pct"><b>${pct} %</b><small>${mini ? "de nueva, lo que pide" : "de nueva, nuestro precio"}</small></div>` : ""}</div>`;
+  }
   document.addEventListener("click", async (e) => {
     const b = e.target.closest("[data-rd-copiar]"); if (!b) return;
     const pre = b.parentElement.querySelector("pre"); avisar(await copiar(pre.textContent) ? "Copiado." : "No se pudo copiar.");
@@ -4732,7 +4770,8 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
     const s = { id: null, familia: FAM_DE_TIPO[g.tipo], capacidad: +g.capacidad || 0, anio: +g.anio || 0, horas: +g.horas || 0, marca: g.marca, modelo: g.modelo };
     if (!s.familia) return "";
     const R = calcular(s, d), pedido = +p.monto || 0, aliado = ((x.invitacion || {}).aliado) || ((x.datos || {}).quien || {}).programa === "aliado";
-    if (!R.n) return `<div class="rg-bloque rdr-mini"><h3>${ri("radar")}Radar de precios</h3><p class="sin">Aún no hay comparables de ${esc(g.tipo || "este tipo")}${g.capacidad ? " de " + esc(g.capacidad) + " t" : ""}. Recíbela y anota anuncios parecidos en su expediente: el Radar te da el neto para el mensaje 3.</p></div>`;
+    if (!R.n) return `<div class="rg-bloque rdr-mini"><h3>${ri("radar")}Radar de precios</h3>${cajaNueva(R.nueva, pedido, true)}<p class="sin">Aún no hay anuncios de ${esc(g.tipo || "este tipo")}${g.capacidad ? " de " + esc(g.capacidad) + " t" : ""} en el mercado. Agrega dos o tres y el Radar te da el neto para el mensaje 3.</p>
+      <div class="acciones"><button type="button" class="btn btn-yl btn-sm" data-accion="mk_agregar" data-id="${esc(s.familia)}|${esc(g.capacidad || "")}|${esc(g.marca || "")}|${esc(g.modelo || "")}">${ri("radar")}Agregar un anuncio</button></div></div>`;
     const net = netoQueCabe(R.anuncio, aliado ? "renueva" : "abierto", d), cabe = pedido && pedido <= net.max;
     const nombre = [g.marca, g.modelo, g.anio].filter(Boolean).join(" ");
     const q = (x.datos || {}).quien || {};
@@ -4740,34 +4779,79 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
     const m3b = `${primerNombre(q.nombre)}, gracias por registrar tu *${nombre}*.\n\nRevisamos el mercado: grúas parecidas se están vendiendo entre *${G.mxn(R.p25)} y ${G.mxn(R.p75)}*. Con *${G.mxn(pedido)}* quedaría arriba de todas y tardaría en venderse.\n\nTe propongo un *neto para ti de ${G.mxn(net.sug)}*: así sale a un precio que sí se mueve y te llegan compradores serios. ¿Cómo lo ves?`;
     return `<div class="rg-bloque rdr-mini"><h3>${ri("radar")}Radar de precios <span>${R.n} comparables · confianza ${R.conf}</span></h3>
       <div class="rdr-tres rdr-tres-mini"><div class="rdr-t rdr-t-a"><small>Anuncio</small><b>${mxnCorto(R.anuncio)}</b></div><div class="rdr-t rdr-t-m"><small>Mercado</small><b>${mxnCorto(R.mercado)}</b></div><div class="rdr-t rdr-t-r"><small>Salida rápida</small><b>${mxnCorto(R.rapida)}</b></div></div>
+      ${cajaNueva(R.nueva, pedido, true)}
+      <p class="rdr-fuentes">${R.mx} de México · ${R.ext} del extranjero, puestas en México</p>
       <p class="rdr-dice">${pedido ? (cabe ? `${ri("okc")}Lo que pide (${G.mxn(pedido)}) <b>cabe</b>: el neto máximo con este mercado es ${G.mxn(net.max)}. Manda el mensaje 3.` : `${ri("alerta")}Lo que pide (${G.mxn(pedido)}) queda <b>arriba</b> del neto que cabe (${G.mxn(net.max)}). Manda el mensaje 3b con ${G.mxn(net.sug)}.`) : "Aún no pone su precio."}</p>
       ${pedido ? `<div class="rdr-args"><div><b>${cabe ? "Mensaje 3 · su neto" : "Mensaje 3b · precio arriba del mercado"}</b><pre>${esc(cabe ? m3 : m3b)}</pre>
         <div class="acciones">${tel10(q.telefono).length === 10 ? `<a class="btn btn-yl btn-sm" href="${esc(wa(q.telefono, cabe ? m3 : m3b))}" target="_blank" rel="noopener"><svg><use href="#i-wa"/></svg>Mandar</a>` : ""}<button type="button" class="btn btn-cl btn-sm" data-rd-copiar="m">Copiar</button></div></div></div>` : ""}</div>`;
   }
 
+  // ---- Agregar al mercado: pega la liga o el texto del anuncio, revisa y guarda ----------------
+  const FAM_OPC = [["articulated_hiab", "Articulada"], ["titan", "Titán"], ["rough_terrain", "Todo terreno"], ["telescopic", "Telescópica sobre camión"], ["carry_deck", "Carry deck"]];
+  async function mercadoFn(body) {
+    const r = await fetch(`${SB}/functions/v1/gx-mercado`, { method: "POST",
+      headers: { Authorization: "Bearer " + await token(), "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 401) { guardar(null); throw new Error("Tu sesión terminó. Vuelve a entrar."); }
+    if (!r.ok) throw new Error(j.mensaje || j.error || "No respondió. Intenta de nuevo.");
+    return j;
+  }
+  const mercadoCmd = async (nombre, args, llave) => (await mercadoFn({ accion: "comando", nombre, args, llave })).result;
+  function agregarMercado(ctx) {
+    ctx = ctx || {};
+    hoja({ titulo: "Agregar un anuncio al mercado", nota: "Pega la liga del anuncio y el panel lo lee solo. Si la página no deja leerse (Mercado Libre, por ejemplo), copia el texto del anuncio y pégalo abajo. Antes de guardar revisas los datos.",
+      campos: [{ nombre: "liga", etiqueta: "Liga del anuncio", ayuda: "La que copias de la barra del navegador." },
+        { nombre: "texto", etiqueta: "Texto del anuncio", tipo: "texto_largo", ayuda: "Título, precio, año, horas, capacidad y ciudad. Con eso basta." },
+        { nombre: "nueva", etiqueta: "¿Qué es?", tipo: "sino", valor: true, si: "Una usada a la venta", no: "Precio de una nueva" }],
+      boton: "Leer anuncio", enviar: async (v) => {
+        let datos = {};
+        if (v.texto) datos = (await mercadoFn({ accion: "texto", texto: v.texto, liga: v.liga || "" })).datos || {};
+        else if (v.liga) {
+          const j = await mercadoFn({ accion: "leer", liga: v.liga });
+          if (!j.ok) throw new Error(j.mensaje || "No se pudo leer la liga.");
+          datos = j.datos || {};
+        }
+        if (v.liga && !datos.liga) datos.liga = v.liga;
+        if (v.nueva === false) datos.tipo = "nueva";
+        setTimeout(() => confirmarMercado(datos, ctx), 60);
+        return v.liga || v.texto ? "Anuncio leído: revisa los datos y guárdalo." : "Captúralo a mano.";
+      } });
+  }
+  function confirmarMercado(x, ctx) {
+    const fam = x.familia || ctx.familia || "", leido = x.precio_original != null;
+    const falta = [!leido && "precio", !fam && "tipo de grúa", !x.anio && x.tipo !== "nueva" && "año"].filter(Boolean);
+    hoja({ titulo: x.tipo === "nueva" ? "Confirma el precio de nueva" : "Confirma el anuncio",
+      nota: falta.length ? `No se pudo leer: ${falta.join(", ")}. Complétalo con lo que dice el anuncio.` : "Así lo leyó el panel. Corrige lo que no cuadre y guárdalo.",
+      campos: [{ nombre: "p_familia", etiqueta: "Tipo de grúa", tipo: "select", requerido: true, vacio: "Elige", valor: fam, opciones: FAM_OPC.map(([v2, t]) => ({ v: v2, t })) },
+        { nombre: "dinero_mx", etiqueta: "Moneda", tipo: "sino", valor: x.moneda !== "USD", si: "Pesos", no: "Dólares" },
+        { nombre: "p_precio_original", etiqueta: x.tipo === "nueva" ? "Precio de nueva" : "Precio que piden", tipo: "dinero", requerido: true, valor: x.precio_original || "",
+          ayuda: `Los dólares se pasan a pesos con el tipo de cambio del día (${tc()}).` },
+        { nombre: "origen_mx", etiqueta: "¿Dónde está la grúa?", tipo: "sino", valor: x.origen !== "ext", si: "En México", no: "En el extranjero", ayuda: "Si está fuera, el Radar le suma lo que cuesta traerla: aduana y flete." },
+        { nombre: "p_marca", etiqueta: "Marca", valor: x.marca || ctx.marca || "" }, { nombre: "p_modelo", etiqueta: "Modelo", valor: x.modelo || ctx.modelo || "" },
+        { nombre: "p_anio", etiqueta: "Año", tipo: "tel", valor: x.anio || "" }, { nombre: "p_capacidad_t", etiqueta: "Capacidad (toneladas)", tipo: "tel", valor: x.capacidad_t || ctx.capacidad || "" },
+        { nombre: "p_horometro", etiqueta: "Horómetro", tipo: "tel", valor: x.horometro || "" }, { nombre: "p_ciudad", etiqueta: "Ciudad", valor: x.ciudad || "" },
+        { nombre: "p_fuente", etiqueta: "Dónde está anunciada", requerido: true, valor: x.fuente || (x.liga ? "" : "Distribuidor") },
+        { nombre: "p_liga", etiqueta: "Liga", valor: x.liga || "" },
+        { nombre: "p_descripcion", etiqueta: "Descripción corta", valor: x.descripcion || "" },
+        { nombre: "p_notas", etiqueta: "Notas", valor: x.notas || "", ayuda: x.tipo === "nueva" ? "De dónde sale el precio: cotización, lista o estimado." : "" },
+        ...(ctx.id ? [{ nombre: "ligar", etiqueta: "¿Pesa más para esta grúa?", tipo: "sino", valor: true, si: "Sí, es su comparable", no: "Sólo para el mercado" }] : [])],
+      boton: "Guardar", enviar: async (v, k) => {
+        const n = (t) => +String(t || "").replace(/[^0-9.]/g, "") || null;
+        await mercadoCmd("mercado_agregar", { p_familia: v.p_familia, p_fuente: v.p_fuente, p_precio_original: v.p_precio_original,
+          p_moneda: v.dinero_mx === false ? "USD" : "MXN", p_origen: v.origen_mx === false ? "ext" : "mx", p_tipo: x.tipo === "nueva" ? "nueva" : "anuncio",
+          p_anio: n(v.p_anio), p_horometro: n(v.p_horometro), p_marca: v.p_marca, p_modelo: v.p_modelo, p_capacidad_t: n(v.p_capacidad_t),
+          p_ciudad: v.p_ciudad, p_pais: v.origen_mx === false ? (x.pais && x.pais !== "México" ? x.pais : "EE. UU.") : "México", p_liga: v.p_liga,
+          p_descripcion: v.p_descripcion, p_notas: v.p_notas, p_asset_id: ctx.id && v.ligar ? ctx.id : null }, k);
+        return x.tipo === "nueva" ? "Precio de nueva guardado." : "Anuncio guardado. El Radar ya lo cuenta.";
+      } });
+  }
   function agregarComparable(id) {
     const u = (datosP().unidades || []).find((x) => x.id === id) || {}, r = rcDe(id);
-    hoja({ titulo: "Agregar comparable", nota: "Un anuncio de una grúa parecida. Entre más datos, mejor lo ajusta el Radar.",
-      campos: [{ nombre: "p_fuente", etiqueta: "Dónde está anunciada", tipo: "select", requerido: true, valor: "Mercado Libre", opciones: FUENTES.map((t) => ({ v: t, t })) },
-        { nombre: "p_liga", etiqueta: "Liga del anuncio", ayuda: "Para volver a verlo y para que el argumento tenga respaldo." },
-        { nombre: "moneda", etiqueta: "Moneda del anuncio", tipo: "sino", valor: true, si: "Pesos", no: "Dólares" },
-        { nombre: "p_precio", etiqueta: "Precio que piden", tipo: "dinero", requerido: true, ayuda: `Si está en dólares se convierte a ${tc()} pesos por dólar (cámbialo en Ajustes › tipo_cambio).` },
-        { nombre: "p_marca", etiqueta: "Marca", valor: r.marca || u.marca || "" }, { nombre: "p_modelo", etiqueta: "Modelo" },
-        { nombre: "p_anio", etiqueta: "Año", tipo: "tel" }, { nombre: "p_capacidad_t", etiqueta: "Capacidad (toneladas)", tipo: "tel", valor: u.capacidad_t || "" },
-        { nombre: "p_horometro", etiqueta: "Horómetro", tipo: "tel" }, { nombre: "p_ciudad", etiqueta: "Ciudad" },
-        { nombre: "p_fecha_anuncio", etiqueta: "Fecha del anuncio", tipo: "fecha", ayuda: "Si no la dice, déjala vacía: se toma la de hoy." },
-        { nombre: "p_descripcion", etiqueta: "Descripción corta" }],
-      boton: "Guardar comparable", enviar: async (v, k) => {
-        const usd = v.moneda === false, pr = +v.p_precio;
-        await comando("referencia_agregar", { p_asset_id: id, p_fuente: v.p_fuente, p_liga: v.p_liga, p_precio: usd ? Math.round(pr * tc()) : pr,
-          p_moneda: usd ? "USD" : "MXN", p_precio_original: usd ? pr : null, p_marca: v.p_marca, p_modelo: v.p_modelo,
-          p_anio: +v.p_anio || null, p_capacidad_t: +String(v.p_capacidad_t || "").replace(/[^0-9.]/g, "") || null,
-          p_horometro: +String(v.p_horometro || "").replace(/\D/g, "") || null, p_ciudad: v.p_ciudad, p_fecha_anuncio: v.p_fecha_anuncio || null,
-          p_descripcion: v.p_descripcion, p_firma: firma() }, k);
-        return "Comparable guardado. El Radar ya lo cuenta."; } });
+    agregarMercado({ id, familia: u.familia, capacidad: u.capacidad_t || "", marca: r.marca || u.marca || "", modelo: r.modelo || u.modelo || "" });
   }
   Object.assign(ACCIONES, {
     rd_agregar: (id) => agregarComparable(id),
+    mk_agregar: (id) => { const [familia, capacidad, marca, modelo] = String(id || "").split("|"); agregarMercado({ familia, capacidad, marca, modelo }); },
     ref_agregar: (id) => agregarComparable(id),
     rd_publicar: async (id, el) => {
       const d = datosP(), u = (d.unidades || []).find((x) => x.id === id) || {}, r = rcDe(id), etq = el ? el.dataset.etq : "";
@@ -4780,6 +4864,114 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
     },
   });
 
+  // =================================================================================
+  // Inventario › Mercado: la base de precios que usa el Radar
+  // =================================================================================
+  SECCIONES.mercado = { g: "inventario", t: "Mercado", d: "Precios de grúas parecidas en México y en el extranjero, y lo que cuesta cada una nueva. De aquí saca sus números el Radar.", ic: "i-tendencia" };
+  [RIEL, GRUPOS_M].forEach((L) => { const e = L.find((x) => x[0] === "inventario"); if (e && !e[3].includes("mercado")) e[3].push("mercado"); });
+  const MK = { f: "todas", n: 30, ver: "anuncios" };
+  const FAM_N = Object.fromEntries(FAM_OPC);
+  function filaMk(r) {
+    const pm = puestoMx(r), orig = r.moneda === "USD" && r.precio_original ? `US$${miles(r.precio_original)}` : G.mxn(+r.precio);
+    const nombre = r.descripcion || [r.marca, r.modelo, r.anio].filter(Boolean).join(" ") || "Grúa";
+    return `<div class="mk-fila${r.vigente === false ? " baja" : ""}">
+      <div class="mk-c1"><b>${esc(nombre)}</b>
+        <span>${esc([FAM_N[r.familia] || "", r.marca && !nombre.includes(r.marca) ? r.marca : "", r.modelo && !nombre.includes(r.modelo) ? r.modelo : "", r.anio && !nombre.includes(String(r.anio)) ? r.anio : "",
+          r.capacidad_t ? r.capacidad_t + " t" : "", r.horometro ? miles(r.horometro) + " h" : "", r.ciudad].filter(Boolean).join(" · "))}</span>
+        <small><em class="mk-o ${r.origen === "ext" ? "ext" : "mx"}">${r.origen === "ext" ? esc(r.pais || "Extranjero") : "México"}</em>${r.tipo === "nueva" ? `<em class="mk-o nueva">Nueva</em>` : ""}${r.vigente === false ? `<em class="mk-o baja">Ya no publicada</em>` : ""}${esc(r.fuente || "")}${r.capturado_por === "barrido" ? " · leída sola" : ""} · ${r.revisado_en ? "revisada " + esc(hace(r.revisado_en)) : "vista " + esc(fecha(r.fecha))}</small>
+        ${r.notas ? `<p class="mk-nota">${esc(r.notas)}</p>` : ""}</div>
+      <div class="mk-c2"><span>${r.tipo === "nueva" ? "Precio de nueva" : "Piden"} ${esc(orig)}</span>${pm ? `<b>${G.mxn(Math.round(pm.v / 1000) * 1000)}</b><small>puesta en México</small>` : `<b>${G.mxn(+r.precio)}</b><small>${r.moneda === "USD" ? "en pesos" : "en México"}</small>`}</div>
+      <div class="mk-c3">${r.liga ? `<a class="btn btn-cl btn-sm" href="${esc(r.liga)}" target="_blank" rel="noopener">Ver</a>` : ""}
+        <button class="btn btn-cl btn-sm" data-accion="mk_baja" data-id="${r.id}" data-v="${r.vigente === false ? "1" : "0"}">${r.vigente === false ? "Sigue a la venta" : "Ya no está"}</button>
+        <button class="btn btn-cl btn-sm" data-accion="ref_quitar" data-id="${r.id}">Quitar</button></div></div>`;
+  }
+  function seccionMercado(d, oc) {
+    montarIconos();
+    const T = (d.referencias || []).filter((r) => r.familia), A = T.filter((r) => r.tipo !== "nueva"), N = T.filter((r) => r.tipo === "nueva");
+    const vig = A.filter((r) => r.vigente !== false), mx = vig.filter((r) => r.origen !== "ext").length, ext = vig.length - mx;
+    const aj = d.ajustes || {}, im = IMP(), cola = d.mercado_cola || {}, F = d.mercado_fuentes || [];
+    const semana = A.filter((r) => diasDesde(r.created_at || r.fecha) <= 7).length, solas = A.filter((r) => r.capturado_por === "barrido").length;
+    const cuenta = (k) => (MK.ver === "nuevas" ? N : A).filter((r) => k === "todas" || r.familia === k).length;
+    const filtros = [["todas", "Todas"], ...FAM_OPC].map(([k, t]) => [k, t, cuenta(k)]).filter(([k, , n]) => k === "todas" || n);
+    if (!filtros.some(([k]) => k === MK.f)) MK.f = "todas";
+    const lista = (MK.ver === "nuevas" ? N : A).filter((r) => MK.f === "todas" || r.familia === MK.f)
+      .sort((a, b) => (a.vigente === false) - (b.vigente === false) || String(a.familia).localeCompare(String(b.familia)) || (+a.capacidad_t || 0) - (+b.capacidad_t || 0) || (+a.precio || 0) - (+b.precio || 0));
+    // Resumen por tipo: rango de precio por tonelada, puesta en México (para comparar tamaños distintos).
+    const porTipo = FAM_OPC.map(([k, t]) => {
+      const xs = vig.filter((r) => r.familia === k && +r.capacidad_t > 0).map((r) => (puestoMx(r) || { v: +r.precio }).v / +r.capacidad_t).sort((a, b) => a - b);
+      return xs.length ? `<div class="mk-tipo"><small>${t}</small><b>${mxnCorto(cuantil(xs, 0.5))}</b><span>por tonelada · ${xs.length} ${xs.length === 1 ? "anuncio" : "anuncios"}</span></div>` : "";
+    }).join("");
+    const fuente = (f) => `<li><b>${esc(f.nombre)}</b><span>${f.ultima_lectura ? "Leída " + esc(hace(f.ultima_lectura)) : "Aún no se lee"}${f.ultimo_estado ? " · " + esc(f.ultimo_estado) : ""}</span><em>${f.nuevos_total || 0} ${f.nuevos_total === 1 ? "anuncio" : "anuncios"}</em></li>`;
+    return `<section class="sec${oc}" data-panel="mercado">
+      <div class="rg-dash mk-dash aparece">
+        <div class="rg-d-top"><p class="rg-d-k">${ri("radar")}Base de mercado del Radar</p>
+          <div class="rg-d-bt"><button type="button" class="btn btn-yl" data-accion="mk_agregar" data-id="">${ri("liga")}Agregar un anuncio</button>
+            <button type="button" class="btn rg-bt-cl" data-accion="mk_vuelta" data-id="">${ri("rayo")}Buscar ahora</button></div></div>
+        <div class="rg-d-main"><div><small>Anuncios vigentes</small><b>${vig.length}</b>
+            <span>${mx} de México · ${ext} del extranjero · ${semana} ${semana === 1 ? "nuevo" : "nuevos"} esta semana</span></div>
+          <div class="rg-big">${ri("estrella")}<b>${N.length}</b><small>${N.length === 1 ? "precio de nueva" : "precios de nueva"}</small></div></div>
+        <div class="rg-tiles">
+          <div class="rg-tile">${ri("rayo")}<small>Búsqueda automática</small><b>${solas}</b><span>${cola.pendientes ? `${cola.pendientes} por leer, una cada 10 minutos` : "al día"}</span></div>
+          <div class="rg-tile">${ri("avion")}<small>Traerla a México</small><b>${Math.round((im.arancel + im.dta + im.agente) * 10) / 10} %</b><span>arancel ${im.arancel} % · DTA ${im.dta} % · agente ${im.agente} % + flete</span></div>
+          <div class="rg-tile">${ri("balanza")}<small>Tipo de cambio</small><b>${(+aj.tipo_cambio || 0).toFixed(4)}</b><span>${esc(String(aj.tipo_cambio_fecha || "").replace(/^(\d{4})-(\d{2})-(\d{2})/, "$3/$2/$1"))}</span></div></div>
+        ${porTipo ? `<div class="mk-tipos">${porTipo}</div>` : ""}
+      </div>
+      <div class="mk-barra">
+        <nav class="rg-filtros" aria-label="Qué ver"><button type="button" data-mk-v="anuncios" aria-pressed="${MK.ver === "anuncios"}">Usadas a la venta<span>${A.length}</span></button><button type="button" data-mk-v="nuevas" aria-pressed="${MK.ver === "nuevas"}">Precio de nueva<span>${N.length}</span></button></nav>
+        <nav class="rg-filtros" aria-label="Tipo de grúa">${filtros.map(([k, t, n]) => `<button type="button" data-mk-f="${k}" aria-pressed="${MK.f === k}">${t}<span>${n}</span></button>`).join("")}</nav>
+      </div>
+      ${lista.length ? `<div class="mk-lista">${lista.slice(0, MK.n).map(filaMk).join("")}</div>${lista.length > MK.n ? `<button type="button" class="btn btn-cl mk-mas" data-mk-mas="1">Ver ${Math.min(30, lista.length - MK.n)} más de ${lista.length - MK.n}</button>` : ""}`
+        : `<div class="rg-vacio">${ri("radar", "rg-vacio-i")}<b>${MK.ver === "nuevas" ? "Aún no hay precios de nueva" : "Aún no hay anuncios de este tipo"}</b>
+            <p>${MK.ver === "nuevas" ? "Pega la cotización o la lista de precios de un distribuidor: el Radar te dice en qué porcentaje de nueva queda cada grúa." : "Pega la liga de un anuncio o su texto. La búsqueda automática también agrega los que encuentra."}</p>
+            <button type="button" class="btn btn-yl" data-accion="mk_agregar" data-id="">Agregar un anuncio</button></div>`}
+      <div class="mk-pie">
+        <div class="mk-fuentes"><h4>${ri("rayo")}Búsqueda automática</h4><p>Lee una página cada 10 minutos, se presenta con su nombre y no fuerza a ninguna fuente: si una pide verificación, lo deja para más tarde. Cada 10 días revisa que los anuncios guardados sigan publicados y si cambió su precio.</p>
+          <ul>${F.map(fuente).join("")}</ul></div>
+        <div class="mk-param"><h4>${ri("avion")}Cómo se calcula «puesta en México»</h4>
+          <p>Precio en dólares × tipo de cambio FIX de Banxico (se actualiza solo cada día hábil), más arancel (0 % con certificado de origen T-MEC; 5 % sin él), DTA de 0.8 % y agente aduanal, más el flete según el tipo de grúa. El IVA de importación no se suma porque se acredita.</p>
+          <div class="mk-fletes">${FAM_OPC.map(([k, t]) => `<span>${t}<b>${mxnCorto(+(im.flete[k] || 0))}</b></span>`).join("")}</div>
+          <button type="button" class="btn btn-cl btn-sm" data-accion="mk_param" data-id="">Cambiar parámetros</button></div>
+      </div>
+    </section>`;
+  }
+  ganchosH.push((h, d) => h + seccionMercado(d, vista.pestana === "mercado" ? "" : " oculto"));
+  document.addEventListener("click", (e) => {
+    const f = e.target.closest("[data-mk-f]"), v = e.target.closest("[data-mk-v]"), m = e.target.closest("[data-mk-mas]");
+    if (f) { MK.f = f.dataset.mkF; MK.n = 30; pintar(ultimo); }
+    else if (v) { MK.ver = v.dataset.mkV; MK.f = "todas"; MK.n = 30; pintar(ultimo); }
+    else if (m) { MK.n += 30; pintar(ultimo); }
+  });
+  Object.assign(ACCIONES, {
+    mk_baja: async (id, el) => {
+      if (el) el.disabled = true;
+      try { await mercadoCmd("mercado_vigencia", { p_referencia_id: id, p_vigente: el && el.dataset.v === "1" }, llaveNueva()); avisar(el && el.dataset.v === "1" ? "Marcada como a la venta." : "Marcada como ya no publicada: pesa menos en el Radar."); await cargar(); }
+      catch (e) { avisar(e.message); if (el) el.disabled = false; }
+    },
+    mk_vuelta: async (id, el) => {
+      if (el) { el.disabled = true; el.textContent = "Buscando…"; }
+      try {
+        const j = await mercadoFn({ accion: "vuelta" }), vs = j.vueltas || [];
+        const nuevos = vs.filter((x) => x.nuevo).length, pos = vs.find((x) => x.pospuesto), nada = vs.some((x) => x.nada);
+        avisar(nuevos ? `${nuevos} ${nuevos === 1 ? "anuncio nuevo" : "anuncios nuevos"} en la base.` : pos ? "La fuente pidió esperar; se vuelve a intentar sola en un rato." : nada ? "Todo al día: no hay páginas pendientes." : "Se leyeron las páginas pendientes; no hubo anuncios nuevos.");
+        await cargar();
+      } catch (e) { avisar(e.message); if (el) el.disabled = false; }
+    },
+    mk_param: () => {
+      const d = datosP(), aj = d.ajustes || {}, im = IMP();
+      hoja({ titulo: "Parámetros para traerla a México", nota: "Se usan para comparar grúas del extranjero con las de México. El tipo de cambio se actualiza solo cada día hábil; si lo cambias aquí, se respeta hoy.",
+        campos: [{ nombre: "tc", etiqueta: "Tipo de cambio (pesos por dólar)", tipo: "tel", requerido: true, valor: (+aj.tipo_cambio || 19.65).toFixed(4) },
+          { nombre: "arancel", etiqueta: "Arancel (%)", tipo: "tel", valor: im.arancel, ayuda: "0 % con certificado de origen T-MEC (EE. UU. y Canadá). 5 % sin él." },
+          { nombre: "dta", etiqueta: "DTA (%)", tipo: "tel", valor: im.dta }, { nombre: "agente", etiqueta: "Agente aduanal y trámites (%)", tipo: "tel", valor: im.agente },
+          ...FAM_OPC.map(([k, t]) => ({ nombre: "f_" + k, etiqueta: `Flete hasta tu patio · ${t} (pesos)`, tipo: "dinero", valor: +(im.flete[k] || 0) }))],
+        boton: "Guardar", enviar: async (v, k) => {
+          const n = (x) => +String(x == null ? "" : x).replace(/[^0-9.]/g, "") || 0;
+          await mercadoCmd("mercado_parametros", { p_tipo_cambio: n(v.tc), p_arancel_pct: n(v.arancel), p_dta_pct: n(v.dta), p_agente_pct: n(v.agente),
+            p_flete: Object.fromEntries(FAM_OPC.map(([k2]) => [k2, String(Math.round(+v["f_" + k2] || 0))])) }, k);
+          return "Parámetros guardados. El Radar ya los usa.";
+        } });
+    },
+  });
+
   // Desde un aviso: gruaxpert.com.mx/panel/#registros
   const pintar1 = pintar;
   let prim = true;
@@ -4787,7 +4979,7 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
     if (prim && p && p.perfil === "interno" && /^#registros/.test(location.hash)) { prim = false; vista.pestana = "registros"; vista.elegida = true; history.replaceState(null, "", location.pathname + location.search); }
     return pintar1(p);
   };
-  window.GXRadar = { calcular, netoQueCabe, etiquetaDe };
+  window.GXRadar = { calcular, netoQueCabe, etiquetaDe, puestoMx, nuevaDe };
 })();
 // GX_REG_FIN
 

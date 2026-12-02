@@ -83,7 +83,7 @@ html.f2-abierta .cf{opacity:0!important;pointer-events:none!important}
 .f2-cal-p{background:rgba(255,255,255,.12);color:#fff!important}
 .f2-cal-ok{background:#E2F3E8;color:#0B6B33!important}
 .f2-cal-d{background:#FFF4C2;color:#6B5200!important}
-.f2-cal-r{background:#FFE3D2;color:#8A3A0F!important}
+.f2-cal-r{background:#FFF0B8;color:#5C4300!important}
 .f2-bloques{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .f2-b{display:grid;grid-template-columns:58px minmax(0,1fr);gap:12px;background:rgba(2,24,50,.42);border-radius:16px;padding:12px}
 .f2-b-n{background:rgba(255,255,255,.08);border-radius:12px;display:grid;align-content:center;justify-items:center;padding:6px 0}
@@ -135,3 +135,10 @@ html.f2-abierta .cf{opacity:0!important;pointer-events:none!important}
 @media (max-width:700px){.f2-pan{grid-template-columns:1fr}}
 @media (max-width:380px){.f2-tratos{grid-template-columns:1fr}}
 #cuentas{scroll-margin-top:96px}
+/* Sin desborde en celulares de 360 px: las columnas pueden encogerse. */
+.f2-in,.f2-r{grid-template-columns:minmax(0,1fr)}
+.f2-r>*,.f2-in>*{min-width:0}
+.f2-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}
+.f2-tabs button{min-width:0;text-align:center;line-height:1.2;padding:6px 8px}
+.f2-pan,.f2-pan>*{min-width:0}
+@media (max-width:820px){.f2-pan{grid-template-columns:minmax(0,1fr)}}

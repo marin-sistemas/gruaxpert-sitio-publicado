@@ -704,3 +704,16 @@ main>.sec:first-child:has(.cat-cab) .barra-filtros::before,main>.sec:first-child
 main>.hero-pagina:first-child .m-cab h1{font-size:clamp(36px,9.6vw,64px)}
 @media (min-width:900px){main>.hero-pagina:first-child .m-cab h1{font-size:clamp(44px,4.4vw,64px)}}
 /* /GX_PREMIUM_SKIN */
+/* Encabezado en celular (2 dic 2026): lupa, llamada y WhatsApp junto al menú */
+@media(max-width:899px){
+ .hd .ib{order:1;flex:none;width:42px;margin:0 0 0 auto;padding:0}
+ .hd .ib-b{justify-content:center;padding:0;gap:0}
+ .hd .ib-b .ib-lg,.hd .ib-b .ib-sm{display:none!important}
+ .hd .ib-c{display:none}
+ .hd .rd.hd-tel{order:2;display:grid;width:42px;height:42px;border-radius:14px;background:rgba(255,255,255,.09);box-shadow:none;margin:0}
+ .hd .hd-cta{order:3;display:inline-grid;place-items:center;width:42px;height:42px;min-height:0;padding:0;gap:0;border-radius:14px;background:var(--verde);border:0;box-shadow:none}
+ .hd .hd-cta span{display:none}
+ .hd .hd-cta>.ic:first-child{background:none;width:22px;height:22px;color:#fff}
+ .hd .rd.hd-burger{order:4}
+}
+@media(max-width:350px){.hd .ib,.hd .rd.hd-tel,.hd .hd-cta,.hd .rd.hd-burger{width:38px;height:38px}.hd-in{gap:6px}}

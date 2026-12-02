@@ -129,6 +129,7 @@ function pintar(p) {
   // sus clics como conversión de Ads (ver conversion() en site.js).
   if (p.perfil === "interno") { try { localStorage.setItem("gx_interno", "1"); } catch (e) {} }
   activarAcciones();
+  if (p.perfil === "interno") fotosArchivo();
   if (p.perfil === "interno" && vista.unidad) abrirUnidad(vista.unidad);
 }
 // Con volumen (decenas de interesados) cada pestaña larga lleva buscador y
@@ -546,7 +547,7 @@ function vInterno(d, p) {
       </article>`).join("") || `<div class="vacio">Sin avisos todavía.</div>`}</div></section>`;
 
   // Unidades
-  h += `<section class="sec${oculto("unidades")}" data-panel="unidades"><div class="filtros-sec" data-filtros></div><div class="rejilla r2">${un.filter((u) => !u.recepcion || u.recepcion === "aceptada").map((u) => tarjetaUnidad(u)).join("") || `<div class="vacio">Sin unidades.</div>`}</div></section>`;
+  h += `<section class="sec${oculto("unidades")}" data-panel="unidades"><div class="filtros-sec" data-filtros></div><div class="rejilla mx-rej">${un.filter((u) => !u.recepcion || u.recepcion === "aceptada").map((u) => tarjetaUnidad(u)).join("") || `<div class="vacio">Sin unidades.</div>`}</div></section>`;
   h += seccionTablero(d, oculto("tablero"));
   h += seccionResultados(d, oculto("resultados"));
   // Herramientas: sólo se pintan con la sesión de un usuario del equipo.
@@ -1334,21 +1335,17 @@ function siguientePaso(u, r) {
 }
 const estadoU = (u, r) => r && r.en_sitio && !u.publicacion ? "En el sitio" : estadoPub(u);
 function tarjetaUnidad(u) {
-  const r = rcDe(u.id), rr = r.asset_id ? r : null, sp = siguientePaso(u, rr);
+  const r = rcDe(u.id), rr = r.asset_id ? r : null, sp = siguientePaso(u, rr), et = etapaUnidad(u, rr);
   const f = u.publicacion === "published" || u.publicacion === "reserved" || (rr && rr.en_sitio) ? "venta" : u.publicacion === "sold" ? "cerrada" : "proceso";
-  const precio = u.precio_lista || (rr && rr.en_sitio && rr.en_sitio.precio);
-  return `<article class="tarjeta aparece clic" data-accion="unidad" data-id="${u.id}" data-key="${u.id}" data-f="${f}"${u.familia ? ` data-fam="${esc(u.familia)}"` : ""}>
-    <div class="arriba">${u.familia ? `<span class="mini">${ilu(u.familia)}</span>` : ""}<div><h4>${esc(u.nombre)}</h4>
-      <p class="sub">${fol(u.folio)} · ${esc(FAMILIA[u.familia] || "")}${u.ciudad ? " · " + esc(u.ciudad) : ""}</p></div>
-      <span class="chip ${u.publicacion === "published" || (rr && rr.en_sitio) ? "ok" : u.publicacion === "reserved" ? "yl" : u.publicacion === "sold" ? "az" : ""}">${esc(estadoU(u, rr))}</span></div>
-    <div class="cifras dos" style="margin-top:12px">
-      <div class="cifra"><small>${u.precio_lista ? "Precio" : precio ? "Precio en el sitio" : "Precio"}</small><b style="font-size:18px">${mxn(precio)}</b></div>
-      <div class="cifra"><small>Interesados · ofertas</small><b style="font-size:18px">${u.interesados || 0} · ${u.ofertas || 0}</b></div></div>
-    <div class="datos">${u.documentos_pendientes ? `<span class="chip alta">Faltan ${u.documentos_pendientes} documentos</span>` : `<span class="chip ok">Documentos completos</span>`}
-      ${u.excepcion ? `<span class="chip yl">Excepción al mínimo</span>` : ""}</div>
-    ${notaLinea(u.id)}
-    ${sp && sp[2] ? `<div class="paso"><small>Sigue</small><b>${esc(sp[0])}</b></div>` : ""}
-    <div class="acciones">${sp && sp[2] ? sp[2] : ""}<button class="btn btn-cl btn-sm" data-accion="unidad" data-id="${u.id}">Expediente</button></div></article>`;
+  const precio = u.precio_lista || (rr && rr.en_sitio && rr.en_sitio.precio), dias = u.publicada_desde ? Math.max(0, Math.floor(diasDesdeF(u.publicada_desde))) : null;
+  const est = estadoU(u, rr), cl = u.publicacion === "published" || (rr && rr.en_sitio) ? "ok" : u.publicacion === "reserved" ? "yl" : u.publicacion === "sold" ? "az" : "";
+  const nom = String(u.nombre || "").replace(/\s+(19|20)\d{2}$/, "");
+  return `<article class="mx-u aparece clic" data-accion="unidad" data-id="${u.id}" data-key="${u.id}" data-f="${f}"${u.familia ? ` data-fam="${esc(u.familia)}"` : ""}>
+    <div class="mx-media">${fotoMarco(u, rr, u.familia, "mx-foto")}<span class="mx-est ${cl}">${esc(est)}</span>${dias != null ? `<span class="mx-dias">${dias} día${dias === 1 ? "" : "s"}</span>` : ""}
+      <div class="mx-vid"><b>${esc(nom)}${u.anio ? ` <span>${esc(String(u.anio))}</span>` : ""}</b><small>${esc(FAMILIA[u.familia] || "Grúa")}${u.ciudad ? " · " + esc(u.ciudad) : ""}</small><em>${precio ? mxn(precio) : "Precio por definir"}</em></div></div>
+    <div class="mx-u-c"><div class="mx-tiles"><div><small>Capacidad</small><b>${u.capacidad_t ? esc(String(u.capacidad_t)) + "<i> t</i>" : "—"}</b></div><div><small>Horómetro</small><b>${u.horometro ? Number(u.horometro).toLocaleString("es-MX") + "<i> h</i>" : "—"}</b></div><div><small>Interesados</small><b>${u.interesados || 0}<i> · ${u.ofertas || 0} of.</i></b></div></div>
+      ${rutaBarra(et)}${notaLinea(u.id)}
+      <div class="mx-pie"><span class="mx-doc${u.documentos_pendientes ? " alta" : ""}">${u.documentos_pendientes ? `Faltan ${u.documentos_pendientes} documentos` : "Documentos completos"}</span><div class="mx-acc">${sp && sp[2] ? sp[2] : ""}<button class="btn btn-cl btn-sm" data-accion="unidad" data-id="${u.id}">Expediente</button></div></div></div></article>`;
 }
 
 // ---- Expediente de la grúa (cajón) ----------------------------------
@@ -2147,15 +2144,47 @@ function gruaQueSigue(d) {
   if (!best) { const u = us.filter((x) => x.publicacion === "published").sort((a, b) => (a.interesados || 0) - (b.interesados || 0))[0]; if (u) { const r = rcDe(u.id); best = { u, r: r.asset_id ? r : null }; } }
   return best ? { u: best.u, r: best.r, id: best.u.id, n: best.u.nombre, fam: best.u.familia, folio: best.u.folio, ciudad: best.u.ciudad } : null;
 }
+// ===== Marina v1 (dic 2026): héroe de Hoy, fotos con vidrio, tarjetas de exhibición =====
+const anilloMx = (p) => { const r = 15, L = 2 * Math.PI * r, v = Math.max(0, Math.min(1, p || 0)); return `<svg class="mx-anillo" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="${r}" class="pista"/><circle cx="20" cy="20" r="${r}" class="va" stroke-dasharray="${(L * v).toFixed(1)} ${L.toFixed(1)}" transform="rotate(-90 20 20)"/></svg>`; };
+const icoT = (id) => `<span class="ico-t"><svg><use href="#${id}"/></svg></span>`;
+function heroeHoy(d, items, c, x) {
+  const listas = x.rc.filter((r) => !(r.faltan || []).length).length, venta = x.un.filter((u) => u.publicacion === "published" || (rcDe(u.id).en_sitio && !u.publicacion)).length;
+  const t = (k, lbl, n, dl, urg, vis) => `<button type="button" class="hx-k${urg ? " urg" : ""}" data-tab="${k}"><span class="hx-kc"><small>${lbl}</small><b>${n}</b>${dl ? `<em>${esc(dl)}</em>` : ""}</span>${vis}</button>`;
+  const at = (attr, ic, lbl) => `<button type="button" class="hx-at" ${attr}>${icoT(ic)}<span>${lbl}</span></button>`;
+  return `<div class="hx aparece"><div class="hx-cab"><div><p class="hx-f">${esc(fechaHoyLarga())}</p><h2>${saludoHora()}, <b>${esc(firma())}</b>.</h2>
+      <p class="hx-s">${items.length ? `Tienes ${items.length} pendiente${items.length > 1 ? "s" : ""} para hoy. Empieza por los de arriba.` : "Todo al día."}</p></div>
+      <div class="hx-acc"><button class="hx-b" data-accion="contacto">Registrar contacto</button><button class="hx-b" data-accion="busqueda">Registrar búsqueda</button><button class="hx-b" data-accion="calculadora" data-id="">Calculadora</button></div></div>
+    <div class="hx-kpi">${t("bandeja", "Por contestar", c.bandeja, x.bHoy ? `+${x.bHoy} hoy` : "Al corriente", c.bandeja > 0, icoT("b-ent"))}
+      ${t("recepcion", "Grúas por revisar", x.rc.length, x.rc.length ? `${listas} lista${listas === 1 ? "" : "s"} para aceptar` : "Nada pendiente", false, anilloMx(x.rc.length ? listas / x.rc.length : 0))}
+      ${t("unidades", "En inventario", x.un.length, `${venta} a la venta`, false, anilloMx(x.un.length ? venta / x.un.length : 0))}
+      ${t("agenda", "Visitas en 7 días", x.vis7.length, x.visHoy ? `${x.visHoy} hoy` : "Sin visitas hoy", x.visHoy > 0, icoT("b-age"))}
+      ${t("ofertas", "Ofertas abiertas", x.ofA.length, x.ofA.length ? mxnCorto(x.ofA.reduce((a, o) => a + (+o.monto || 0), 0)) : "Sin ofertas", x.ofA.length > 0, icoT("b-ven"))}
+      ${t("operaciones", "Operaciones activas", x.ops.length, x.ops.length ? `${mxnCorto(x.ops.reduce((a, o) => a + (+o.margen_esperado || 0), 0))} esperados` : "Sin operaciones", false, icoT("b-din"))}</div>
+    <div class="hx-at-c"><div class="hx-at-t"><b>Ir directo</b><span>Lo que más usas</span></div><div class="hx-ats">
+      ${at('data-accion="recibir"', "i-mas", "Recibir grúa")}${at('data-tab="registros"', "b-ent", "Registros")}${at('data-tab="unidades"', "b-inv", "Unidades")}${at('data-tab="ofertas"', "b-ven", "Ofertas")}${at('data-tab="agenda"', "b-age", "Agenda")}${at('data-tab="mercado"', "i-grafica", "Mercado")}${at('data-tab="dinero"', "b-din", "Dinero")}<span class="hx-sep solo-m"></span>${at('data-accion="contacto"', "i-persona", "Registrar contacto")}${at('data-accion="busqueda"', "i-lupa", "Registrar búsqueda")}${at('data-accion="calculadora" data-id=""', "i-recibo", "Calculadora")}</div></div></div>`;
+}
+const fotoU = (u, r) => { const m = /(\d+)$/.exec((u && u.folio) || ""); const pub = u && (["published", "reserved", "sold"].includes(u.publicacion) || (r && r.en_sitio)); return m && pub ? `/assets/fotos/u${+m[1]}-1-w800.webp` : ""; };
+const fotoMarco = (u, r, fam, cls) => { const f = fotoU(u, r), a = !f && r && (r.fotos || [])[0] && r.fotos[0].id;
+  return `<figure class="${cls}${f ? "" : " sin"}"${f ? ` style="--f:url('${f}')"` : ""}>${f ? `<img src="${f}" alt="" loading="lazy" decoding="async" onerror="this.parentNode.classList.add('sin');this.remove()">` : a ? `<img data-archivo="${esc(a)}" alt="" decoding="async" hidden>` : ""}<span class="plano">${ilu(fam || (u && u.familia) || "telescopic")}</span></figure>`; };
+const FOTO_FIRMADA = new Map();
+async function fotosArchivo() {
+  for (const im of document.querySelectorAll("img[data-archivo]:not([src])")) {
+    const id = im.dataset.archivo, c = FOTO_FIRMADA.get(id);
+    try { const url = c && c.t > Date.now() ? c.url : (await comando("ver_archivo", { archivo_id: id })).url;
+      if (!url) continue; FOTO_FIRMADA.set(id, { url, t: Date.now() + 54e4 });
+      im.onload = () => { im.hidden = false; im.parentNode.classList.remove("sin"); im.parentNode.style.setProperty("--f", `url("${url}")`); }; im.src = url; } catch (e) { /* sin foto: se queda el dibujo */ }
+  }
+}
+const rutaBarra = (et) => `<div class="mx-ruta" aria-label="Etapa: ${esc(ETAPAS_U[et])}"><div class="seg">${ETAPAS_U.map((t, i) => `<i class="${i < et ? "ok" : i === et ? "ya" : ""}"></i>`).join("")}</div><small><b>${esc(ETAPAS_U[et])}</b> · paso ${et + 1} de ${ETAPAS_U.length}</small></div>`;
 function cajaHeroe(d) {
   const g = gruaQueSigue(d);
   if (!g) return `<div class="caja"><h3>La grúa que sigue</h3><div class="al-dia" style="margin-top:10px"><b>Sin grúas en proceso</b>Cuando recibas una, aquí ves su avance y lo que toca.</div><div class="acciones"><button class="btn btn-yl btn-sm" data-accion="recibir">Recibir grúa</button></div></div>`;
-  const et = etapaUnidad(g.u, g.r), sp = siguientePaso(g.u, g.r);
-  return `<div class="caja heroe"><div class="caja-cab" style="margin:0"><div><h3>La grúa que sigue</h3><p class="sub3">La que lleva más tiempo esperando un paso tuyo.</p></div>
-      <button class="lnk" data-tab="tablero">Ver tablero</button></div>
-    <div class="quien3">${g.fam ? `<span class="mini">${ilu(g.fam)}</span>` : ""}<div style="min-width:0"><h4>${esc(g.n)}</h4><p class="sub3">${fol(g.folio)}${g.ciudad ? " · " + esc(g.ciudad) : ""}${g.r && g.r.vendedor && g.r.vendedor !== "Por registrar" ? " · vende " + esc(g.r.vendedor) : ""}</p></div></div>
-    <div class="ruta" aria-label="Etapa: ${esc(ETAPAS_U[et])}">${ETAPAS_U.map((t, i) => `<div class="p ${i < et ? "ok" : i === et ? "ya" : ""}"><i></i><span>${esc(t)}</span></div>`).join("")}</div>
-    ${sp ? `<div class="paso3"><div><small>Sigue</small><b>${esc(sp[0])}</b>${sp[1] ? `<small>${esc(sp[1])}</small>` : ""}</div><div class="acc">${sp[2] || ""}<button class="btn btn-cl btn-sm" data-accion="unidad" data-id="${g.id}">Expediente</button></div></div>` : ""}</div>`;
+  const et = etapaUnidad(g.u, g.r), sp = siguientePaso(g.u, g.r), u = g.u || {}, fam = g.fam || u.familia;
+  const nom = String(g.n || "").replace(/\s+(19|20)\d{2}$/, ""), anio = u.anio || (g.r && g.r.anio);
+  return `<div class="caja mx-sig aparece"><div class="caja-cab"><div><h3>La grúa que sigue</h3><p class="sub3">La que lleva más tiempo esperando un paso tuyo.</p></div><button class="lnk" data-tab="tablero">Ver tablero</button></div>
+    <div class="mx-sig-g"><div class="mx-media">${fotoMarco(g.u, g.r, fam, "mx-foto")}<div class="mx-vid"><b>${esc(nom)}${anio ? ` <span>${esc(String(anio))}</span>` : ""}</b><small>${esc(FAMILIA[fam] || "Grúa")}${g.ciudad ? " · " + esc(g.ciudad) : ""}</small></div></div>
+      <div class="mx-sig-c"><p class="sub3">${fol(g.folio)}${g.r && g.r.vendedor && g.r.vendedor !== "Por registrar" ? " · vende " + esc(g.r.vendedor) : ""}</p>${rutaBarra(et)}
+        ${sp ? `<div class="mx-paso"><small>Lo que toca</small><b>${esc(sp[0])}</b>${sp[1] ? `<span>${esc(sp[1])}</span>` : ""}<div class="mx-acc">${sp[2] || ""}<button class="btn btn-cl btn-sm" data-accion="unidad" data-id="${g.id}">Expediente</button></div></div>` : ""}</div></div></div>`;
 }
 function cajaResumen(d, c) {
   const al = c._al.filter((a) => a.n !== "i"), ap = aprobacionesDe(d), causas = {};
@@ -2213,15 +2242,7 @@ function seccionHoy(d, p, oc) {
   const k3 = (k, t, n, dl, urg) => `<button type="button" data-tab="${k}"><small>${t}</small><b>${n}</b>${dl ? `<span class="dl${urg ? " urg" : ""}">${esc(dl)}</span>` : ""}</button>`;
   const prox = agendaDe(d, hoy, 7).flatMap((x) => x.ev.map((e) => Object.assign({ f: x.f }, e))).slice(0, 6);
   return `<section class="sec${oc}" data-panel="hoy">
-    <div class="hoy3-cab aparece"><div><h2>${saludoHora()}, ${esc(firma())}.</h2>
-      <p>${items.length ? `Tienes ${items.length} pendiente${items.length > 1 ? "s" : ""} para hoy. Empieza por los de arriba.` : "Todo al día."}</p></div>
-      <div class="barra-acciones"><button class="btn btn-cl btn-sm" data-accion="contacto">Registrar contacto</button><button class="btn btn-cl btn-sm" data-accion="busqueda">Registrar búsqueda</button><button class="btn btn-cl btn-sm" data-accion="calculadora" data-id="">Calculadora</button></div></div>
-    <div class="kpi3 aparece">${k3("bandeja", "Por contestar", c.bandeja, bHoy ? `+${bHoy} hoy` : "", c.bandeja > 0)}
-      ${k3("recepcion", "Grúas por revisar", rc.length, rc.length ? `${rc.filter((r) => !(r.faltan || []).length).length} listas para aceptar` : "")}
-      ${k3("unidades", "En inventario", un.length, `${un.filter((u) => u.publicacion === "published" || (rcDe(u.id).en_sitio && !u.publicacion)).length} a la venta`)}
-      ${k3("agenda", "Visitas en 7 días", vis7.length, visHoy ? `${visHoy} hoy` : "", visHoy > 0)}
-      ${k3("ofertas", "Ofertas abiertas", ofA.length, ofA.length ? mxnCorto(ofA.reduce((a, o) => a + (+o.monto || 0), 0)) : "", ofA.length > 0)}
-      ${k3("operaciones", "Operaciones activas", ops.length, ops.length ? `${mxnCorto(ops.reduce((a, o) => a + (+o.margen_esperado || 0), 0))} esperados` : "")}</div>
+    ${heroeHoy(d, items, c, { bHoy, rc, un, vis7, visHoy, ofA, ops })}
     <div class="hoy3-g"><div class="hoy3-col">${cajaHeroe(d)}
         <div class="caja"><div class="caja-cab"><div><h3>Para hoy</h3><p class="sub3">${items.length ? "Lo urgente arriba." : "Nada pendiente."}</p></div><button class="lnk" data-tab="alertas">Alertas${c.alertas ? ` (${c.alertas})` : ""}</button></div>
           ${items.length ? `<div class="pend">${items.slice(0, vista.hoyTodo ? 999 : 8).map(pendItem).join("")}</div>${items.length > 8 && !vista.hoyTodo ? `<div class="acciones" style="margin-top:12px"><button class="btn btn-cl btn-sm" data-accion="hoy_todo" data-id="1">Ver los ${items.length}</button></div>` : ""}` : `<div class="al-dia"><b>Nada pendiente</b>Cuando llegue una solicitud, una grúa o un seguimiento, aparece aquí.</div>`}</div>

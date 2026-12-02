@@ -4601,10 +4601,18 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
     const im = IMP(), pct = (im.arancel + im.dta + im.agente) / 100, flete = +(im.flete[fam || r.familia] || 0);
     return { v: +r.precio * (1 + pct) + flete, pct, flete };
   }
+  // Repetida: la misma grúa publicada dos veces (queda fuera). Subasta: su precio es de salida, no de venta (pesa menos).
+  const esRepetida = (r) => r.vigente === false && /duplicad/i.test(r.notas || "");
+  const esSubasta = (r) => /subasta/i.test(r.notas || "");
+  // Nombre de la grúa: marca, modelo y año escritos bien; si no hay, lo que dijo el anuncio (sin gritar en mayúsculas).
+  const nombreRef = (r) => { if (r.marca && r.modelo) return [r.marca, r.modelo, r.tipo === "nueva" ? "nueva" : r.anio].filter(Boolean).join(" ");
+    const d = String(r.descripcion || "").trim(); if (d && d === d.toUpperCase() && /[A-Z]{4}/.test(d)) return d.toLowerCase().replace(/(^|\s)\S/g, (m) => m.toUpperCase());
+    return d || [r.marca, r.modelo, r.anio].filter(Boolean).join(" ") || r.fuente || "Grúa"; };
+  const chipsRef = (r) => (esSubasta(r) ? `<em class="mk-o sub">Subasta</em>` : "") + (esRepetida(r) ? `<em class="mk-o baja">Repetida</em>` : r.vigente === false ? `<em class="mk-o baja">Ya no publicada</em>` : "");
   function comparables(s, d) {
     const cap = +s.capacidad || 0, refs = d.referencias || [], un = d.unidades || [];
     return refs.map((r) => {
-      if (r.tipo === "nueva") return null;
+      if (r.tipo === "nueva" || esRepetida(r)) return null;
       const propia = !!s.id && r.asset_id === s.id;
       const o = !propia && r.asset_id ? un.find((x) => x.id === r.asset_id) : null;
       if (!propia) {
@@ -4647,6 +4655,7 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
     if (dias > 180) w *= 0.6;
     if (r.vigente === false) w *= 0.6;
     if (r.origen === "ext") w *= 0.85;
+    if (esSubasta(r)) w *= 0.5;
     return { p, aj, w, dias };
   }
   const cuantil = (xs, q) => { if (!xs.length) return 0; const i = (xs.length - 1) * q, lo = Math.floor(i), hi = Math.ceil(i); return xs[lo] + (xs[hi] - xs[lo]) * (i - lo); };
@@ -4704,10 +4713,10 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
   function tablaComp(R, quitar) {
     return `<div class="rdr-tabla">${R.C.slice().sort((a, b) => a.p - b.p).map((r) => {
       const dias = Math.round(r.dias), orig = r.moneda === "USD" && r.precio_original ? `US$${miles(r.precio_original)} · ` : "";
-      return `<div class="rdr-fila${r.fuera ? " fuera" : ""}"><div class="rdr-c1"><b>${esc(r.descripcion || [r.marca, r.modelo].filter(Boolean).join(" ") || r.fuente)}</b>
+      return `<div class="rdr-fila${r.fuera ? " fuera" : ""}"><div class="rdr-c1"><b>${esc(nombreRef(r))}</b>
           <span>${esc([r.fuente, r.anio, r.horometro ? miles(r.horometro) + " h" : "", r._cap ? r._cap + " t" : "", r.ciudad].filter(Boolean).join(" · "))}</span>
-          <small><em class="mk-o ${r.origen === "ext" ? "ext" : "mx"}">${r.origen === "ext" ? esc(r.pais || "Extranjero") : "México"}</em>${r.vigente === false ? `<em class="mk-o baja">Ya no publicada</em>` : ""}${r.fecha_anuncio ? "Anuncio del " + esc(fecha(r.fecha_anuncio)) : "Visto el " + esc(fecha(r.fecha))}${dias > 120 ? " · viejo" : ""}${r._propia ? "" : r.asset_id ? " · de otra grúa parecida" : " · del mercado"}${r.capturado_por === "barrido" ? " · leída sola" : r.firma ? " · " + esc(r.firma) : ""}</small></div>
-        <div class="rdr-c2"><span>Anuncio ${orig}${G.mxn(+r.precio)}</span>${r.aj.length ? `<small>${r.aj.map(([t, x, f]) => `${t} ${f >= 1 ? "+" : "−"}${Math.abs(Math.round((f - 1) * 100))} %`).join(" · ")}</small>` : `<small>sin ajuste</small>`}
+          <small><em class="mk-o ${r.origen === "ext" ? "ext" : "mx"}">${r.origen === "ext" ? esc(r.pais || "Extranjero") : "México"}</em>${chipsRef(r)}${r.fecha_anuncio ? (esSubasta(r) ? "Subasta del " : "Anuncio del ") + esc(fecha(r.fecha_anuncio)) : "Visto el " + esc(fecha(r.fecha))}${dias > 120 ? " · viejo" : ""}${r._propia ? "" : r.asset_id ? " · de otra grúa parecida" : " · del mercado"}${r.capturado_por === "barrido" ? " · leída sola" : r.firma ? " · " + esc(r.firma) : ""}</small></div>
+        <div class="rdr-c2"><span>${esSubasta(r) ? "Sale en " : "Anuncio "}${orig}${G.mxn(+r.precio)}</span>${r.aj.length ? `<small>${r.aj.map(([t, x, f]) => `${t} ${f >= 1 ? "+" : "−"}${Math.abs(Math.round((f - 1) * 100))} %`).join(" · ")}</small>` : `<small>sin ajuste</small>`}
           <b>${G.mxn(Math.round(r.p / 1000) * 1000)}</b>${r.fuera ? `<em>fuera de rango, no cuenta</em>` : ""}</div>
         <div class="rdr-c3">${r.liga ? `<a class="btn btn-cl btn-sm" href="${esc(r.liga)}" target="_blank" rel="noopener">Ver</a>` : ""}${quitar && (r._propia || !r.asset_id) ? `<button class="btn btn-cl btn-sm" data-accion="ref_quitar" data-id="${r.id}">Quitar</button>` : ""}</div></div>`; }).join("")}</div>`;
   }
@@ -4873,21 +4882,21 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
   const FAM_N = Object.fromEntries(FAM_OPC);
   function filaMk(r) {
     const pm = puestoMx(r), orig = r.moneda === "USD" && r.precio_original ? `US$${miles(r.precio_original)}` : G.mxn(+r.precio);
-    const nombre = r.descripcion || [r.marca, r.modelo, r.anio].filter(Boolean).join(" ") || "Grúa";
+    const nombre = nombreRef(r);
     return `<div class="mk-fila${r.vigente === false ? " baja" : ""}">
       <div class="mk-c1"><b>${esc(nombre)}</b>
         <span>${esc([FAM_N[r.familia] || "", r.marca && !nombre.includes(r.marca) ? r.marca : "", r.modelo && !nombre.includes(r.modelo) ? r.modelo : "", r.anio && !nombre.includes(String(r.anio)) ? r.anio : "",
           r.capacidad_t ? r.capacidad_t + " t" : "", r.horometro ? miles(r.horometro) + " h" : "", r.ciudad].filter(Boolean).join(" · "))}</span>
-        <small><em class="mk-o ${r.origen === "ext" ? "ext" : "mx"}">${r.origen === "ext" ? esc(r.pais || "Extranjero") : "México"}</em>${r.tipo === "nueva" ? `<em class="mk-o nueva">Nueva</em>` : ""}${r.vigente === false ? `<em class="mk-o baja">Ya no publicada</em>` : ""}${esc(r.fuente || "")}${r.capturado_por === "barrido" ? " · leída sola" : ""} · ${r.revisado_en ? "revisada " + esc(hace(r.revisado_en)) : "vista " + esc(fecha(r.fecha))}</small>
-        ${r.notas ? `<p class="mk-nota">${esc(r.notas)}</p>` : ""}</div>
-      <div class="mk-c2"><span>${r.tipo === "nueva" ? "Precio de nueva" : "Piden"} ${esc(orig)}</span>${pm ? `<b>${G.mxn(Math.round(pm.v / 1000) * 1000)}</b><small>puesta en México</small>` : `<b>${G.mxn(+r.precio)}</b><small>${r.moneda === "USD" ? "en pesos" : "en México"}</small>`}</div>
+        <small><em class="mk-o ${r.origen === "ext" ? "ext" : "mx"}">${r.origen === "ext" ? esc(r.pais || "Extranjero") : "México"}</em>${r.tipo === "nueva" ? `<em class="mk-o nueva">Nueva</em>` : ""}${chipsRef(r)}${esc(r.fuente || "")}${r.capturado_por === "barrido" ? " · leída sola" : ""} · ${r.revisado_en ? "revisada " + esc(hace(r.revisado_en)) : "vista " + esc(fecha(r.fecha))}</small>
+        ${r.notas && !/^\s*subasta\s*\.?\s*$/i.test(r.notas) ? `<p class="mk-nota">${esc(r.notas)}</p>` : ""}</div>
+      <div class="mk-c2"><span>${r.tipo === "nueva" ? "Precio de nueva" : esSubasta(r) ? "Sale en" : "Piden"} ${esc(orig)}</span>${pm ? `<b>${G.mxn(Math.round(pm.v / 1000) * 1000)}</b><small>puesta en México</small>` : `<b>${G.mxn(+r.precio)}</b><small>${r.moneda === "USD" ? "en pesos" : "en México"}</small>`}</div>
       <div class="mk-c3">${r.liga ? `<a class="btn btn-cl btn-sm" href="${esc(r.liga)}" target="_blank" rel="noopener">Ver</a>` : ""}
         <button class="btn btn-cl btn-sm" data-accion="mk_baja" data-id="${r.id}" data-v="${r.vigente === false ? "1" : "0"}">${r.vigente === false ? "Sigue a la venta" : "Ya no está"}</button>
         <button class="btn btn-cl btn-sm" data-accion="ref_quitar" data-id="${r.id}">Quitar</button></div></div>`;
   }
   function seccionMercado(d, oc) {
     montarIconos();
-    const T = (d.referencias || []).filter((r) => r.familia), A = T.filter((r) => r.tipo !== "nueva"), N = T.filter((r) => r.tipo === "nueva");
+    const T = (d.referencias || []).filter((r) => r.familia), A = T.filter((r) => r.tipo !== "nueva" && !esRepetida(r)), N = T.filter((r) => r.tipo === "nueva");
     const vig = A.filter((r) => r.vigente !== false), mx = vig.filter((r) => r.origen !== "ext").length, ext = vig.length - mx;
     const aj = d.ajustes || {}, im = IMP(), cola = d.mercado_cola || {}, F = d.mercado_fuentes || [];
     const semana = A.filter((r) => diasDesde(r.created_at || r.fecha) <= 7).length, solas = A.filter((r) => r.capturado_por === "barrido").length;
@@ -4898,7 +4907,7 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
       .sort((a, b) => (a.vigente === false) - (b.vigente === false) || String(a.familia).localeCompare(String(b.familia)) || (+a.capacidad_t || 0) - (+b.capacidad_t || 0) || (+a.precio || 0) - (+b.precio || 0));
     // Resumen por tipo: rango de precio por tonelada, puesta en México (para comparar tamaños distintos).
     const porTipo = FAM_OPC.map(([k, t]) => {
-      const xs = vig.filter((r) => r.familia === k && +r.capacidad_t > 0).map((r) => (puestoMx(r) || { v: +r.precio }).v / +r.capacidad_t).sort((a, b) => a - b);
+      const xs = vig.filter((r) => r.familia === k && +r.capacidad_t > 0 && !esSubasta(r)).map((r) => (puestoMx(r) || { v: +r.precio }).v / +r.capacidad_t).sort((a, b) => a - b);
       return xs.length ? `<div class="mk-tipo"><small>${t}</small><b>${mxnCorto(cuantil(xs, 0.5))}</b><span>por tonelada · ${xs.length} ${xs.length === 1 ? "anuncio" : "anuncios"}</span></div>` : "";
     }).join("");
     const fuente = (f) => `<li><b>${esc(f.nombre)}</b><span>${f.ultima_lectura ? "Leída " + esc(hace(f.ultima_lectura)) : "Aún no se lee"}${f.ultimo_estado ? " · " + esc(f.ultimo_estado) : ""}</span><em>${f.nuevos_total || 0} ${f.nuevos_total === 1 ? "anuncio" : "anuncios"}</em></li>`;

@@ -4606,6 +4606,8 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
   const esSubasta = (r) => /subasta/i.test(r.notas || "");
   // Nombre de la grúa: marca, modelo y año escritos bien; si no hay, lo que dijo el anuncio (sin gritar en mayúsculas).
   const nombreRef = (r) => { if (r.marca && r.modelo) return [r.marca, r.modelo, r.tipo === "nueva" ? "nueva" : r.anio].filter(Boolean).join(" ");
+    // Sin modelo: la marca y el año (el título del anuncio a veces trae el camión en lugar de la grúa).
+    if (r.marca && r.capturado_por === "barrido") return [r.marca, (Object.fromEntries(FAM_OPC)[r.familia] || ""), r.tipo === "nueva" ? "nueva" : r.anio].filter(Boolean).join(" ");
     const d = String(r.descripcion || "").trim(); if (d && d === d.toUpperCase() && /[A-Z]{4}/.test(d)) return d.toLowerCase().replace(/(^|\s)\S/g, (m) => m.toUpperCase());
     return d || [r.marca, r.modelo, r.anio].filter(Boolean).join(" ") || r.fuente || "Grúa"; };
   const chipsRef = (r) => (esSubasta(r) ? `<em class="mk-o sub">Subasta</em>` : "") + (esRepetida(r) ? `<em class="mk-o baja">Repetida</em>` : r.vigente === false ? `<em class="mk-o baja">Ya no publicada</em>` : "");

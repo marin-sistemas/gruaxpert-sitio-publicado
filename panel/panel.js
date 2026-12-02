@@ -4208,6 +4208,587 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
 
 // GX_COT_FIN
 
+// GX_REG_INI
+/* GrúaXpert · Registros de grúas, invitaciones y Radar de precios v2 (2 dic 2026).
+   · Entradas › Registros: cada grúa que un dueño registró en línea, enviada o a
+     medias, con su expediente completo (fotos con fecha y lugar, videos, cómo
+     está, papeles, precio y la autorización que aceptó), y las invitaciones
+     para aliados con su liga ?i=CÓDIGO.
+   · Radar v2 en el expediente de cada grúa y en cada registro: comparables
+     limpios y ajustados, tres cifras (anuncio, mercado, salida rápida), neto que
+     cabe, etiqueta pública y argumentos listos para el vendedor y el comprador.
+   Se carga dentro de panel.js y usa sus piezas (comando, cargar, hoja, avisar…). */
+(function () {
+  "use strict";
+  if (typeof SECCIONES === "undefined" || !window.GXCot) return;
+  const G = window.GXCot, { esc, ic } = G;
+  const LIGA_REG = "gruaxpert.com.mx/registra-tu-grua";
+  const ICONOS = {"video": "<symbol id=\"rg-video\" viewBox=\"0 0 256 256\"><g fill=\"currentColor\"><path d=\"M192,72V184a16,16,0,0,1-16,16H32a16,16,0,0,1-16-16V72A16,16,0,0,1,32,56H176A16,16,0,0,1,192,72Zm58,.25a8.23,8.23,0,0,0-6.63,1.22L209.78,95.86A4,4,0,0,0,208,99.19v57.62a4,4,0,0,0,1.78,3.33l33.78,22.52a8,8,0,0,0,8.58.19,8.33,8.33,0,0,0,3.86-7.17V80A8,8,0,0,0,250,72.25Z\"/></g></symbol>", "camara": "<symbol id=\"rg-camara\" viewBox=\"0 0 256 256\"><g fill=\"currentColor\"><path d=\"M208,56H180.28L166.65,35.56A8,8,0,0,0,160,32H96a8,8,0,0,0-6.65,3.56L75.71,56H48A24,24,0,0,0,24,80V192a24,24,0,0,0,24,24H208a24,24,0,0,0,24-24V80A24,24,0,0,0,208,56Zm-44,76a36,36,0,1,1-36-36A36,36,0,0,1,164,132Z\"/></g></symbol>", "radar": "<symbol id=\"rg-radar\" viewBox=\"0 0 256 256\"><g fill=\"currentColor\"><path d=\"M232,120h-8.34A96.14,96.14,0,0,0,136,32.34V24a8,8,0,0,0-16,0v8.34A96.14,96.14,0,0,0,32.34,120H24a8,8,0,0,0,0,16h8.34A96.14,96.14,0,0,0,120,223.66V232a8,8,0,0,0,16,0v-8.34A96.14,96.14,0,0,0,223.66,136H232a8,8,0,0,0,0-16Zm-32,16h7.6A80.15,80.15,0,0,1,136,207.6V200a8,8,0,0,0-16,0v7.6A80.15,80.15,0,0,1,48.4,136H56a8,8,0,0,0,0-16H48.4A80.15,80.15,0,0,1,120,48.4V56a8,8,0,0,0,16,0V48.4A80.15,80.15,0,0,1,207.6,120H200a8,8,0,0,0,0,16Zm-32-8a40,40,0,1,1-40-40A40,40,0,0,1,168,128Z\"/></g></symbol>", "liga": "<symbol id=\"rg-liga\" viewBox=\"0 0 256 256\"><g fill=\"currentColor\"><path d=\"M208,32H48A16,16,0,0,0,32,48V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V48A16,16,0,0,0,208,32ZM144.56,173.66l-21.45,21.45a44,44,0,0,1-62.22-62.22l21.45-21.46a8,8,0,0,1,11.32,11.31L72.2,144.2a28,28,0,0,0,39.6,39.6l21.45-21.46a8,8,0,0,1,11.31,11.32Zm-34.9-16a8,8,0,0,1-11.32-11.32l48-48a8,8,0,0,1,11.32,11.32Zm85.45-34.55-21.45,21.45a8,8,0,0,1-11.32-11.31L183.8,111.8a28,28,0,0,0-39.6-39.6L122.74,93.66a8,8,0,0,1-11.31-11.32l21.46-21.45a44,44,0,0,1,62.22,62.22Z\"/></g></symbol>", "reloj2": "<symbol id=\"rg-reloj2\" viewBox=\"0 0 256 256\"><g fill=\"currentColor\"><path d=\"M200,75.64V40a16,16,0,0,0-16-16H72A16,16,0,0,0,56,40V76a16.07,16.07,0,0,0,6.4,12.8L114.67,128,62.4,167.2A16.07,16.07,0,0,0,56,180v36a16,16,0,0,0,16,16H184a16,16,0,0,0,16-16V180.36a16.09,16.09,0,0,0-6.35-12.77L141.27,128l52.38-39.59A16.09,16.09,0,0,0,200,75.64ZM184,180.36V216H72V180l48-36v24a8,8,0,0,0,16,0V144.08Zm0-104.72L178.23,80H77.33L72,76V40H184Z\"/></g></symbol>", "sube": "<symbol id=\"rg-sube\" viewBox=\"0 0 256 256\"><g fill=\"currentColor\"><path d=\"M240,56v64a8,8,0,0,1-13.66,5.66L200,99.31l-58.34,58.35a8,8,0,0,1-11.32,0L96,123.31,29.66,189.66a8,8,0,0,1-11.32-11.32l72-72a8,8,0,0,1,11.32,0L136,140.69,188.69,88,162.34,61.66A8,8,0,0,1,168,48h64A8,8,0,0,1,240,56Z\"/></g></symbol>", "baja": "<symbol id=\"rg-baja\" viewBox=\"0 0 256 256\"><g fill=\"currentColor\"><path d=\"M240,128v64a8,8,0,0,1-8,8H168a8,8,0,0,1-5.66-13.66L188.69,160,136,107.31l-34.34,34.35a8,8,0,0,1-11.32,0l-72-72A8,8,0,0,1,29.66,58.34L96,124.69l34.34-34.35a8,8,0,0,1,11.32,0L200,148.69l26.34-26.35A8,8,0,0,1,240,128Z\"/></g></symbol>", "balanza": "<symbol id=\"rg-balanza\" viewBox=\"0 0 256 256\"><g fill=\"currentColor\"><path d=\"M239.43,133l-32-80A8,8,0,0,0,200,48a8.27,8.27,0,0,0-1.73.21L136,62V40a8,8,0,0,0-16,0V65.58L54.27,80.21A8,8,0,0,0,48.57,85l-32,80a7.92,7.92,0,0,0-.57,3c0,23.31,24.54,32,40,32s40-8.69,40-32a7.92,7.92,0,0,0-.57-3L66.92,93.77,120,82V208H104a8,8,0,0,0,0,16h48a8,8,0,0,0,0-16H136V78.42L187,67.1,160.57,133a7.92,7.92,0,0,0-.57,3c0,23.31,24.54,32,40,32s40-8.69,40-32A7.92,7.92,0,0,0,239.43,133Zm-160,35H32.62L56,109.54Zm97.24-32L200,77.54,223.38,136Z\"/></g></symbol>", "pin": "<symbol id=\"rg-pin\" viewBox=\"0 0 256 256\"><g fill=\"currentColor\"><path d=\"M128,16a88.1,88.1,0,0,0-88,88c0,75.3,80,132.17,83.41,134.55a8,8,0,0,0,9.18,0C136,236.17,216,179.3,216,104A88.1,88.1,0,0,0,128,16Zm0,56a32,32,0,1,1-32,32A32,32,0,0,1,128,72Z\"/></g></symbol>", "alerta": "<symbol id=\"rg-alerta\" viewBox=\"0 0 256 256\"><g fill=\"currentColor\"><path d=\"M236.8,188.09,149.35,36.22h0a24.76,24.76,0,0,0-42.7,0L19.2,188.09a23.51,23.51,0,0,0,0,23.72A24.35,24.35,0,0,0,40.55,224h174.9a24.35,24.35,0,0,0,21.33-12.19A23.51,23.51,0,0,0,236.8,188.09ZM120,104a8,8,0,0,1,16,0v40a8,8,0,0,1-16,0Zm8,88a12,12,0,1,1,12-12A12,12,0,0,1,128,192Z\"/></g></symbol>", "okc": "<symbol id=\"rg-okc\" viewBox=\"0 0 256 256\"><g fill=\"currentColor\"><path d=\"M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm45.66,85.66-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32Z\"/></g></symbol>", "xc": "<symbol id=\"rg-xc\" viewBox=\"0 0 256 256\"><g fill=\"currentColor\"><path d=\"M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm37.66,130.34a8,8,0,0,1-11.32,11.32L128,139.31l-26.34,26.35a8,8,0,0,1-11.32-11.32L116.69,128,90.34,101.66a8,8,0,0,1,11.32-11.32L128,116.69l26.34-26.35a8,8,0,0,1,11.32,11.32L139.31,128Z\"/></g></symbol>", "play": "<symbol id=\"rg-play\" viewBox=\"0 0 256 256\"><g fill=\"currentColor\"><path d=\"M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm40.55,110.58-52,36A8,8,0,0,1,104,164V92a8,8,0,0,1,12.55-6.58l52,36a8,8,0,0,1,0,13.16Z\"/></g></symbol>", "foto": "<symbol id=\"rg-foto\" viewBox=\"0 0 256 256\"><g fill=\"currentColor\"><path d=\"M216,40H40A16,16,0,0,0,24,56V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40ZM156,88a12,12,0,1,1-12,12A12,12,0,0,1,156,88Zm60,112H40V160.69l46.34-46.35a8,8,0,0,1,11.32,0h0L165,181.66a8,8,0,0,0,11.32-11.32l-17.66-17.65L173,138.34a8,8,0,0,1,11.31,0L216,170.07V200Z\"/></g></symbol>", "invitar": "<symbol id=\"rg-invitar\" viewBox=\"0 0 256 256\"><g fill=\"currentColor\"><path d=\"M256,136a8,8,0,0,1-8,8H232v16a8,8,0,0,1-16,0V144H200a8,8,0,0,1,0-16h16V112a8,8,0,0,1,16,0v16h16A8,8,0,0,1,256,136ZM144,157.68a68,68,0,1,0-71.9,0c-20.65,6.76-39.23,19.39-54.17,37.17A8,8,0,0,0,24,208H192a8,8,0,0,0,6.13-13.15C183.18,177.07,164.6,164.44,144,157.68Z\"/></g></symbol>", "ticket": "<symbol id=\"rg-ticket\" viewBox=\"0 0 256 256\"><g fill=\"currentColor\"><path d=\"M232,104a8,8,0,0,0,8-8V64a16,16,0,0,0-16-16H32A16,16,0,0,0,16,64V96a8,8,0,0,0,8,8,24,24,0,0,1,0,48,8,8,0,0,0-8,8v32a16,16,0,0,0,16,16H224a16,16,0,0,0,16-16V160a8,8,0,0,0-8-8,24,24,0,0,1,0-48ZM32,167.2a40,40,0,0,0,0-78.4V64H88V192H32Z\"/></g></symbol>", "avion": "<symbol id=\"rg-avion\" viewBox=\"0 0 256 256\"><g fill=\"currentColor\"><path d=\"M231.4,44.34s0,.1,0,.15l-58.2,191.94a15.88,15.88,0,0,1-14,11.51q-.69.06-1.38.06a15.86,15.86,0,0,1-14.42-9.15L107,164.15a4,4,0,0,1,.77-4.58l57.92-57.92a8,8,0,0,0-11.31-11.31L96.43,148.26a4,4,0,0,1-4.58.77L17.08,112.64a16,16,0,0,1,2.49-29.8l191.94-58.2.15,0A16,16,0,0,1,231.4,44.34Z\"/></g></symbol>", "barras": "<symbol id=\"rg-barras\" viewBox=\"0 0 256 256\"><g fill=\"currentColor\"><path d=\"M232,208a8,8,0,0,1-8,8H32a8,8,0,0,1,0-16h8V136a8,8,0,0,1,8-8H72a8,8,0,0,1,8,8v64H96V88a8,8,0,0,1,8-8h32a8,8,0,0,1,8,8V200h16V40a8,8,0,0,1,8-8h40a8,8,0,0,1,8,8V200h8A8,8,0,0,1,232,208Z\"/></g></symbol>", "rayo": "<symbol id=\"rg-rayo\" viewBox=\"0 0 256 256\"><g fill=\"currentColor\"><path d=\"M213.85,125.46l-112,120a8,8,0,0,1-13.69-7l14.66-73.33L45.19,143.49a8,8,0,0,1-3-13l112-120a8,8,0,0,1,13.69,7L153.18,90.9l57.63,21.61a8,8,0,0,1,3,12.95Z\"/></g></symbol>", "mano": "<symbol id=\"rg-mano\" viewBox=\"0 0 256 256\"><g fill=\"currentColor\"><path d=\"M254.3,107.91,228.78,56.85a16,16,0,0,0-21.47-7.15L182.44,62.13,130.05,48.27a8.14,8.14,0,0,0-4.1,0L73.56,62.13,48.69,49.7a16,16,0,0,0-21.47,7.15L1.7,107.9a16,16,0,0,0,7.15,21.47l27,13.51,55.49,39.63a8.06,8.06,0,0,0,2.71,1.25l64,16a8,8,0,0,0,7.6-2.1l40-40,15.08-15.08,26.42-13.21a16,16,0,0,0,7.15-21.46Zm-54.89,33.37L165,113.72a8,8,0,0,0-10.68.61C136.51,132.27,116.66,130,104,122L147.24,80h31.81l27.21,54.41Zm-41.87,41.86L99.42,168.61l-49.2-35.14,28-56L128,64.28l9.8,2.59-45,43.68-.08.09a16,16,0,0,0,2.72,24.81c20.56,13.13,45.37,11,64.91-5L188,152.66Zm-25.72,34.8a8,8,0,0,1-7.75,6.06,8.13,8.13,0,0,1-1.95-.24L80.41,213.33a7.89,7.89,0,0,1-2.71-1.25L51.35,193.26a8,8,0,0,1,9.3-13l25.11,17.94L126,208.24A8,8,0,0,1,131.82,217.94Z\"/></g></symbol>", "pausa": "<symbol id=\"rg-pausa\" viewBox=\"0 0 256 256\"><g fill=\"currentColor\"><path d=\"M128,24A104,104,0,1,0,232,128,104.13,104.13,0,0,0,128,24ZM112,160a8,8,0,0,1-16,0V96a8,8,0,0,1,16,0Zm48,0a8,8,0,0,1-16,0V96a8,8,0,0,1,16,0Z\"/></g></symbol>", "huella": "<symbol id=\"rg-huella\" viewBox=\"0 0 256 256\"><g fill=\"currentColor\"><path d=\"M126.42,24C70.73,24.85,25.21,70.09,24,125.81a103.53,103.53,0,0,0,13.52,53.54,4,4,0,0,0,7.1-.3,119.35,119.35,0,0,0,11.37-51A71.77,71.77,0,0,1,83,71.83a8,8,0,1,1,9.86,12.61A55.82,55.82,0,0,0,72,128.07a135.28,135.28,0,0,1-18.45,68.35,4,4,0,0,0,.61,4.85c2,2,4.09,4,6.25,5.82a4,4,0,0,0,6-1A151.18,151.18,0,0,0,85,158.49a8,8,0,1,1,15.68,3.19,167.33,167.33,0,0,1-21.07,53.64,4,4,0,0,0,1.6,5.63c2.47,1.25,5,2.41,7.57,3.47a4,4,0,0,0,5-1.61A183,183,0,0,0,120,128.28a8.16,8.16,0,0,1,7.44-8.21,8,8,0,0,1,8.56,8,198.94,198.94,0,0,1-25.21,97.16,4,4,0,0,0,2.95,5.92q4.55.63,9.21.86a4,4,0,0,0,3.67-2.1A214.88,214.88,0,0,0,152,128.8c.05-13.25-10.3-24.49-23.54-24.74A24,24,0,0,0,104,128a8.1,8.1,0,0,1-7.29,8,8,8,0,0,1-8.71-8,40,40,0,0,1,40.42-40c22,.23,39.68,19.17,39.57,41.16a231.37,231.37,0,0,1-20.52,94.57,4,4,0,0,0,4.62,5.51,103.49,103.49,0,0,0,10.26-3,4,4,0,0,0,2.35-2.22,243.76,243.76,0,0,0,11.48-34,8,8,0,1,1,15.5,4q-1.12,4.37-2.4,8.7a4,4,0,0,0,6.46,4.17A104,104,0,0,0,126.42,24ZM198,161.08a8,8,0,0,1-7.92,7,8.39,8.39,0,0,1-1-.06,8,8,0,0,1-6.95-8.93,252.57,252.57,0,0,0,1.92-31,56.08,56.08,0,0,0-56-56,56.78,56.78,0,0,0-7,.43,8,8,0,0,1-2-15.89,72.1,72.1,0,0,1,81,71.49A266.93,266.93,0,0,1,198,161.08Z\"/></g></symbol>", "candado": "<symbol id=\"rg-candado\" viewBox=\"0 0 256 256\"><g fill=\"currentColor\"><path d=\"M208,80H176V56a48,48,0,0,0-96,0V80H48A16,16,0,0,0,32,96V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V96A16,16,0,0,0,208,80ZM96,56a32,32,0,0,1,64,0V80H96Z\"/></g></symbol>", "escudo": "<symbol id=\"rg-escudo\" viewBox=\"0 0 256 256\"><g fill=\"currentColor\"><path d=\"M208,40H48A16,16,0,0,0,32,56v56c0,52.72,25.52,84.67,46.93,102.19,23.06,18.86,46,25.26,47,25.53a8,8,0,0,0,4.2,0c1-.27,23.91-6.67,47-25.53C198.48,196.67,224,164.72,224,112V56A16,16,0,0,0,208,40Zm-34.32,69.66-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32Z\"/></g></symbol>", "cronometro": "<symbol id=\"rg-cronometro\" viewBox=\"0 0 256 256\"><g fill=\"currentColor\"><path d=\"M128,40a96,96,0,1,0,96,96A96.11,96.11,0,0,0,128,40Zm45.66,61.66-40,40a8,8,0,0,1-11.32-11.32l40-40a8,8,0,0,1,11.32,11.32ZM96,16a8,8,0,0,1,8-8h48a8,8,0,0,1,0,16H104A8,8,0,0,1,96,16Z\"/></g></symbol>", "apagar": "<symbol id=\"rg-apagar\" viewBox=\"0 0 256 256\"><g fill=\"currentColor\"><path d=\"M128,24A104,104,0,1,0,232,128,104,104,0,0,0,128,24Zm-8,40a8,8,0,0,1,16,0v64a8,8,0,0,1-16,0Zm8,144A80,80,0,0,1,83.55,61.48a8,8,0,1,1,8.9,13.29,64,64,0,1,0,71.1,0,8,8,0,1,1,8.9-13.29A80,80,0,0,1,128,208Z\"/></g></symbol>", "motor": "<symbol id=\"rg-motor\" viewBox=\"0 0 256 256\"><g fill=\"currentColor\"><path d=\"M256,120v48a16,16,0,0,1-16,16H227.31L192,219.31A15.86,15.86,0,0,1,180.69,224H103.31A15.86,15.86,0,0,1,92,219.31L52.69,180A15.86,15.86,0,0,1,48,168.69V148H24v24a8,8,0,0,1-16,0V108a8,8,0,0,1,16,0v24H48V80A16,16,0,0,1,64,64h60V40H100a8,8,0,0,1,0-16h64a8,8,0,0,1,0,16H140V64h40.69A15.86,15.86,0,0,1,192,68.69L227.31,104H240A16,16,0,0,1,256,120Z\"/></g></symbol>", "llanta": "<symbol id=\"rg-llanta\" viewBox=\"0 0 256 256\"><g fill=\"currentColor\"><path d=\"M184,128c0,22.09-7.16,40-16,40s-16-17.91-16-40,7.16-40,16-40S184,105.91,184,128Zm56,96a8,8,0,0,1-8,8H92c-33.64,0-60-45.68-60-104S58.36,24,92,24h72c33.64,0,60,45.68,60,104,0,37.47-10.88,69.73-27.59,88H232A8,8,0,0,1,240,224ZM57.87,111.81a7.93,7.93,0,0,0,4.64-1.49L80,97.83l13.28,9.49a8,8,0,0,0,9.3-13L84.65,81.49a8,8,0,0,0-9.3,0L53.21,97.3a8,8,0,0,0,4.66,14.51Zm46.67,47.89L84.65,145.49a8,8,0,0,0-9.3,0L56,159.29a8,8,0,1,0,9.3,13L80,161.83l15.24,10.88a8,8,0,1,0,9.3-13Zm89.2,32.37c9.19-17,14.26-39.74,14.26-64.07s-5.07-47.09-14.26-64.07C185.38,48.5,174.82,40,164,40s-21.38,8.5-29.74,23.93C125.07,80.91,120,103.67,120,128s5.07,47.09,14.26,64.07C142.62,207.5,153.18,216,164,216S185.38,207.5,193.74,192.07Z\"/></g></symbol>", "calc": "<symbol id=\"rg-calc\" viewBox=\"0 0 256 256\"><g fill=\"currentColor\"><path d=\"M200,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V40A16,16,0,0,0,200,24ZM88,200a12,12,0,1,1,12-12A12,12,0,0,1,88,200Zm0-40a12,12,0,1,1,12-12A12,12,0,0,1,88,160Zm40,40a12,12,0,1,1,12-12A12,12,0,0,1,128,200Zm0-40a12,12,0,1,1,12-12A12,12,0,0,1,128,160Zm40,40a12,12,0,1,1,12-12A12,12,0,0,1,168,200Zm0-40a12,12,0,1,1,12-12A12,12,0,0,1,168,160Zm16-56a8,8,0,0,1-8,8H80a8,8,0,0,1-8-8V64a8,8,0,0,1,8-8h96a8,8,0,0,1,8,8Z\"/></g></symbol>", "oferta": "<symbol id=\"rg-oferta\" viewBox=\"0 0 256 256\"><g fill=\"currentColor\"><path d=\"M128.09,57.38a36,36,0,0,1,55.17-27.82,4,4,0,0,1-.56,7A52.06,52.06,0,0,0,152,84c0,1.17,0,2.34.12,3.49a4,4,0,0,1-6,3.76A36,36,0,0,1,128.09,57.38ZM240,160.61a24.47,24.47,0,0,1-13.6,22l-.44.2-38.83,16.54a6.94,6.94,0,0,1-1.19.4l-64,16A7.93,7.93,0,0,1,120,216H16A16,16,0,0,1,0,200V160a16,16,0,0,1,16-16H44.69l22.62-22.63A31.82,31.82,0,0,1,89.94,112H140a28,28,0,0,1,27.25,34.45l41.84-9.62A24.61,24.61,0,0,1,240,160.61Zm-16,0a8.61,8.61,0,0,0-10.87-8.3l-.31.08-67,15.41a8.32,8.32,0,0,1-1.79.2H112a8,8,0,0,1,0-16h28a12,12,0,0,0,0-24H89.94a15.86,15.86,0,0,0-11.31,4.69L56,155.31V200h63l62.43-15.61,38-16.18A8.56,8.56,0,0,0,224,160.61ZM168,84a36,36,0,1,0,36-36A36,36,0,0,0,168,84Z\"/></g></symbol>", "estrella": "<symbol id=\"rg-estrella\" viewBox=\"0 0 256 256\"><g fill=\"currentColor\"><path d=\"M225.86,102.82c-3.77-3.94-7.67-8-9.14-11.57-1.36-3.27-1.44-8.69-1.52-13.94-.15-9.76-.31-20.82-8-28.51s-18.75-7.85-28.51-8c-5.25-.08-10.67-.16-13.94-1.52-3.56-1.47-7.63-5.37-11.57-9.14C146.28,23.51,138.44,16,128,16s-18.27,7.51-25.18,14.14c-3.94,3.77-8,7.67-11.57,9.14C88,40.64,82.56,40.72,77.31,40.8c-9.76.15-20.82.31-28.51,8S41,67.55,40.8,77.31c-.08,5.25-.16,10.67-1.52,13.94-1.47,3.56-5.37,7.63-9.14,11.57C23.51,109.72,16,117.56,16,128s7.51,18.27,14.14,25.18c3.77,3.94,7.67,8,9.14,11.57,1.36,3.27,1.44,8.69,1.52,13.94.15,9.76.31,20.82,8,28.51s18.75,7.85,28.51,8c5.25.08,10.67.16,13.94,1.52,3.56,1.47,7.63,5.37,11.57,9.14C109.72,232.49,117.56,240,128,240s18.27-7.51,25.18-14.14c3.94-3.77,8-7.67,11.57-9.14,3.27-1.36,8.69-1.44,13.94-1.52,9.76-.15,20.82-.31,28.51-8s7.85-18.75,8-28.51c.08-5.25.16-10.67,1.52-13.94,1.47-3.56,5.37-7.63,9.14-11.57C232.49,146.28,240,138.44,240,128S232.49,109.73,225.86,102.82Zm-52.2,6.84-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32Z\"/></g></symbol>", "fuego": "<symbol id=\"rg-fuego\" viewBox=\"0 0 256 256\"><g fill=\"currentColor\"><path d=\"M143.38,17.85a8,8,0,0,0-12.63,3.41l-22,60.41L84.59,58.26a8,8,0,0,0-11.93.89C51,87.53,40,116.08,40,144a88,88,0,0,0,176,0C216,84.55,165.21,36,143.38,17.85Zm40.51,135.49a57.6,57.6,0,0,1-46.56,46.55A7.65,7.65,0,0,1,136,200a8,8,0,0,1-1.32-15.89c16.57-2.79,30.63-16.85,33.44-33.45a8,8,0,0,1,15.78,2.68Z\"/></g></symbol>"};
+  const ri = (id, cls) => `<svg class="${cls || "rg-i"}" aria-hidden="true"><use href="#rg-${id}"/></svg>`;
+  function montarIconos() {
+    if (document.getElementById("rg-sprite")) return;
+    const s = document.createElement("div");
+    s.id = "rg-sprite"; s.style.display = "none";
+    s.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg">${Object.values(ICONOS).join("")}</svg>`;
+    document.body.prepend(s);
+  }
+  const miles = (n) => new Intl.NumberFormat("es-MX").format(Math.round(+n || 0));
+  const tel10 = (t) => String(t || "").replace(/\D/g, "").slice(-10);
+  const telBonito = (t) => { const d = tel10(t); return d.length === 10 ? `${d.slice(0, 2)} ${d.slice(2, 6)} ${d.slice(6)}` : (t || ""); };
+  const copiar = async (t) => { try { await navigator.clipboard.writeText(t); return true; } catch (e) {
+    const x = document.createElement("textarea"); x.value = t; document.body.appendChild(x); x.select(); let ok = false; try { ok = document.execCommand("copy"); } catch (e2) { ok = false; } x.remove(); return ok; } };
+
+  // Del registro al motor
+  const FAM_DE_TIPO = { "Articulada": "articulated_hiab", "Titán": "titan", "Telescópica sobre camión": "telescopic", "Telescópica": "telescopic",
+    "Todo terreno": "rough_terrain", "Carry deck": "carry_deck" };
+  const PASO = { bienvenida: "el inicio", quien: "quién es", contacto: "sus datos", tipo: "el tipo de grúa", marca: "la marca y el modelo",
+    anio: "el año y las horas", donde: "dónde está", fotos: "las fotos", video: "los videos", estado: "cómo está",
+    papeles: "los papeles", precio: "el precio", autorizacion: "la autorización" };
+  const ORDEN_PASOS = ["quien", "contacto", "tipo", "marca", "anio", "donde", "fotos", "video", "estado", "papeles", "precio", "autorizacion"];
+  const TOMA = { frente: "Frente completo", "lado-izq": "Lado izquierdo", "lado-der": "Lado derecho", pluma: "Pluma levantada", placa: "Placa de serie",
+    horometro: "Horómetro", cabina: "Cabina y tablero", controles: "Controles", motor: "Motor", atras: "Parte de atrás", llantas: "Llantas",
+    estabilizadores: "Estabilizadores", tabla: "Tabla de cargas", "detalle-1": "Detalle 1", "detalle-2": "Detalle 2", "detalle-3": "Detalle 3",
+    "video-motor": "Motor arrancando", "video-trabajo": "Grúa trabajando", "video-vuelta": "Vuelta completa" };
+  const INDISPENSABLES = ["frente", "lado-izq", "lado-der", "pluma"];
+  const CONDS = [["fugas", "Sin fugas"], ["reparaciones", "Sin reparaciones de pluma o componentes críticos"], ["opera", "Arranca, avanza y opera completa"],
+    ["seguridad", "Seguridad y controles funcionando"], ["trabajando", "¿Está trabajando hoy?"]];
+  const DECL = [["publicar", "Autoriza publicar y promover la grúa sin exclusividad"], ["dueno", "Es dueño o tiene autorización escrita para venderla"],
+    ["adeudos", "Sin adeudos, embargos, gravámenes ni reporte de robo"], ["trato", "Los interesados que lleguen por GrúaXpert se atienden por GrúaXpert"],
+    ["privacidad", "Leyó y acepta el aviso de privacidad"]];
+
+  const lista = () => datosP().registros || [];
+  const invs = () => datosP().invitaciones || [];
+  const rcPorSub = () => Object.fromEntries((datosP().recepcion || []).filter((r) => r.submission_id).map((r) => [r.submission_id, r]));
+  const regDeSub = (sid) => lista().find((r) => r.submission_id && r.submission_id === sid);
+  const nombreGrua = (r) => [r.marca, r.modelo, r.anio].filter(Boolean).join(" ") || r.tipo || "Grúa sin datos";
+  const esViejo = (r) => r.seccion === "oportunidades" || (+r.anio && +r.anio < 2010);
+  const estadoReg = (r) => {
+    if (r.estado !== "enviado") return "medias";
+    return rcPorSub()[r.submission_id] ? "recibida" : "revisar";
+  };
+  const ESTADO_REG = { revisar: ["Por revisar", "rg-ch-am"], medias: ["A medias", "rg-ch-gris"], recibida: ["Recibida", "rg-ch-verde"] };
+
+  // ---- Mensajes listos ------------------------------------------------------
+  const firmaMsj = (r) => (r.aliado_inv || r.programa === "aliado") ? "Marín Grúas" : "GrúaXpert";
+  function msjRecibido(r) {
+    return `Hola, ${primerNombre(r.nombre) || ""} 👋 Recibimos el registro de tu *${nombreGrua(r)}* (folio ${r.folio}). ¡Gracias!\n\n`
+      + `Ya lo estamos revisando. En menos de 24 horas te mandamos por aquí *tu neto por escrito*.\n\n*${firma()}* · ${firmaMsj(r)}`;
+  }
+  function msjMedias(r) {
+    const p = PASO[r.paso] || "algún paso";
+    return `Hola, ${primerNombre(r.nombre) || ""} 👋 Vimos que empezaste a registrar tu ${r.marca ? "*" + nombreGrua(r) + "*" : "grúa"} y te quedaste en *${p}*.\n\n`
+      + `Tu avance quedó guardado en tu celular: abre la misma liga y toca *Continuar donde me quedé*.\n👉 ${LIGA_REG}${r.invitacion ? "?i=" + r.invitacion : ""}\n\n`
+      + `Si prefieres, mándame por aquí las fotos que te falten y lo terminamos juntos.\n\n*${firma()}* · ${firmaMsj(r)}`;
+  }
+  function msjInvitacion(i) {
+    const aliado = i.aliado !== false;
+    return aliado
+      ? `Hola, ${primerNombre(i.nombre)} 👋 Te escribimos de *Marín Grúas*.\nGracias por todo lo que hemos sacado juntos este año.\n\n`
+        + `Este es el WhatsApp de *GrúaXpert*, nuestra empresa de compraventa de grúas; guárdalo. Con ella arrancamos *Renueva*, el programa para que nuestros aliados *renueven su flotilla*.\n\n`
+        + `Si tienes alguna grúa que ya estés pensando cambiar, regístrala aquí en unos minutos desde tu celular, con fotos y el precio que quieres recibir. Ya trae tus datos:\n👉 ${LIGA_REG}?i=${i.codigo}\n\n`
+        + `Nosotros la promovemos con los clientes de GrúaXpert y de Marín Grúas. *Sin costo y sin exclusividad*, y sigues siendo aliado igual que siempre.\n\n*${firma()}* · Marín Grúas`
+      : `Hola, ${primerNombre(i.nombre)} 👋 Te escribimos de *GrúaXpert*.\n\nPara vender tu grúa con nosotros, regístrala aquí en unos minutos desde tu celular: fotos, cómo está y cuánto quieres recibir. Ya trae tus datos:\n👉 ${LIGA_REG}?i=${i.codigo}\n\n`
+        + `La publicamos *sin costo y sin exclusividad*, y te damos *tu neto por escrito*.\n\n*${firma()}* · GrúaXpert`;
+  }
+
+  // ---- Lugar en el panel: Entradas › Registros ------------------------------------
+  SECCIONES.registros = { g: "entradas", t: "Registros", d: "Grúas que los dueños registran en línea, enviadas o a medias, y las invitaciones para aliados.", ic: "i-carpeta" };
+  [RIEL, GRUPOS_M].forEach((L) => { const e = L.find((x) => x[0] === "entradas"); if (e && !e[3].includes("registros")) e[3].splice(e[3].indexOf("bandeja") + 1, 0, "registros"); });
+  if (typeof ACC_PALETA !== "undefined") ACC_PALETA.splice(2, 0, ["Invitar a un aliado a registrar su grúa", "rg_invitar"]);
+  const conteos0 = conteos;
+  conteos = function (d) { const c = conteos0(d); c.registros = (d.registros || []).filter((r) => r.estado === "enviado" && !((d.recepcion || []).some((x) => x.submission_id && x.submission_id === r.submission_id))).length; return c; };
+  // En «Hoy»: los registros a medias de las últimas 48 h a los que conviene escribir.
+  const pend0 = pendientesHoy;
+  pendientesHoy = function (d) {
+    const it = pend0(d);
+    (d.registros || []).filter((r) => r.estado !== "enviado" && tel10(r.telefono).length === 10 && diasDesde(r.actualizado) > 2 / 24 && diasDesde(r.actualizado) < 2)
+      .forEach((r) => it.push({ ic: "i-carpeta", t: `${r.nombre || "Alguien"} dejó a medias el registro de su grúa`,
+        s: `${r.folio} · se quedó en ${PASO[r.paso] || "un paso"} · ${hace(r.actualizado)}`,
+        b: `<button class="btn btn-yl btn-sm" data-accion="rg_escribir" data-id="${esc(r.folio)}">Escribirle</button><button class="btn btn-cl btn-sm" data-accion="rg_ver" data-id="${esc(r.folio)}">Ver</button>` }));
+    return it;
+  };
+
+  const FILTRO = { f: null };
+  function seccion(d, oc) {
+    montarIconos();
+    const L = d.registros || [], I = d.invitaciones || [], rcs = rcPorSub();
+    const env = L.filter((r) => r.estado === "enviado"), med = L.filter((r) => r.estado !== "enviado");
+    const porRev = env.filter((r) => !rcs[r.submission_id]), rec = env.filter((r) => rcs[r.submission_id]);
+    const activas = I.filter((i) => i.activa), usos = I.reduce((a, i) => a + (+i.usos || 0), 0), deInv = env.filter((r) => r.invitacion).length;
+    const pedido = porRev.reduce((a, r) => a + (+r.monto || 0), 0);
+    const sem = L.filter((r) => diasDesde(r.creado) <= 7).length;
+    const emb = [["Invitaciones", I.length], ["Abrieron la liga", usos], ["Empezaron", L.length], ["Enviaron", env.length], ["Recibidas", rec.length]];
+    const mx = Math.max(1, ...emb.map((x) => x[1]));
+    const tile = (i, t, n, s) => `<div class="rg-tile">${ri(i)}<small>${t}</small><b>${n}</b><span>${s}</span></div>`;
+    if (!["revisar", "medias", "recibida", "todas", "invitaciones"].includes(FILTRO.f)) FILTRO.f = porRev.length ? "revisar" : med.length ? "medias" : L.length ? "todas" : "invitaciones";
+    const filtros = [["revisar", "Por revisar", porRev.length], ["medias", "A medias", med.length], ["recibida", "Recibidas", rec.length], ["todas", "Todas", L.length], ["invitaciones", "Invitaciones", I.length]];
+    const vis = FILTRO.f === "todas" ? L : L.filter((r) => estadoReg(r) === FILTRO.f);
+    return `<section class="sec${oc}" data-panel="registros">
+      <div class="rg-dash aparece">
+        <div class="rg-d-top"><p class="rg-d-k">${ri("camara")}Registro en línea · ${LIGA_REG}</p>
+          <div class="rg-d-bt"><button type="button" class="btn btn-yl" data-accion="rg_invitar" data-id="">${ri("invitar")}Invitar a un aliado</button>
+            <button type="button" class="btn rg-bt-cl" data-accion="rg_liga" data-id="">${ri("liga")}Copiar liga abierta</button></div></div>
+        <div class="rg-d-main"><div><small>Por revisar, en lo que piden</small><b>${pedido ? mxnCorto(pedido) : "—"}</b>
+            <span>${porRev.length} ${porRev.length === 1 ? "grúa por revisar" : "grúas por revisar"} · ${sem} ${sem === 1 ? "registro" : "registros"} esta semana</span></div>
+          <div class="rg-big">${ri("estrella")}<b>${env.length}</b><small>${env.length === 1 ? "enviado" : "enviados"}</small></div></div>
+        <div class="rg-tiles">${tile("okc", "Por revisar", porRev.length, porRev.length ? "mándales su neto en 24 h" : "al día")}
+          ${tile("reloj2", "A medias", med.length, med.length ? "escríbeles para terminar" : "ninguno")}
+          ${tile("invitar", "Invitaciones activas", activas.length, `${deInv} ${deInv === 1 ? "registro llegó" : "registros llegaron"} por invitación`)}</div>
+        <div class="rg-emb"><p class="rg-d-s">${ri("barras")}De la invitación a la recepción</p>
+          ${emb.map(([t, n]) => `<div class="rg-e"><span>${t}</span><i><em style="width:${Math.round(n / mx * 100)}%"></em></i><b>${n}</b></div>`).join("")}</div>
+      </div>
+      <nav class="rg-filtros" aria-label="Filtrar registros">${filtros.map(([k, t, n]) => `<button type="button" data-rg-f="${k}" aria-pressed="${FILTRO.f === k}">${t}<span>${n}</span></button>`).join("")}</nav>
+      ${FILTRO.f === "invitaciones" ? listaInv(I) : vis.length ? `<div class="rejilla r2 rg-lista">${vis.map(tarjeta).join("")}</div>`
+        : `<div class="rg-vacio">${ri("camara", "rg-vacio-i")}<b>${FILTRO.f === "revisar" ? "No hay registros por revisar" : FILTRO.f === "medias" ? "Nadie dejó su registro a medias" : "Aún no hay registros"}</b>
+            <p>${FILTRO.f === "revisar" ? "Cuando un dueño envíe su registro aparece aquí, con sus fotos y su precio, listo para recibirlo." : "Manda la liga de registro a tus aliados: cada uno la llena desde su celular en unos minutos."}</p>
+            <button type="button" class="btn btn-yl" data-accion="rg_invitar" data-id="">Invitar a un aliado</button></div>`}
+    </section>`;
+  }
+  function tarjeta(r) {
+    const e = estadoReg(r), [et, ec] = ESTADO_REG[e], rc = rcPorSub()[r.submission_id];
+    const idx = Math.max(0, ORDEN_PASOS.indexOf(r.paso)), pct = r.estado === "enviado" ? 100 : Math.round((idx + 0.5) / ORDEN_PASOS.length * 100);
+    const datos = [r.tipo, r.capacidad ? r.capacidad + " t" : "", [r.ciudad, r.estado_mx].filter(Boolean).join(", ")].filter(Boolean).join(" · ");
+    const quien = [r.nombre, r.empresa].filter(Boolean).join(" · ") || "Sin nombre todavía";
+    const acc = [`<button class="btn btn-yl btn-sm" data-accion="rg_ver" data-id="${esc(r.folio)}">${ri("foto")}Ver registro</button>`];
+    if (e === "revisar") acc.push(`<button class="btn btn-cl btn-sm" data-accion="rg_recibir" data-id="${esc(r.folio)}">Recibir unidad</button>`);
+    if (rc) acc.push(`<button class="btn btn-cl btn-sm" data-accion="unidad" data-id="${rc.asset_id}">Expediente ${esc(rc.folio)}</button>`);
+    if (tel10(r.telefono).length === 10) acc.push(`<button class="btn btn-cl btn-sm" data-accion="rg_escribir" data-id="${esc(r.folio)}">${ri("avion")}Escribirle</button>`);
+    return `<article class="tarjeta rg-t aparece" data-key="${esc(r.folio)}">
+      <button type="button" class="rg-foto" data-accion="rg_ver" data-id="${esc(r.folio)}" aria-label="Ver el registro ${esc(r.folio)}">
+        ${r.portada ? `<img data-rg-portada="${esc(r.folio)}" alt="" loading="lazy">` : `<span class="rg-sin">${ri("camara")}<small>Sin fotos todavía</small></span>`}
+        <em>${ri("foto")}${r.nfotos || 0}${r.nvideos ? ` · ${ri("video")}${r.nvideos}` : ""}</em></button>
+      <div class="rg-cuerpo">
+        <div class="rg-cab"><p class="ct-folio"><b><small>Folio</small>${esc(r.folio)}</b>${r.invitacion ? `<span>Invitación ${esc(r.invitacion)}</span>` : ""}</p>
+          <span class="rg-ch ${ec}">${et}</span></div>
+        <h4>${esc(nombreGrua(r))}</h4><p class="sub">${esc(datos || "Aún sin datos de la grúa")}</p>
+        <div class="rg-chips">${esViejo(r) ? `<span class="rg-tag rg-tag-op">Oportunidades</span>` : ""}${(r.aliado_inv || r.programa === "aliado") ? `<span class="rg-tag rg-tag-re">Programa Renueva</span>` : r.estado === "enviado" ? `<span class="rg-tag">Mercado abierto</span>` : ""}${r.compromiso ? `<span class="rg-tag">Mantenimiento antes de vender</span>` : ""}</div>
+        <div class="rg-num"><div><small>Quiere recibir</small><b>${r.monto ? G.mxn(+r.monto) : "—"}</b>${r.monto ? `<span>${r.negociable ? "abierto a negociar" : "firme"}</span>` : ""}</div>
+          <div><small>${r.horas ? "Horómetro" : "Kilometraje"}</small><b>${r.horas ? miles(r.horas) + " h" : r.km ? miles(r.km) + " km" : "—"}</b></div></div>
+        <p class="rg-quien">${ri("invitar")}<span>${esc(quien)}${r.relacion ? `<small>${esc(r.relacion)}</small>` : ""}</span></p>
+        ${r.estado !== "enviado" ? `<div class="rg-avance"><div><span>Se quedó en <b>${esc(PASO[r.paso] || "los primeros pasos")}</b></span><small>${hace(r.actualizado)}</small></div><i><em style="width:${pct}%"></em></i></div>`
+          : `<p class="rg-cuando">${ri("reloj2")}Enviado ${hace(r.enviado)}${rc ? ` · recibido como ${esc(rc.folio)}` : ""}</p>`}
+        <div class="acciones rg-acc">${acc.join("")}</div></div></article>`;
+  }
+  function listaInv(I) {
+    if (!I.length) return `<div class="rg-vacio">${ri("invitar", "rg-vacio-i")}<b>Aún no hay invitaciones</b><p>Una invitación es la liga de registro con los datos del aliado ya puestos: la abre, toma sus fotos y la envía. Cada una lleva su código para saber quién registró.</p>
+      <button type="button" class="btn btn-yl" data-accion="rg_invitar" data-id="">Crear la primera</button></div>`;
+    return `<div class="rejilla r2">${I.map((i) => `<article class="tarjeta rg-inv aparece${i.activa ? "" : " apagada"}">
+      <div class="rg-cab"><p class="ct-folio"><b><small>Código</small>${esc(i.codigo)}</b><span>${i.aliado ? "Aliado de Marín Grúas" : "Vendedor"}</span></p>
+        <span class="rg-ch ${i.activa ? "rg-ch-verde" : "rg-ch-gris"}">${i.activa ? "Activa" : "Apagada"}</span></div>
+      <h4>${esc(i.nombre)}</h4><p class="sub">${esc([i.empresa, [i.ciudad, i.estado].filter(Boolean).join(", "), i.telefono ? telBonito(i.telefono) : ""].filter(Boolean).join(" · ") || "Sin más datos")}</p>
+      <div class="rg-inv-n"><div><b>${i.usos || 0}</b><small>abrió la liga</small></div><div><b>${i.a_medias || 0}</b><small>a medias</small></div><div><b>${i.enviados || 0}</b><small>enviados</small></div></div>
+      <p class="rg-liga">${ri("liga")}<span>${LIGA_REG}?i=${esc(i.codigo)}</span></p>
+      ${i.nota ? `<p class="msg">${esc(i.nota)}</p>` : ""}
+      <div class="acciones">${i.activa ? `${tel10(i.telefono).length === 10 ? `<a class="btn btn-yl btn-sm" href="${esc(wa(i.telefono, msjInvitacion(i)))}" target="_blank" rel="noopener"><svg><use href="#i-wa"/></svg>Mandar por WhatsApp</a>` : ""}
+        <button class="btn ${tel10(i.telefono).length === 10 ? "btn-cl" : "btn-yl"} btn-sm" data-accion="rg_inv_msj" data-id="${esc(i.codigo)}">Copiar mensaje</button>
+        <button class="btn btn-cl btn-sm" data-accion="rg_inv_copiar" data-id="${esc(i.codigo)}">Copiar liga</button>` : ""}
+        <button class="btn btn-cl btn-sm" data-accion="rg_inv_activa" data-id="${esc(i.codigo)}">${i.activa ? "Apagar" : "Encender"}</button></div></article>`).join("")}</div>`;
+  }
+  ganchosH.push((h, d) => h + seccion(d, vista.pestana === "registros" ? "" : " oculto"));
+
+  // Fotos de portada: se firman al pintar, en un solo viaje.
+  let PORT = {}, PORT_t = 0, PORT_pidiendo = false;
+  async function portadas() {
+    const imgs = Array.from(document.querySelectorAll("img[data-rg-portada]"));
+    if (!imgs.length) return;
+    const falta = imgs.map((x) => x.dataset.rgPortada).filter((f) => !PORT[f]);
+    if (falta.length && !PORT_pidiendo && Date.now() - PORT_t > 2000) {
+      PORT_pidiendo = true;
+      try { const r = await comando("registro_portadas", { folios: falta.slice(0, 60) }); Object.assign(PORT, r.urls || {}); PORT_t = Date.now(); } catch (e) { /* sin portada se ve el ícono */ }
+      PORT_pidiendo = false;
+    }
+    document.querySelectorAll("img[data-rg-portada]").forEach((x) => { const u = PORT[x.dataset.rgPortada]; if (u && x.getAttribute("src") !== u) x.src = u; });
+  }
+  new MutationObserver(() => { if (document.querySelector("img[data-rg-portada]:not([src])")) queueMicrotask(portadas); }).observe(document.getElementById("contenido"), { childList: true, subtree: true });
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-rg-f]"); if (!b) return;
+    FILTRO.f = b.dataset.rgF; pintar(ultimo);
+  });
+
+  // ---- Expediente del registro ------------------------------------------------------
+  let EXP = null;
+  async function abrir(folio) {
+    montarIconos();
+    const r0 = lista().find((x) => x.folio === folio) || { folio };
+    const fondo = document.createElement("div"); fondo.className = "rg-fondo";
+    fondo.innerHTML = `<div class="rg-exp aparece" role="dialog" aria-modal="true" aria-label="Registro ${esc(folio)}"><div class="rg-x-cab">
+      <button type="button" class="rg-cerrar" data-cerrar aria-label="Cerrar">${ri("xc")}</button>
+      <div><p class="ct-folio"><b><small>Folio</small>${esc(folio)}</b></p><h2>${esc(nombreGrua(r0))}</h2></div></div>
+      <div class="rg-x-cuerpo"><div class="vacio">Abriendo el registro…</div></div></div>`;
+    document.body.appendChild(fondo); document.body.classList.add("rg-sin-scroll");
+    const tecla = (e) => { if (e.key === "Escape") cerrar(); if (e.key === "ArrowRight") mover(1); if (e.key === "ArrowLeft") mover(-1); };
+    const cerrar = () => { fondo.remove(); document.removeEventListener("keydown", tecla); document.body.classList.remove("rg-sin-scroll"); EXP = null; };
+    document.addEventListener("keydown", tecla);
+    fondo.addEventListener("click", (e) => { if (e.target === fondo || e.target.closest("[data-cerrar]")) cerrar(); });
+    let x;
+    try { x = await comando("registro_detalle", { folio }); }
+    catch (e) { fondo.querySelector(".rg-x-cuerpo").innerHTML = `<div class="vacio">${esc(e.message)}</div>`; return; }
+    EXP = { x, r0, i: 0 };
+    fondo.querySelector(".rg-exp").outerHTML = expHtml(x, r0);
+    const ex = fondo.querySelector(".rg-exp");
+    ex.addEventListener("click", async (e) => {
+      const t = e.target.closest("[data-rg-i]"); if (t) { EXP.i = +t.dataset.rgI; pintarFoto(); return; }
+      if (e.target.closest("[data-rg-mov]")) return mover(+e.target.closest("[data-rg-mov]").dataset.rgMov);
+      const c = e.target.closest("[data-rg-copiar]"); if (c) { avisar(await copiar(c.dataset.rgCopiar) ? "Copiado." : "No se pudo copiar."); return; }
+      // Las acciones del panel sólo se enlazan dentro de #contenido: aquí se despachan a mano.
+      const a = e.target.closest("[data-accion]"); if (a && ACCIONES[a.dataset.accion]) { e.preventDefault(); ACCIONES[a.dataset.accion](a.dataset.id, a); }
+    });
+    pintarFoto();
+    function mover(n) { const F = fotosDe(EXP.x); if (!F.length) return; EXP.i = (EXP.i + n + F.length) % F.length; pintarFoto(); }
+  }
+  const fotosDe = (x) => (x.archivos || []).filter((a) => a.tipo === "foto" && a.url);
+  function pintarFoto() {
+    const F = fotosDe(EXP.x), a = F[EXP.i], v = document.querySelector(".rg-visor");
+    if (!v) return;
+    if (!a) { v.innerHTML = `<div class="rg-sin">${ri("camara")}<small>Sin fotos</small></div>`; return; }
+    v.querySelector("img").src = a.url;
+    v.querySelector("[data-rg-pie]").innerHTML = pieFoto(a, EXP.i, F.length);
+    v.querySelector("[data-rg-abrir]").href = a.url;
+    document.querySelectorAll("[data-rg-i]").forEach((b) => b.setAttribute("aria-current", +b.dataset.rgI === EXP.i));
+  }
+  const mapa = (lat, lng) => `https://www.google.com/maps?q=${lat},${lng}`;
+  function pieFoto(a, i, n) {
+    return `<b>${esc(TOMA[a.toma] || a.toma)}</b><span>${i + 1} de ${n}${a.fecha ? " · " + esc(fecha(a.fecha, true)) : ""}</span>
+      ${a.lat && a.lng ? `<a href="${mapa(a.lat, a.lng)}" target="_blank" rel="noopener">${ri("pin")}Dónde se tomó</a>` : ""}${a.oscura ? `<em>${ri("alerta")}Salió oscura</em>` : ""}`;
+  }
+  function expHtml(x, r0) {
+    const d = x.datos || {}, q = d.quien || {}, g = d.grua || {}, c = d.condiciones || {}, doc = d.documentos || {}, p = d.precio || {}, dc = d.declaraciones || {};
+    const F = fotosDe(x), V = (x.archivos || []).filter((a) => a.tipo === "video" && a.url);
+    const tomas = new Set(F.map((a) => a.toma)), faltan = INDISPENSABLES.filter((t) => !tomas.has(t));
+    const r = Object.assign({}, r0, { folio: x.folio, nombre: q.nombre, telefono: q.telefono, empresa: q.empresa, marca: g.marca, modelo: g.modelo, anio: g.anio, tipo: g.tipo, monto: p.monto });
+    const e = x.estado !== "enviado" ? "medias" : rcPorSub()[x.submission_id] ? "recibida" : "revisar", [et, ec] = ESTADO_REG[e];
+    const fila = (k, v) => v ? `<div class="rg-f"><dt>${k}</dt><dd>${v}</dd></div>` : "";
+    const condNo = CONDS.filter(([k]) => c[k] && /tiene|falla|algo|no |parada/i.test(c[k]));
+    const ubic = [g.ciudad, g.estado].filter(Boolean).join(", ");
+    const radar = radarRegistro(x);
+    const acc = [];
+    if (e === "revisar") acc.push(`<button class="btn btn-yl" data-accion="rg_recibir" data-id="${esc(x.folio)}">Recibir unidad</button>`);
+    if (tel10(q.telefono).length === 10) acc.push(`<button class="btn ${e === "revisar" ? "btn-cl" : "btn-yl"}" data-accion="rg_escribir" data-id="${esc(x.folio)}">${ri("avion")}Escribirle</button>`);
+    return `<div class="rg-exp" role="dialog" aria-modal="true" aria-label="Registro ${esc(x.folio)}">
+      <div class="rg-x-cab"><button type="button" class="rg-cerrar" data-cerrar aria-label="Cerrar">${ri("xc")}</button>
+        <div class="rg-x-t"><p class="ct-folio"><b><small>Folio</small>${esc(x.folio)}</b>${x.enviado ? `<span>Enviado el ${esc(fecha(x.enviado, true))}</span>` : `<span>Empezó ${esc(hace(x.creado))}</span>`}</p>
+          <h2>${esc(nombreGrua(r))}</h2><p>${esc([g.tipo, g.capacidad ? g.capacidad + " t" : "", ubic].filter(Boolean).join(" · "))}</p></div>
+        <span class="rg-ch ${ec}">${et}</span></div>
+      <div class="rg-x-cuerpo">
+        <div class="rg-x-izq">
+          <div class="rg-visor">${F.length ? `<img alt="Foto del registro" decoding="async"><button type="button" class="rg-mov rg-mov-a" data-rg-mov="-1" aria-label="Foto anterior">‹</button><button type="button" class="rg-mov rg-mov-s" data-rg-mov="1" aria-label="Foto siguiente">›</button>
+            <div class="rg-pie" data-rg-pie></div><a class="rg-abrir" data-rg-abrir target="_blank" rel="noopener">Abrir completa</a>` : `<div class="rg-sin">${ri("camara")}<small>Sin fotos todavía</small></div>`}</div>
+          ${F.length ? `<div class="rg-miniaturas">${F.map((a, i) => `<button type="button" data-rg-i="${i}" aria-current="${i === 0}" title="${esc(TOMA[a.toma] || a.toma)}"><img src="${esc(a.mini || a.url)}" alt="" loading="lazy"><span>${esc(TOMA[a.toma] || a.toma)}</span>${a.oscura ? `<i>${ri("alerta")}</i>` : ""}</button>`).join("")}</div>` : ""}
+          ${faltan.length ? `<p class="rg-falta">${ri("alerta")}Faltan fotos indispensables: ${faltan.map((t) => TOMA[t]).join(", ")}.</p>` : ""}
+          ${V.length ? `<div class="rg-bloque"><h3>${ri("video")}Videos</h3><div class="rg-videos">${V.map((a) => `<figure><video src="${esc(a.url)}" controls preload="metadata" playsinline></video><figcaption>${esc(TOMA[a.toma] || a.toma)}${a.fecha ? " · " + esc(fecha(a.fecha, true)) : ""}</figcaption></figure>`).join("")}</div></div>` : ""}
+          ${radar}
+        </div>
+        <div class="rg-x-der">
+          <div class="rg-bloque rg-precio"><small>Quiere recibir</small><b>${p.monto ? G.mxn(+p.monto) : "Sin precio todavía"}</b>
+            <span>${p.monto ? (p.negociable ? "Abierto a negociar con base en nuestra evaluación" : "Precio firme") : ""}</span>
+            ${esViejo({ anio: g.anio, seccion: g.seccion }) ? `<p class="rg-op">${ri("reloj2")}Anterior a 2010: va a <b>Oportunidades</b>, como está y sin garantía.</p>` : ""}</div>
+          <div class="rg-bloque"><h3>${ri("invitar")}Quién vende</h3><dl>
+            ${fila("Nombre", esc(q.nombre))}${fila("Es", esc(q.relacion))}${fila("Empresa", esc(q.empresa))}
+            ${fila("WhatsApp", q.telefono ? `<a href="${esc(wa(q.telefono, ""))}" target="_blank" rel="noopener">${esc(telBonito(q.telefono))}</a>` : "")}
+            ${fila("Correo", q.correo ? `<a href="mailto:${esc(q.correo)}">${esc(q.correo)}</a>` : "")}
+            ${fila("Invitación", x.invitacion ? `${esc(x.invitacion.codigo)} · ${esc(x.invitacion.nombre || "")}${x.invitacion.aliado ? " · aliado" : ""}` : "")}</dl></div>
+          <div class="rg-bloque"><h3>${ri("candado")}La grúa</h3><dl>
+            ${fila("Tipo", esc(g.tipo))}${fila("Marca y modelo", esc([g.marca, g.modelo].filter(Boolean).join(" ")))}${fila("Año de la grúa", esc(g.anio))}
+            ${fila("Capacidad", g.capacidad ? esc(g.capacidad) + " t" : "")}${fila("Pluma", g.pluma ? esc(g.pluma) + " m" : "")}
+            ${fila("Horómetro", g.horas ? miles(g.horas) + " h" : "")}${fila("Kilometraje", g.km ? miles(g.km) + " km" : "")}
+            ${fila("Camión", esc([g.camion_marca, g.camion_modelo, g.camion_anio].filter(Boolean).join(" ")))}
+            ${fila("Dónde está", ubic ? `${esc(ubic)}${g.coords ? ` · <a href="${mapa(g.coords.lat, g.coords.lng)}" target="_blank" rel="noopener">ver mapa</a>` : ""}` : "")}</dl></div>
+          <div class="rg-bloque"><h3>${ri("escudo")}Cómo está, según el dueño</h3>
+            <ul class="rg-conds">${CONDS.map(([k, t]) => { const v = c[k] || ""; const mal = /tiene|falla|algo|parada más/i.test(v); const det = c[k + "_det"];
+              return v ? `<li class="${mal ? "mal" : "bien"}">${ri(mal ? "alerta" : "okc")}<span><b>${esc(t)}</b>${esc(v)}${det ? `<small>${esc(det)}</small>` : ""}</span></li>` : ""; }).join("") || `<li class="nada">Aún no lo llena.</li>`}</ul>
+            ${d.compromiso ? `<p class="rg-comp">${ri("okc")}Se compromete a dar mantenimiento antes de la venta.</p>` : ""}
+            ${condNo.length ? `<p class="rg-nota-rev">Declaró ${condNo.length} ${condNo.length === 1 ? "detalle" : "detalles"}: se revisan en sitio antes de que el comprador pague.</p>` : ""}</div>
+          <div class="rg-bloque"><h3>${ri("ticket")}Papeles</h3><dl>${fila("Factura", esc(doc.factura))}${fila("Origen", esc(doc.origen))}${fila("Tarjeta de circulación", esc(doc.tarjeta))}</dl>
+            ${!doc.factura ? `<p class="sin">Aún no lo llena.</p>` : ""}</div>
+          ${d.notas ? `<div class="rg-bloque"><h3>${ri("liga")}Lo que agregó</h3><p class="rg-notas">${esc(d.notas)}</p></div>` : ""}
+          <div class="rg-bloque rg-sello"><h3>${ri("huella")}Autorización de publicación</h3>
+            <ul>${DECL.map(([k, t]) => `<li class="${dc[k] ? "si" : "no"}">${ri(dc[k] ? "okc" : "xc")}${esc(t)}</li>`).join("")}</ul>
+            <p>${x.enviado ? `Aceptada el ${esc(fecha(x.enviado, true))}` : "Aún no la acepta"}${x.ip ? ` · desde ${esc(x.ip)}` : ""}${x.consentimiento ? ` · aviso de privacidad del ${esc(x.consentimiento.aviso)} · novedades: ${x.consentimiento.decision === "granted" ? "sí" : "no"}` : ""}.</p>
+            <small>Autorización de Publicación y No Elusión 1.0 · sin exclusividad · vigencia 12 meses.</small></div>
+        </div>
+      </div>
+      ${acc.length ? `<div class="rg-x-pie">${acc.join("")}</div>` : ""}</div>`;
+  }
+
+  // ---- Recibir desde el registro: todo prellenado -----------------------------------
+  async function recibir(folio) {
+    let x;
+    try { x = await comando("registro_detalle", { folio }); } catch (e) { return avisar(e.message); }
+    const d = x.datos || {}, q = d.quien || {}, g = d.grua || {}, p = d.precio || {};
+    const aliado = (x.invitacion && x.invitacion.aliado) || q.programa === "aliado";
+    const nota = [`Registro ${x.folio}${x.invitacion ? " · invitación " + x.invitacion.codigo : ""}.`, d.resumen_condiciones ? "Condiciones: " + d.resumen_condiciones : "",
+      d.resumen_documentos ? "Documentos: " + d.resumen_documentos : "", p.negociable ? "Abierto a negociar." : "Precio firme.",
+      d.compromiso ? "Compromiso de mantenimiento antes de la venta." : "", g.camion_marca ? `Camión: ${[g.camion_marca, g.camion_modelo, g.camion_anio].filter(Boolean).join(" ")}.` : "",
+      g.km ? `Kilometraje: ${miles(g.km)} km.` : "", d.notas ? "Notas del dueño: " + d.notas : ""].filter(Boolean).join("\n");
+    hoja({ titulo: "Recibir unidad del registro", nota: `Todo viene del registro ${esc(x.folio)}: revísalo y confírmalo. Las fotos del registro quedan ligadas.`,
+      campos: [{ nombre: "p_origen", etiqueta: "Origen", tipo: "opciones", requerido: true, valor: aliado ? "renueva" : "abierto", opciones: [
+          { v: "abierto", t: "Mercado abierto", d: "Un vendedor que ya la tenía a la venta. Margen de referencia 25 %." },
+          { v: "renueva", t: "Programa Renueva", d: "Un aliado de Marín Grúas. Margen de referencia 15 %, sin captación." }] },
+        { nombre: "p_canal", etiqueta: "Llegó por", tipo: "select", requerido: true, valor: "formulario", opciones: Object.entries(CANAL_RC).map(([v, t]) => ({ v, t })) },
+        { nombre: "p_familia", etiqueta: "Tipo de grúa", tipo: "select", requerido: true, valor: FAM_DE_TIPO[g.tipo] || "", vacio: "Elige el tipo", opciones: Object.entries(FAMILIA).map(([v, t]) => ({ v, t })) },
+        { nombre: "p_marca", etiqueta: "Marca", requerido: true, valor: g.marca || "" }, { nombre: "p_modelo", etiqueta: "Modelo", requerido: true, valor: g.modelo || "" },
+        { nombre: "p_anio", etiqueta: "Año", tipo: "tel", requerido: true, valor: g.anio || "" }, { nombre: "p_capacidad_t", etiqueta: "Capacidad (toneladas)", tipo: "tel", valor: g.capacidad || "" },
+        { nombre: "p_horometro", etiqueta: "Horómetro (horas)", tipo: "tel", valor: g.horas || "" },
+        { nombre: "p_ciudad", etiqueta: "Ciudad donde está", requerido: true, valor: g.ciudad || "" },
+        { nombre: "p_estado", etiqueta: "Estado", tipo: "select", valor: g.estado || "", vacio: "Elige el estado", opciones: ESTADOS_MX.map((e) => ({ v: e, t: e })) },
+        { nombre: "p_vendedor_nombre", etiqueta: "Quién vende", requerido: true, valor: q.nombre || "" },
+        { nombre: "p_vendedor_telefono", etiqueta: "Su WhatsApp (10 dígitos)", tipo: "tel", requerido: true, valor: tel10(q.telefono) },
+        { nombre: "p_vendedor_empresa", etiqueta: "Empresa", valor: q.empresa || "" },
+        { nombre: "p_neto_pedido", etiqueta: "Neto que pide, sin IVA", tipo: "dinero", valor: p.monto ? +p.monto : "" },
+        { nombre: "p_nota", etiqueta: "Nota", tipo: "texto_largo", valor: nota }],
+      boton: "Recibir unidad", enviar: async (v, k) => {
+        const r = await comando("recibir_unidad", { ...v, p_estado: v.p_estado || null, p_submission_id: x.submission_id || null,
+          p_anio: numero(v.p_anio), p_capacidad_t: v.p_capacidad_t == null ? null : numero(v.p_capacidad_t), p_horometro: v.p_horometro == null ? null : numero(v.p_horometro) }, k);
+        document.querySelectorAll(".rg-fondo").forEach((f) => f.remove()); document.body.classList.remove("rg-sin-scroll");
+        vista.pestana = "recepcion"; vista.elegida = true;
+        return `Recibida como ${r.folio}. Ahora revísala punto por punto y corre el Radar.`; } });
+  }
+
+  // ---- Invitar ------------------------------------------------------------------
+  function invitar() {
+    hoja({ titulo: "Invitar a registrar su grúa", nota: "Crea su liga con sus datos ya puestos. Él sólo toma las fotos y pone su precio. Cada invitación lleva su código para saber quién registró.",
+      campos: [{ nombre: "p_nombre", etiqueta: "Nombre", requerido: true }, { nombre: "p_telefono", etiqueta: "Su WhatsApp (10 dígitos)", tipo: "tel" },
+        { nombre: "p_empresa", etiqueta: "Empresa" }, { nombre: "p_ciudad", etiqueta: "Ciudad" },
+        { nombre: "p_estado", etiqueta: "Estado", tipo: "select", vacio: "Elige el estado", opciones: ESTADOS_MX.map((e) => ({ v: e, t: e })) },
+        { nombre: "p_aliado", etiqueta: "Es aliado de Marín Grúas", tipo: "sino", valor: true, si: "Sí, aliado", no: "No, vendedor" },
+        { nombre: "p_nota", etiqueta: "Nota interna", tipo: "texto_largo" }],
+      boton: "Crear invitación", enviar: async (v, k) => {
+        const r = await comando("registro_invitacion_crear", { ...v, p_estado: v.p_estado || null }, k);
+        FILTRO.f = "invitaciones"; vista.pestana = "registros"; vista.elegida = true;
+        const i = { codigo: r.codigo, nombre: v.p_nombre, telefono: v.p_telefono, aliado: v.p_aliado };
+        setTimeout(() => mensajes(v.p_nombre, v.p_telefono, [["Invitación con su liga", msjInvitacion(i)]],
+          { titulo: "Invitación lista", nota: `Su liga es ${LIGA_REG}?i=${r.codigo}. Manda el mensaje y, enseguida, la hoja Programa Renueva.` }), 400);
+        return `Invitación ${r.codigo} creada.`; } });
+  }
+
+  Object.assign(ACCIONES, {
+    rg_ver: (folio) => abrir(folio),
+    rg_recibir: (folio) => recibir(folio),
+    rg_invitar: () => invitar(),
+    rg_liga: async () => avisar(await copiar("https://" + LIGA_REG) ? "Liga copiada: " + LIGA_REG : "No se pudo copiar."),
+    rg_escribir: (folio) => {
+      const r = lista().find((x) => x.folio === folio) || {};
+      const L = r.estado === "enviado" ? [["Recibimos tu registro", msjRecibido(r)]] : [["Terminar su registro", msjMedias(r)]];
+      mensajes(r.nombre, r.telefono, L, { titulo: `Escribirle a ${primerNombre(r.nombre) || "quien registró"}` });
+    },
+    rg_inv_copiar: async (cod) => avisar(await copiar(`https://${LIGA_REG}?i=${cod}`) ? "Liga copiada." : "No se pudo copiar."),
+    rg_inv_msj: (cod) => { const i = invs().find((x) => x.codigo === cod) || {}; mensajes(i.nombre, i.telefono, [["Invitación con su liga", msjInvitacion(i)]], { titulo: "Invitación" }); },
+    rg_inv_activa: async (cod, el) => { const i = invs().find((x) => x.codigo === cod) || {}; if (el) el.disabled = true;
+      try { await comando("registro_invitacion_activa", { p_codigo: cod, p_activa: !i.activa }, llaveNueva()); avisar(i.activa ? "Invitación apagada: la liga ya no trae sus datos." : "Invitación encendida."); await cargar(); }
+      catch (e) { avisar(e.message); if (el) el.disabled = false; } },
+  });
+  // «Recibir unidad» desde la Bandeja o desde Hoy: si la solicitud viene de un registro, se recibe con todo prellenado.
+  const recibir0 = ACCIONES.recibir;
+  ACCIONES.recibir = (subId, el) => { const r = subId && regDeSub(subId); return r ? recibir(r.folio) : recibir0(subId, el); };
+  // En la Bandeja, la solicitud que viene de un registro abre su expediente.
+  ganchosH.push((h) => h.replace(/<article class="tarjeta aparece( apagada)?" data-key="([0-9a-f-]{36})"/g, (m, ap, id) => {
+    const r = regDeSub(id); return r ? m.replace('data-key="', `data-rg="${esc(r.folio)}" data-key="`) : m; })
+    .replace(/(<article class="tarjeta aparece(?: apagada)?" data-rg="([^"]+)"[\s\S]*?<div class="acciones">)/g, `$1<button class="btn btn-cl btn-sm" data-accion="rg_ver" data-id="$2">Ver registro $2</button>`));
+
+  // =================================================================================
+  // Radar de precios v2
+  // =================================================================================
+  const AJ = { anio: 0.04, horas: 0.015, cap: 0.6, cierre: 0.95, rapida: 0.93, prima: 1.08 };
+  const FUENTES = ["Mercado Libre", "Marketplace", "Machinery Trader", "Ritchie Bros.", "IronPlanet", "Distribuidor", "Otro sitio", "Un conocido"];
+  const tc = () => +(datosP().ajustes || {}).tipo_cambio || 18;
+  function comparables(s, d) {
+    const cap = +s.capacidad || 0, refs = d.referencias || [], un = d.unidades || [];
+    return refs.map((r) => {
+      const o = r.asset_id === s.id ? null : un.find((x) => x.id === r.asset_id);
+      if (r.asset_id !== s.id) {
+        if (!o || o.familia !== s.familia) return null;
+        const rc = +r.capacidad_t || +o.capacidad_t || 0;
+        if (cap && rc && Math.abs(rc - cap) / cap > 0.35) return null;
+      }
+      return Object.assign({}, r, { _propia: r.asset_id === s.id, _cap: +r.capacidad_t || (o ? +o.capacidad_t : cap) || 0 });
+    }).filter(Boolean);
+  }
+  function ajustar(s, r) {
+    const aj = []; let p = +r.precio;
+    const sa = +s.anio, ra = +r.anio;
+    if (sa && ra && sa !== ra) { const f = Math.min(1.35, Math.max(0.7, Math.pow(1 + AJ.anio, sa - ra))); p *= f; aj.push(["Año", `${ra} → ${sa}`, f]); }
+    const sh = +s.horas, rh = +r.horometro;
+    if (sh && rh && Math.abs(sh - rh) >= 300) { const f = Math.min(1.2, Math.max(0.8, 1 - (sh - rh) / 1000 * AJ.horas)); p *= f; aj.push(["Horómetro", `${miles(rh)} → ${miles(sh)} h`, f]); }
+    const sc = +s.capacidad, rc = +r._cap;
+    if (sc && rc && Math.abs(sc - rc) / sc >= 0.05) { const f = Math.min(1.4, Math.max(0.7, Math.pow(sc / rc, AJ.cap))); p *= f; aj.push(["Capacidad", `${rc} → ${sc} t`, f]); }
+    const dias = (Date.now() - new Date(r.fecha_anuncio || r.fecha)) / 864e5;
+    let w = r._propia ? 1 : 0.7;
+    if (s.marca && r.marca && r.marca.toLowerCase() === String(s.marca).toLowerCase()) w += 0.2;
+    if (s.modelo && r.modelo && r.modelo.toLowerCase().replace(/\W/g, "") === String(s.modelo).toLowerCase().replace(/\W/g, "")) w += 0.3;
+    if (dias > 180) w *= 0.6;
+    return { p, aj, w, dias };
+  }
+  const cuantil = (xs, q) => { if (!xs.length) return 0; const i = (xs.length - 1) * q, lo = Math.floor(i), hi = Math.ceil(i); return xs[lo] + (xs[hi] - xs[lo]) * (i - lo); };
+  function medianaP(pares) {
+    const xs = pares.slice().sort((a, b) => a.p - b.p), tot = xs.reduce((a, x) => a + x.w, 0); let ac = 0;
+    for (const x of xs) { ac += x.w; if (ac >= tot / 2) return x.p; }
+    return xs.length ? xs[xs.length - 1].p : 0;
+  }
+  function calcular(s, d) {
+    const C = comparables(s, d).map((r) => Object.assign(r, ajustar(s, r)));
+    if (!C.length) return { n: 0, C };
+    const ps = C.map((r) => r.p).sort((a, b) => a - b), q1 = cuantil(ps, 0.25), q3 = cuantil(ps, 0.75), iqr = q3 - q1, md = cuantil(ps, 0.5);
+    // Fuera de rango: lejos de la caja intercuartil Y a más de 25 % de la mediana (un grupo apretado no tira anuncios buenos).
+    C.forEach((r) => { r.fuera = (C.length >= 4 && (r.p < q1 - 1.5 * iqr || r.p > q3 + 1.5 * iqr) && Math.abs(r.p / md - 1) > 0.25) || r.p < md * 0.35 || r.p > md * 2.8; });
+    const B = C.filter((r) => !r.fuera), bs = B.map((r) => r.p).sort((a, b) => a - b);
+    if (!B.length) return { n: 0, C };
+    const med = medianaP(B), p25 = cuantil(bs, 0.25), p75 = cuantil(bs, 0.75);
+    let anuncio = med * AJ.prima; if (B.length >= 3) anuncio = Math.min(anuncio, p75 * 1.05);
+    const red = (x) => Math.round(x / 10000) * 10000;
+    const disp = med ? (p75 - p25) / med : 1;
+    const conf = B.length >= 5 && disp < 0.25 ? "alta" : B.length >= 3 ? "media" : "baja";
+    return { n: B.length, C, med, p25: red(p25), p75: red(p75), min: bs[0], max: bs[bs.length - 1], anuncio: red(anuncio), mercado: red(med * AJ.cierre), rapida: red(p25 * AJ.rapida), conf, disp,
+      otras: B.filter((r) => !r._propia).length };
+  }
+  // Compatibilidad: el resto del panel sigue usando mercadoDe(u, d).
+  mercadoDe = function (u, d) {
+    const r = rcDe(u.id), R = calcular({ id: u.id, familia: u.familia, capacidad: +u.capacidad_t || 0, anio: +u.anio || +r.anio || 0, horas: +u.horometro || 0, marca: r.marca || u.marca, modelo: r.modelo || u.modelo }, d);
+    return R.n ? { n: R.n, med: R.med, p25: R.p25, p75: R.p75, sug: R.anuncio, otras: R.otras, R } : null;
+  };
+  function netoQueCabe(lista0, origen, d) {
+    const po = d.politica || {}, ref = (origen === "renueva" ? +po.ref_renueva || 15 : +po.ref_abierto || 25) / 100;
+    const piso = Math.max(lista0 * (+po.min_pct || 10) / 100, +po.min_mxn || 150000);
+    const sug = Math.round(lista0 / (1 + ref) / 5000) * 5000, max = Math.floor((lista0 - piso) / 5000) * 5000;
+    return { sug: Math.min(sug, max), max, ref, piso };
+  }
+  // Nuestro precio se compara con el precio de anuncio (anuncio contra anuncio, con revisión y garantía incluidas).
+  // «Buen precio» si queda en el valor de cierre o abajo; «Precio de mercado» si no pasa del anuncio sugerido + 3 %.
+  function etiquetaDe(precio, R) {
+    if (!precio || !R || R.n < 3 || R.conf === "baja") return null;
+    if (precio <= R.mercado) return "buen_precio";
+    if (precio <= R.anuncio * 1.03) return "precio_mercado";
+    return null;
+  }
+  const posicion = (precio, R) => precio ? Math.round((precio / R.anuncio - 1) * 100) : null;
+  const ETQ = { buen_precio: "Buen precio", precio_mercado: "Precio de mercado" };
+  function franja(R, marcas) {
+    const xs = R.C.filter((r) => !r.fuera).map((r) => r.p).concat(marcas.map((m) => m[1]).filter(Boolean)), lo = Math.min(...xs) * 0.94, hi = Math.max(...xs) * 1.06;
+    const pos = (v) => Math.min(100, Math.max(0, (v - lo) / (hi - lo) * 100)).toFixed(2);
+    return `<div class="rdr-franja" role="img" aria-label="Comparables ajustados entre ${G.mxn(R.min)} y ${G.mxn(R.max)}">
+      <div class="rdr-eje"><i class="rdr-rango" style="left:${pos(R.p25)}%;width:${(pos(R.p75) - pos(R.p25)).toFixed(2)}%"></i>
+        ${R.C.map((r) => `<b class="rdr-pt${r.fuera ? " fuera" : ""}${r._propia ? " propia" : ""}" style="left:${pos(r.p)}%" title="${esc(r.fuente)}: ${G.mxn(r.p)} ajustado${r.fuera ? " (fuera de rango, no cuenta)" : ""}"></b>`).join("")}
+        ${marcas.filter((m) => m[1]).map(([t, v, c]) => `<em class="rdr-m ${c}" style="left:${pos(v)}%"><span>${t}</span></em>`).join("")}</div>
+      <div class="rdr-esc"><span>${mxnCorto(lo)}</span><span>${mxnCorto(hi)}</span></div></div>`;
+  }
+  function tablaComp(R, quitar) {
+    return `<div class="rdr-tabla">${R.C.slice().sort((a, b) => a.p - b.p).map((r) => {
+      const dias = Math.round(r.dias), orig = r.moneda === "USD" && r.precio_original ? `US$${miles(r.precio_original)} · ` : "";
+      return `<div class="rdr-fila${r.fuera ? " fuera" : ""}"><div class="rdr-c1"><b>${esc(r.descripcion || [r.marca, r.modelo].filter(Boolean).join(" ") || r.fuente)}</b>
+          <span>${esc([r.fuente, r.anio, r.horometro ? miles(r.horometro) + " h" : "", r._cap ? r._cap + " t" : "", r.ciudad].filter(Boolean).join(" · "))}</span>
+          <small>${r.fecha_anuncio ? "Anuncio del " + esc(fecha(r.fecha_anuncio)) : "Visto el " + esc(fecha(r.fecha))}${dias > 120 ? " · viejo" : ""}${r._propia ? "" : " · de otra grúa parecida"}${r.firma ? " · " + esc(r.firma) : ""}</small></div>
+        <div class="rdr-c2"><span>Anuncio ${orig}${G.mxn(+r.precio)}</span>${r.aj.length ? `<small>${r.aj.map(([t, x, f]) => `${t} ${f >= 1 ? "+" : "−"}${Math.abs(Math.round((f - 1) * 100))} %`).join(" · ")}</small>` : `<small>sin ajuste</small>`}
+          <b>${G.mxn(Math.round(r.p / 1000) * 1000)}</b>${r.fuera ? `<em>fuera de rango, no cuenta</em>` : ""}</div>
+        <div class="rdr-c3">${r.liga ? `<a class="btn btn-cl btn-sm" href="${esc(r.liga)}" target="_blank" rel="noopener">Ver</a>` : ""}${quitar && r._propia ? `<button class="btn btn-cl btn-sm" data-accion="ref_quitar" data-id="${r.id}">Quitar</button>` : ""}</div></div>`; }).join("")}</div>`;
+  }
+  function argumentos(u, R, precio, neto) {
+    const nombre = (u.marca && u.modelo ? [u.marca, u.modelo, u.anio].filter(Boolean).join(" ") : u.nombre) || "grúa";
+    const pos = posicion(precio, R);
+    const comp = `Este precio lo comparamos con ${R.n} ${R.n === 1 ? "grúa parecida" : "grúas parecidas"} a la venta (entre ${G.mxn(R.p25)} y ${G.mxn(R.p75)}, ajustadas por año, horas y capacidad).`;
+    const comprador = `La *${nombre}* está ${pos == null ? "en precio de mercado" : precio <= R.mercado ? `*${Math.abs(pos)} % abajo* de lo que se anuncian las parecidas` : pos <= 3 ? "*en precio de mercado*" : "con un precio que incluye todo el respaldo"}. ${comp}\n\n`
+      + `Además incluye lo que un anuncio no te da: *revisión en sitio de 62 puntos antes de que pagues*, papeles verificados y *30 días de garantía* en motor, transmisión e hidráulico.`;
+    const vendedor = neto ? `Revisamos el mercado de tu *${nombre}*: grúas parecidas se están anunciando entre *${G.mxn(R.p25)} y ${G.mxn(R.p75)}*, y suelen cerrarse cerca de *${G.mxn(R.mercado)}*.\n\n`
+      + `Para que se venda en semanas y no en meses, te proponemos un *neto para ti de ${G.mxn(neto)}*. Ese neto es tuyo y no baja sin tu firma.` : "";
+    return { comprador, vendedor };
+  }
+  function cajaRadar(u, id) {
+    if (!u || u.publicacion === "sold") return "";
+    montarIconos();
+    const d = datosP(), r = rcDe(id), s = { id, familia: u.familia, capacidad: +u.capacidad_t || 0, anio: +u.anio || +r.anio || 0, horas: +u.horometro || 0, marca: r.marca || u.marca, modelo: r.modelo || u.modelo };
+    const R = calcular(s, d), precio = +(u.precio_lista || (r.en_sitio || {}).precio) || 0, pub = (d.radar_publico || {})[id];
+    const head = `<div class="rdr aparece" data-radar="${id}"><div class="rdr-cab"><div><p class="rdr-k">${ri("radar")}Radar de precios</p>
+        <h4>${R.n ? `${R.n} ${R.n === 1 ? "comparable" : "comparables"} · confianza ${R.conf}` : "Sin comparables todavía"}</h4></div>
+        <button class="btn btn-yl btn-sm" data-accion="rd_agregar" data-id="${id}">${ri("radar")}Agregar comparable</button></div>`;
+    if (!R.n) return `${head}<div class="rdr-vacio"><p>Anota 3 o más anuncios de grúas parecidas (Mercado Libre, Machinery Trader, distribuidores). El Radar los ajusta por año, horas y capacidad, quita los que no cuadran y te da tres precios: <b>anuncio</b>, <b>mercado</b> y <b>salida rápida</b>.</p>
+      ${R.C.length ? tablaComp(R, true) : ""}</div></div>`;
+    const origen = r.origen || "abierto", net = netoQueCabe(precio || R.anuncio, origen, d), etq = etiquetaDe(precio, R);
+    const pedido = +(r.neto_pedido || 0), arg = argumentos({ marca: r.marca || u.marca, modelo: r.modelo || u.modelo, anio: s.anio, nombre: u.nombre || r.nombre }, R, precio, net.sug);
+    const pos = posicion(precio, R);
+    const veredicto = pos == null ? "" : precio <= R.mercado ? `<span class="rdr-v ok">Buen precio: ${Math.abs(pos)} % abajo del anuncio sugerido</span>` : pos <= 3 ? `<span class="rdr-v ok">En precio de mercado</span>` : `<span class="rdr-v alto">${pos} % arriba del anuncio sugerido</span>`;
+    return `${head}
+      <div class="rdr-tres"><div class="rdr-t rdr-t-a"><small>Precio de anuncio</small><b>${G.mxn(R.anuncio)}</b><span>Mediana ajustada + 8 % por revisión, papeles y garantía</span></div>
+        <div class="rdr-t rdr-t-m"><small>Valor de mercado</small><b>${G.mxn(R.mercado)}</b><span>Lo que se cierra: los anuncios bajan cerca de 5 % al negociar</span></div>
+        <div class="rdr-t rdr-t-r"><small>Salida rápida</small><b>${G.mxn(R.rapida)}</b><span>Para venderla en unas semanas: cuartil bajo menos 7 %</span></div></div>
+      ${franja(R, [["Nuestro", precio, "nuestro"], ["Mercado", R.mercado, "mercado"]])}
+      <div class="rdr-cifras">${precio ? `<div><small>Nuestro precio</small><b>${G.mxn(precio)}</b>${veredicto}</div>` : ""}
+        <div><small>Neto que cabe (${origen === "renueva" ? "Renueva" : "mercado abierto"})</small><b>${G.mxn(net.sug)}</b><span>máximo ${G.mxn(net.max)} para cumplir el piso</span></div>
+        ${pedido ? `<div><small>Neto que pide</small><b>${G.mxn(pedido)}</b>${pedido > net.max ? `<span class="rdr-v alto">Arriba de lo que cabe: usa el mensaje 3b</span>` : `<span class="rdr-v ok">Cabe</span>`}</div>` : ""}</div>
+      <div class="rdr-pub"><div>${ri("estrella")}<span><b>Etiqueta en el sitio:</b> ${pub ? `«${ETQ[pub.etiqueta]}» desde ${esc(fecha(pub.actualizado))}` : "ninguna"}${etq && (!pub || pub.etiqueta !== etq) ? `. El Radar sugiere «${ETQ[etq]}».` : !etq && !pub ? ". Se publica sólo si nuestro precio queda en el anuncio sugerido o abajo, con 3 o más comparables." : "."}</span></div>
+        <div class="rdr-pub-b">${etq && (!pub || pub.etiqueta !== etq) ? `<button class="btn btn-yl btn-sm" data-accion="rd_publicar" data-id="${id}" data-etq="${etq}">Publicar «${ETQ[etq]}»</button>` : ""}${pub ? `<button class="btn btn-cl btn-sm" data-accion="rd_publicar" data-id="${id}" data-etq="">Quitar etiqueta</button>` : ""}</div></div>
+      <details class="rdr-det"><summary>Comparables y ajustes <span>${R.C.length}</span></summary>${tablaComp(R, true)}
+        <p class="rdr-como">Cada anuncio se lleva a esta grúa: año ±4 % por año, horómetro ±1.5 % por cada 1,000 h (tope 20 %), capacidad con exponente 0.6. Si hay 4 o más, se quitan los que caen fuera de 1.5 veces el rango intercuartil. Los anuncios de otras grúas parecidas pesan menos; los de la misma marca y modelo, más; los de más de 6 meses, menos.</p></details>
+      <div class="rdr-args"><div><b>${ri("mano")}Para el comprador</b><pre>${esc(arg.comprador)}</pre><button type="button" class="btn btn-cl btn-sm" data-rd-copiar="c">Copiar</button></div>
+        <div><b>${ri("oferta")}Para el vendedor</b><pre>${esc(arg.vendedor)}</pre><button type="button" class="btn btn-cl btn-sm" data-rd-copiar="v">Copiar</button></div></div></div>`;
+  }
+  cajaReferencias = cajaRadar;
+  document.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-rd-copiar]"); if (!b) return;
+    const pre = b.parentElement.querySelector("pre"); avisar(await copiar(pre.textContent) ? "Copiado." : "No se pudo copiar.");
+  });
+  // Radar rápido del registro: compara contra las referencias de grúas parecidas del inventario.
+  function radarRegistro(x) {
+    const g = (x.datos || {}).grua || {}, p = (x.datos || {}).precio || {}, d = datosP();
+    const s = { id: null, familia: FAM_DE_TIPO[g.tipo], capacidad: +g.capacidad || 0, anio: +g.anio || 0, horas: +g.horas || 0, marca: g.marca, modelo: g.modelo };
+    if (!s.familia) return "";
+    const R = calcular(s, d), pedido = +p.monto || 0, aliado = ((x.invitacion || {}).aliado) || ((x.datos || {}).quien || {}).programa === "aliado";
+    if (!R.n) return `<div class="rg-bloque rdr-mini"><h3>${ri("radar")}Radar de precios</h3><p class="sin">Aún no hay comparables de ${esc(g.tipo || "este tipo")}${g.capacidad ? " de " + esc(g.capacidad) + " t" : ""}. Recíbela y anota anuncios parecidos en su expediente: el Radar te da el neto para el mensaje 3.</p></div>`;
+    const net = netoQueCabe(R.anuncio, aliado ? "renueva" : "abierto", d), cabe = pedido && pedido <= net.max;
+    const nombre = [g.marca, g.modelo, g.anio].filter(Boolean).join(" ");
+    const q = (x.datos || {}).quien || {};
+    const m3 = `${primerNombre(q.nombre)}, ya revisamos tu *${nombre}* (folio ${x.folio}). ¡Gracias por registrarla!\n\nGrúas como la tuya se están vendiendo entre *${G.mxn(R.p25)} y ${G.mxn(R.p75)}*. Con su estado y sus fotos, te proponemos un *neto para ti de ${G.mxn(cabe ? pedido : net.sug)}*.\n\nEse neto es tuyo y no baja sin tu firma. Si lo ves bien, la publicamos esta semana. ¿Le damos?`;
+    const m3b = `${primerNombre(q.nombre)}, gracias por registrar tu *${nombre}*.\n\nRevisamos el mercado: grúas parecidas se están vendiendo entre *${G.mxn(R.p25)} y ${G.mxn(R.p75)}*. Con *${G.mxn(pedido)}* quedaría arriba de todas y tardaría en venderse.\n\nTe propongo un *neto para ti de ${G.mxn(net.sug)}*: así sale a un precio que sí se mueve y te llegan compradores serios. ¿Cómo lo ves?`;
+    return `<div class="rg-bloque rdr-mini"><h3>${ri("radar")}Radar de precios <span>${R.n} comparables · confianza ${R.conf}</span></h3>
+      <div class="rdr-tres rdr-tres-mini"><div class="rdr-t rdr-t-a"><small>Anuncio</small><b>${mxnCorto(R.anuncio)}</b></div><div class="rdr-t rdr-t-m"><small>Mercado</small><b>${mxnCorto(R.mercado)}</b></div><div class="rdr-t rdr-t-r"><small>Salida rápida</small><b>${mxnCorto(R.rapida)}</b></div></div>
+      <p class="rdr-dice">${pedido ? (cabe ? `${ri("okc")}Lo que pide (${G.mxn(pedido)}) <b>cabe</b>: el neto máximo con este mercado es ${G.mxn(net.max)}. Manda el mensaje 3.` : `${ri("alerta")}Lo que pide (${G.mxn(pedido)}) queda <b>arriba</b> del neto que cabe (${G.mxn(net.max)}). Manda el mensaje 3b con ${G.mxn(net.sug)}.`) : "Aún no pone su precio."}</p>
+      ${pedido ? `<div class="rdr-args"><div><b>${cabe ? "Mensaje 3 · su neto" : "Mensaje 3b · precio arriba del mercado"}</b><pre>${esc(cabe ? m3 : m3b)}</pre>
+        <div class="acciones">${tel10(q.telefono).length === 10 ? `<a class="btn btn-yl btn-sm" href="${esc(wa(q.telefono, cabe ? m3 : m3b))}" target="_blank" rel="noopener"><svg><use href="#i-wa"/></svg>Mandar</a>` : ""}<button type="button" class="btn btn-cl btn-sm" data-rd-copiar="m">Copiar</button></div></div></div>` : ""}</div>`;
+  }
+
+  function agregarComparable(id) {
+    const u = (datosP().unidades || []).find((x) => x.id === id) || {}, r = rcDe(id);
+    hoja({ titulo: "Agregar comparable", nota: "Un anuncio de una grúa parecida. Entre más datos, mejor lo ajusta el Radar.",
+      campos: [{ nombre: "p_fuente", etiqueta: "Dónde está anunciada", tipo: "select", requerido: true, valor: "Mercado Libre", opciones: FUENTES.map((t) => ({ v: t, t })) },
+        { nombre: "p_liga", etiqueta: "Liga del anuncio", ayuda: "Para volver a verlo y para que el argumento tenga respaldo." },
+        { nombre: "moneda", etiqueta: "Moneda del anuncio", tipo: "sino", valor: true, si: "Pesos", no: "Dólares" },
+        { nombre: "p_precio", etiqueta: "Precio que piden", tipo: "dinero", requerido: true, ayuda: `Si está en dólares se convierte a ${tc()} pesos por dólar (cámbialo en Ajustes › tipo_cambio).` },
+        { nombre: "p_marca", etiqueta: "Marca", valor: r.marca || u.marca || "" }, { nombre: "p_modelo", etiqueta: "Modelo" },
+        { nombre: "p_anio", etiqueta: "Año", tipo: "tel" }, { nombre: "p_capacidad_t", etiqueta: "Capacidad (toneladas)", tipo: "tel", valor: u.capacidad_t || "" },
+        { nombre: "p_horometro", etiqueta: "Horómetro", tipo: "tel" }, { nombre: "p_ciudad", etiqueta: "Ciudad" },
+        { nombre: "p_fecha_anuncio", etiqueta: "Fecha del anuncio", tipo: "fecha", ayuda: "Si no la dice, déjala vacía: se toma la de hoy." },
+        { nombre: "p_descripcion", etiqueta: "Descripción corta" }],
+      boton: "Guardar comparable", enviar: async (v, k) => {
+        const usd = v.moneda === false, pr = +v.p_precio;
+        await comando("referencia_agregar", { p_asset_id: id, p_fuente: v.p_fuente, p_liga: v.p_liga, p_precio: usd ? Math.round(pr * tc()) : pr,
+          p_moneda: usd ? "USD" : "MXN", p_precio_original: usd ? pr : null, p_marca: v.p_marca, p_modelo: v.p_modelo,
+          p_anio: +v.p_anio || null, p_capacidad_t: +String(v.p_capacidad_t || "").replace(/[^0-9.]/g, "") || null,
+          p_horometro: +String(v.p_horometro || "").replace(/\D/g, "") || null, p_ciudad: v.p_ciudad, p_fecha_anuncio: v.p_fecha_anuncio || null,
+          p_descripcion: v.p_descripcion, p_firma: firma() }, k);
+        return "Comparable guardado. El Radar ya lo cuenta."; } });
+  }
+  Object.assign(ACCIONES, {
+    rd_agregar: (id) => agregarComparable(id),
+    ref_agregar: (id) => agregarComparable(id),
+    rd_publicar: async (id, el) => {
+      const d = datosP(), u = (d.unidades || []).find((x) => x.id === id) || {}, r = rcDe(id), etq = el ? el.dataset.etq : "";
+      const R = calcular({ id, familia: u.familia, capacidad: +u.capacidad_t || 0, anio: +u.anio || +r.anio || 0, horas: +u.horometro || 0, marca: r.marca, modelo: r.modelo }, d);
+      if (el) el.disabled = true;
+      try { await comando("radar_guardar", { p_asset_id: id, p_etiqueta: etq || null, p_mercado: R.mercado || null, p_n: R.n || 0,
+          p_detalle: { anuncio: R.anuncio, mercado: R.mercado, rapida: R.rapida, p25: R.p25, p75: R.p75, conf: R.conf } }, llaveNueva());
+        avisar(etq ? `Etiqueta «${ETQ[etq]}» publicada: el sitio la muestra en su ficha.` : "Etiqueta quitada."); await cargar(); }
+      catch (e) { avisar(e.message); if (el) el.disabled = false; }
+    },
+  });
+
+  // Desde un aviso: gruaxpert.com.mx/panel/#registros
+  const pintar1 = pintar;
+  let prim = true;
+  pintar = function (p) {
+    if (prim && p && p.perfil === "interno" && /^#registros/.test(location.hash)) { prim = false; vista.pestana = "registros"; vista.elegida = true; history.replaceState(null, "", location.pathname + location.search); }
+    return pintar1(p);
+  };
+  window.GXRadar = { calcular, netoQueCabe, etiquetaDe };
+})();
+// GX_REG_FIN
+
 // Si la liga se abre en una pestaña donde el panel ya estaba abierto, sólo
 // cambia el #: se recarga para leer el código.
 addEventListener("hashchange", () => { if (/recuperar=/.test(location.hash)) location.reload(); });

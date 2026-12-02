@@ -620,7 +620,7 @@ function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return
 var tGuardar=null,pasoGuardado=1;
 function guardarPronto(){lsSet();if(!S.id)return;clearTimeout(tGuardar);tGuardar=setTimeout(guardarYa,1200)}
 function guardarYa(){if(!S.id)return Promise.resolve();completarDatos();
- return api("guardar",{datos:S.datos,archivos:archivosListos()}).then(function(r){if(r&&r.ok){var g=$("#guardado");g.hidden=false}}).catch(function(){})}
+ return api("guardar",{datos:Object.assign({},S.datos,{_paso:PASOS[S.paso]||""}),archivos:archivosListos()}).then(function(r){if(r&&r.ok){var g=$("#guardado");g.hidden=false}}).catch(function(){})}
 function archivosListos(){return S.archivos.filter(function(a){return a.ruta}).map(function(a){return{toma:a.toma,tipo:a.tipo,ruta:a.ruta,fecha:a.fecha,lat:a.lat,lng:a.lng,oscura:a.oscura||undefined}})}
 function completarDatos(){var g=S.datos.grua;g.marca=marca();var t=tipoDe();
  g.seccion=(Number(g.anio)&&Number(g.anio)<2010)?"oportunidades":"renueva";

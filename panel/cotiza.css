@@ -392,7 +392,7 @@
 
 /* Expediente del registro */
 body.rg-sin-scroll{overflow:hidden}
-.rg-fondo{position:fixed;inset:0;z-index:45;background:rgba(6,18,38,.55);display:flex;align-items:stretch;justify-content:center;padding:18px}
+.rg-fondo{position:fixed;inset:0;z-index:38;background:rgba(6,18,38,.55);display:flex;align-items:stretch;justify-content:center;padding:18px}
 .rg-exp{position:relative;width:min(1180px,100%);background:var(--fondo);border-radius:28px;display:flex;flex-direction:column;overflow:hidden;box-shadow:var(--s-2)}
 .rg-x-cab{display:flex;align-items:center;gap:14px;padding:16px 20px;background:var(--papel);border-bottom:1px solid var(--linea)}
 .rg-x-cab h2{margin:4px 0 0;font-size:22px;letter-spacing:-.03em;line-height:1.15}

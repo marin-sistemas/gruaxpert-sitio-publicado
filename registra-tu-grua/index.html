@@ -672,7 +672,7 @@ function pintarFotos(){$("#tomas-req").innerHTML=TOMAS.filter(function(x){return
  if(req>=4)$("#falta").classList.remove("on");
  $("#cont-req b").textContent=req+" de 4";$("#cont-req").classList.toggle("listo",req>=4);$("#cont-rec b").textContent=rec+" de 9";
  if(PASOS[S.paso]==="video")$("#sig").textContent=S.archivos.some(function(a){return a.tipo==="video"})?"Siguiente":"Seguir sin video"}
-function descVideo(a){var p=[];if(a.dur&&isFinite(a.dur)){var s=Math.round(a.dur);p.push("Video de "+(s>=60?Math.floor(s/60)+" min "+(s%60?s%60+" s":""):s+" s"))}else p.push("Video listo");if(a.mb)p.push(a.mb<1?"menos de 1 MB":Math.round(a.mb)+" MB");return p.join(" · ")}
+function descVideo(a){var p=[];if(a.dur&&isFinite(a.dur)){var s=Math.round(a.dur);p.push("Video de "+(s>=60?Math.floor(s/60)+" min"+(s%60?" "+s%60+" s":""):s+" s"))}else p.push("Video listo");if(a.mb)p.push(a.mb<1?"menos de 1 MB":Math.round(a.mb)+" MB");return p.join(" · ")}
 function posterVideo(file){return new Promise(function(res){var hecho=false;function fin(r){if(hecho)return;hecho=true;res(r||{})}
  try{var v=document.createElement("video");v.muted=true;v.playsInline=true;v.preload="auto";v.src=URL.createObjectURL(file);
   v.onloadedmetadata=function(){var d=v.duration;try{v.currentTime=Math.min(1.5,(isFinite(d)&&d>0?d:3)/3)}catch(e){fin({dur:d})}};

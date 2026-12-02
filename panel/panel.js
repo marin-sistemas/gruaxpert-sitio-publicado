@@ -837,7 +837,7 @@ const CANAL_RC = { whatsapp: "WhatsApp", formulario: "Formulario del sitio", lla
 const ESTADOS_MX = ["Aguascalientes", "Baja California", "Baja California Sur", "Campeche", "Chiapas", "Chihuahua", "Ciudad de México", "Coahuila", "Colima",
   "Durango", "Estado de México", "Guanajuato", "Guerrero", "Hidalgo", "Jalisco", "Michoacán", "Morelos", "Nayarit", "Nuevo León", "Oaxaca", "Puebla",
   "Querétaro", "Quintana Roo", "San Luis Potosí", "Sinaloa", "Sonora", "Tabasco", "Tamaulipas", "Tlaxcala", "Veracruz", "Yucatán", "Zacatecas"];
-const firmaRc = (r) => r.origen === "renueva" ? "\n\n*Marín Grúas* · GrúaXpert" : "\n\n*GrúaXpert*";
+const firmaRc = () => "\n\n" + firmaBloque();
 function mensajeRc(r) {
   const n = primerNombre(r.vendedor), u = r.nombre;
   if (r.estado === "aceptada") return `Hola ${n} 👋 Tu ${u} pasó nuestra revisión de papeles.\n\nTu neto acordado: *${mxn(r.neto_acordado)}*, por escrito.\nEl siguiente paso es la revisión en sitio, que *pagamos nosotros*. ¿Qué día te acomoda?` + firmaRc(r);
@@ -1260,6 +1260,10 @@ const firma = () => {
   const n = (ultimo && ultimo.nombre) || "";
   return f || (/Mar[ií]n/.test(n) ? "Marin" : primerNombre(n)) || "Equipo";
 };
+// Firma de los mensajes a aliados y vendedores: quien escribe y las dos marcas con la razón social,
+// para que pese Marín Grúas (a quien ya conocen) y GrúaXpert (quien vende).
+const NOMBRE_FIRMA = { Marin: "Benjamín Marín", Magdely: "Magdely Zayas", Katia: "Katia Blancas", Diego: "Diego Valencia", Brandon: "Brandon Vera" };
+const firmaBloque = () => `*${NOMBRE_FIRMA[firma()] || firma()}*\n*Marín Grúas* · *GrúaXpert*\nMarin Crane Xperts S.A. de C.V.`;
 const saludoHora = () => { const h = new Date().getHours(); return h < 5 ? "Buenas noches" : h < 12 ? "Buenos días" : h < 19 ? "Buenas tardes" : "Buenas noches"; };
 const llaveNueva = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
 const btnNota = (ent, id) => `<button class="btn btn-cl btn-sm" data-accion="nota" data-ent="${ent}" data-id="${id}">Nota</button>`;
@@ -1620,7 +1624,7 @@ const MSJ = {
   fraude: "Preguntas bien. Por eso no te pedimos nada antes de que la veas: la puedes ver trabajando en persona o por videollamada en vivo, sin costo.\n\nFacturamos como Marin Crane Xperts S.A. de C.V., todo va por contrato y pagas la grúa sólo después de verla y de que pase la inspección.",
   descuento: "El precio es firme porque ya incluye la revisión en sitio, la inspección antes de pagar y la garantía de 30 días. Donde sí te puedo ayudar es con el traslado: te lo cotizamos sin compromiso.",
   identificacion: "Es por seguridad de todos: la grúa está en un patio que sigue trabajando, y sólo damos la ubicación a personas registradas. Tus datos sólo se usan para la visita, conforme a nuestro aviso de privacidad: gruaxpert.com.mx/aviso-de-privacidad/",
-  renueva: "Hola, [nombre] 👋 Te escribimos de *Marín Grúas*.\nGracias por todo lo que hemos sacado juntos este año.\n\nEste es el WhatsApp de *GrúaXpert*, nuestra empresa de compraventa de grúas; guárdalo. Con ella arrancamos *Renueva*, el programa para que nuestros aliados *renueven su flotilla*.\n\nSi tienes alguna grúa que ya estés pensando cambiar, regístrala aquí en unos minutos desde tu celular, con fotos y el precio que quieres recibir:\n👉 gruaxpert.com.mx/registra-tu-grua\n\nNosotros la promovemos con los clientes de GrúaXpert y de Marín Grúas. *Sin costo y sin exclusividad*, y sigues siendo aliado igual que siempre.\n\n*[Nombre]* · Marín Grúas",
+  renueva: "Hola, [nombre] 👋 Te escribimos de *Marín Grúas*.\nGracias por todo lo que hemos sacado juntos este año.\n\nEste es el WhatsApp de *GrúaXpert*, nuestra empresa de compraventa de grúas; guárdalo. Con ella arrancamos *Renueva*, el programa para que nuestros aliados *renueven su flotilla*.\n\nSi tienes alguna grúa que ya estés pensando cambiar, regístrala aquí en unos minutos desde tu celular, con fotos y el precio que quieres recibir:\n👉 gruaxpert.com.mx/registra-tu-grua\n\nNosotros la promovemos con los clientes de GrúaXpert y de Marín Grúas. *Sin costo y sin exclusividad*, y sigues siendo aliado igual que siempre.\n\n*[Nombre]*\n*Marín Grúas* · *GrúaXpert*\nMarin Crane Xperts S.A. de C.V.",
   renueva2: "Va, te explico rápido 👇\n\n1️⃣ Registras tu grúa en la liga: fotos, cómo está y cuánto quieres recibir.\n2️⃣ Revisamos tu precio contra el mercado y te confirmamos *tu neto por escrito*.\n3️⃣ La publicamos y la promovemos con los clientes de GrúaXpert y de Marín Grúas. Te avisamos de cada interesado.\n4️⃣ Cuando hay un comprador real, la revisamos en tu patio (*la revisión la pagamos nosotros*) antes de que él pague.\n5️⃣ Al cerrar la venta te pagamos *completo, por transferencia y el mismo día*.\n\nNo hay exclusividad: la puedes seguir ofreciendo por tu lado. Si cambias de opinión antes de que haya comprador, la retiras sin pagar nada.\n👉 gruaxpert.com.mx/registra-tu-grua",
 };
 function msjComprador(nombre, unidad, x, v) {
@@ -4275,16 +4279,15 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
   const ESTADO_REG = { revisar: ["Por revisar", "rg-ch-am"], medias: ["A medias", "rg-ch-gris"], recibida: ["Recibida", "rg-ch-verde"] };
 
   // ---- Mensajes listos ------------------------------------------------------
-  const firmaMsj = (r) => (r.aliado_inv || r.programa === "aliado") ? "Marín Grúas" : "GrúaXpert";
   function msjRecibido(r) {
     return `Hola, ${primerNombre(r.nombre) || ""} 👋 Recibimos el registro de tu *${nombreGrua(r)}* (folio ${r.folio}). ¡Gracias!\n\n`
-      + `Ya lo estamos revisando. En menos de 24 horas te mandamos por aquí *tu neto por escrito*.\n\n*${firma()}* · ${firmaMsj(r)}`;
+      + `Ya lo estamos revisando. En menos de 24 horas te mandamos por aquí *tu neto por escrito*.\n\n${firmaBloque()}`;
   }
   function msjMedias(r) {
     const p = PASO[r.paso] || "algún paso";
     return `Hola, ${primerNombre(r.nombre) || ""} 👋 Vimos que empezaste a registrar tu ${r.marca ? "*" + nombreGrua(r) + "*" : "grúa"} y te quedaste en *${p}*.\n\n`
       + `Tu avance quedó guardado: abre la misma liga *en el mismo celular o computadora donde lo empezaste* y toca *Continuar donde me quedé*.\n👉 ${LIGA_REG}${r.invitacion ? "?i=" + r.invitacion : ""}\n\n`
-      + `Si prefieres, mándame por aquí las fotos que te falten y lo terminamos juntos.\n\n*${firma()}* · ${firmaMsj(r)}`;
+      + `Si prefieres, mándame por aquí las fotos que te falten y lo terminamos juntos.\n\n${firmaBloque()}`;
   }
   function msjInvitacion(i) {
     const aliado = i.aliado !== false;
@@ -4292,9 +4295,9 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
       ? `Hola, ${primerNombre(i.nombre)} 👋 Te escribimos de *Marín Grúas*.\nGracias por todo lo que hemos sacado juntos este año.\n\n`
         + `Este es el WhatsApp de *GrúaXpert*, nuestra empresa de compraventa de grúas; guárdalo. Con ella arrancamos *Renueva*, el programa para que nuestros aliados *renueven su flotilla*.\n\n`
         + `Si tienes alguna grúa que ya estés pensando cambiar, regístrala aquí en unos minutos desde tu celular, con fotos y el precio que quieres recibir. Ya trae tus datos:\n👉 ${LIGA_REG}?i=${i.codigo}\n\n`
-        + `Nosotros la promovemos con los clientes de GrúaXpert y de Marín Grúas. *Sin costo y sin exclusividad*, y sigues siendo aliado igual que siempre.\n\n*${firma()}* · Marín Grúas`
+        + `Nosotros la promovemos con los clientes de GrúaXpert y de Marín Grúas. *Sin costo y sin exclusividad*, y sigues siendo aliado igual que siempre.\n\n${firmaBloque()}`
       : `Hola, ${primerNombre(i.nombre)} 👋 Te escribimos de *GrúaXpert*.\n\nPara vender tu grúa con nosotros, regístrala aquí en unos minutos desde tu celular: fotos, cómo está y cuánto quieres recibir. Ya trae tus datos:\n👉 ${LIGA_REG}?i=${i.codigo}\n\n`
-        + `La publicamos *sin costo y sin exclusividad*, y te damos *tu neto por escrito*.\n\n*${firma()}* · GrúaXpert`;
+        + `La publicamos *sin costo y sin exclusividad*, y te damos *tu neto por escrito*.\n\n${firmaBloque()}`;
   }
 
   // ---- Lugar en el panel: Entradas › Registros ------------------------------------
@@ -4457,7 +4460,7 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
   const mapa = (lat, lng) => `https://www.google.com/maps?q=${lat},${lng}`;
   function pieFoto(a, i, n) {
     return `<b>${esc(TOMA[a.toma] || a.toma)}</b><span>${i + 1} de ${n}${a.fecha ? " · " + esc(fecha(a.fecha, true)) : ""}</span>
-      ${a.lat && a.lng ? `<a href="${mapa(a.lat, a.lng)}" target="_blank" rel="noopener">${ri("pin")}Dónde se tomó</a>` : ""}${a.oscura ? `<em>${ri("alerta")}Salió oscura</em>` : ""}`;
+      ${a.lat && a.lng ? `<a href="${mapa(a.lat, a.lng)}" target="_blank" rel="noopener">${ri("pin")}Dónde se tomó</a>` : ""}${a.oscura ? `<em>${ri("alerta")}Salió oscura</em>` : ""}${a.borrosa ? `<em>${ri("alerta")}Salió movida: pídele otra</em>` : ""}${a.chica ? `<em>${ri("alerta")}Foto chica: pídele la original</em>` : ""}`;
   }
   function expHtml(x, r0) {
     const d = x.datos || {}, q = d.quien || {}, g = d.grua || {}, c = d.condiciones || {}, doc = d.documentos || {}, p = d.precio || {}, dc = d.declaraciones || {};
@@ -4481,7 +4484,7 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
         <div class="rg-x-izq">
           <div class="rg-visor">${F.length ? `<img alt="Foto del registro" decoding="async"><button type="button" class="rg-mov rg-mov-a" data-rg-mov="-1" aria-label="Foto anterior">‹</button><button type="button" class="rg-mov rg-mov-s" data-rg-mov="1" aria-label="Foto siguiente">›</button>
             <div class="rg-pie" data-rg-pie></div><a class="rg-abrir" data-rg-abrir target="_blank" rel="noopener">Abrir completa</a>` : `<div class="rg-sin">${ri("camara")}<small>Sin fotos todavía</small></div>`}</div>
-          ${F.length ? `<div class="rg-miniaturas">${F.map((a, i) => `<button type="button" data-rg-i="${i}" aria-current="${i === 0}" title="${esc(TOMA[a.toma] || a.toma)}"><img src="${esc(a.mini || a.url)}" alt="" loading="lazy"><span>${esc(TOMA[a.toma] || a.toma)}</span>${a.oscura ? `<i>${ri("alerta")}</i>` : ""}</button>`).join("")}</div>` : ""}
+          ${F.length ? `<div class="rg-miniaturas">${F.map((a, i) => `<button type="button" data-rg-i="${i}" aria-current="${i === 0}" title="${esc(TOMA[a.toma] || a.toma)}"><img src="${esc(a.mini || a.url)}" alt="" loading="lazy"><span>${esc(TOMA[a.toma] || a.toma)}</span>${a.oscura || a.borrosa || a.chica ? `<i>${ri("alerta")}</i>` : ""}</button>`).join("")}</div>` : ""}
           ${faltan.length ? `<p class="rg-falta">${ri("alerta")}Faltan fotos indispensables: ${faltan.map((t) => TOMA[t]).join(", ")}.</p>` : ""}
           ${V.length ? `<div class="rg-bloque"><h3>${ri("video")}Videos</h3><div class="rg-videos">${V.map((a) => `<figure><video src="${esc(a.url)}" controls preload="metadata" playsinline></video><figcaption>${esc(TOMA[a.toma] || a.toma)}${a.fecha ? " · " + esc(fecha(a.fecha, true)) : ""}</figcaption></figure>`).join("")}</div></div>` : ""}
           ${radar}
@@ -4664,6 +4667,7 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
     if (r.vigente === false) w *= 0.6;
     if (r.origen === "ext") w *= 0.85;
     if (esSubasta(r)) w *= 0.5;
+    if (!ra) w *= 0.7;  // el anuncio no dice el año: pesa menos
     return { p, aj, w, dias };
   }
   const cuantil = (xs, q) => { if (!xs.length) return 0; const i = (xs.length - 1) * q, lo = Math.floor(i), hi = Math.ceil(i); return xs[lo] + (xs[hi] - xs[lo]) * (i - lo); };
@@ -4792,8 +4796,8 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
     const net = netoQueCabe(R.anuncio, aliado ? "renueva" : "abierto", d), cabe = pedido && pedido <= net.max;
     const nombre = [g.marca, g.modelo, g.anio].filter(Boolean).join(" ");
     const q = (x.datos || {}).quien || {};
-    const m3 = `${primerNombre(q.nombre)}, ya revisamos tu *${nombre}* (folio ${x.folio}). ¡Gracias por registrarla!\n\nGrúas como la tuya se están vendiendo entre *${G.mxn(R.p25)} y ${G.mxn(R.p75)}*. Con su estado y sus fotos, te proponemos un *neto para ti de ${G.mxn(cabe ? pedido : net.sug)}*.\n\nEse neto es tuyo y no baja sin tu firma. Si lo ves bien, la publicamos esta semana. ¿Le damos?`;
-    const m3b = `${primerNombre(q.nombre)}, gracias por registrar tu *${nombre}*.\n\nRevisamos el mercado: grúas parecidas se están vendiendo entre *${G.mxn(R.p25)} y ${G.mxn(R.p75)}*. Con *${G.mxn(pedido)}* quedaría arriba de todas y tardaría en venderse.\n\nTe propongo un *neto para ti de ${G.mxn(net.sug)}*: así sale a un precio que sí se mueve y te llegan compradores serios. ¿Cómo lo ves?`;
+    const m3 = `${primerNombre(q.nombre)}, ya revisamos tu *${nombre}* (folio ${x.folio}). ¡Gracias por registrarla!\n\nGrúas como la tuya se están vendiendo entre *${G.mxn(R.p25)} y ${G.mxn(R.p75)}*. Con su estado y sus fotos, te proponemos un *neto para ti de ${G.mxn(cabe ? pedido : net.sug)}*.\n\nEse neto es tuyo y no baja sin tu firma. Si lo ves bien, la publicamos esta semana. ¿Le damos?\n\n${firmaBloque()}`;
+    const m3b = `${primerNombre(q.nombre)}, gracias por registrar tu *${nombre}*.\n\nRevisamos el mercado: grúas parecidas se están vendiendo entre *${G.mxn(R.p25)} y ${G.mxn(R.p75)}*. Con *${G.mxn(pedido)}* quedaría arriba de todas y tardaría en venderse.\n\nTe propongo un *neto para ti de ${G.mxn(net.sug)}*: así sale a un precio que sí se mueve y te llegan compradores serios. ¿Cómo lo ves?\n\n${firmaBloque()}`;
     return `<div class="rg-bloque rdr-mini"><h3>${ri("radar")}Radar de precios <span>${R.n} comparables · confianza ${R.conf}</span></h3>
       <div class="rdr-tres rdr-tres-mini"><div class="rdr-t rdr-t-a"><small>Anuncio</small><b>${mxnCorto(R.anuncio)}</b></div><div class="rdr-t rdr-t-m"><small>Mercado</small><b>${mxnCorto(R.mercado)}</b></div><div class="rdr-t rdr-t-r"><small>Salida rápida</small><b>${mxnCorto(R.rapida)}</b></div></div>
       ${cajaNueva(R.nueva, pedido, true)}

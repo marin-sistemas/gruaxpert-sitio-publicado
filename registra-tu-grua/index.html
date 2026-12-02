@@ -623,7 +623,7 @@ var tGuardar=null,pasoGuardado=1;
 function guardarPronto(){lsSet();if(!S.id)return;clearTimeout(tGuardar);tGuardar=setTimeout(guardarYa,1200)}
 function guardarYa(){if(!S.id)return Promise.resolve();completarDatos();
  return api("guardar",{datos:Object.assign({},S.datos,{_paso:PASOS[S.paso]||""}),archivos:archivosListos()}).then(function(r){if(r&&r.ok){var g=$("#guardado");g.hidden=false}}).catch(function(){})}
-function archivosListos(){return S.archivos.filter(function(a){return a.ruta}).map(function(a){return{toma:a.toma,tipo:a.tipo,ruta:a.ruta,fecha:a.fecha,lat:a.lat,lng:a.lng,oscura:a.oscura||undefined}})}
+function archivosListos(){return S.archivos.filter(function(a){return a.ruta}).map(function(a){return{toma:a.toma,tipo:a.tipo,ruta:a.ruta,fecha:a.fecha,lat:a.lat,lng:a.lng,oscura:a.oscura||undefined,borrosa:a.borrosa||undefined,chica:a.chica||undefined}})}
 function completarDatos(){var g=S.datos.grua;g.marca=marca();var t=tipoDe();
  g.seccion=(Number(g.anio)&&Number(g.anio)<2010)?"oportunidades":"renueva";
  g.horas=g.horas_no?"":digitos(g.horas);g.km=g.km_no?"":digitos(g.km);
@@ -663,7 +663,7 @@ function tarjetaToma(x,video){var a=archivoDe(x.t);var tp=tipoDe();var ic=x.ic==
  var vis=a&&a.vista?'<img alt="" src="'+a.vista+'">'+(video?'<span class="play">'+svg("i-video")+'</span>':''):(a&&video?svg("i-video"):svg(ic,fam?"fam":""));
  var est="";if(a){if(a.estado==="subiendo")est='<span class="est">Subiendo</span>';else if(a.estado==="error")est='<span class="est mal">Reintentar</span>';else if(a.ruta)est='<span class="est ok">Lista</span>'}
  var et=x.req?'<span class="et">Indispensable</span>':"";
- return '<button type="button" class="toma'+(x.req?" req":"")+(a?" tiene":"")+'" data-toma="'+x.t+'" data-video="'+(video?1:0)+'"><span class="vis">'+vis+et+est+'<span class="barra-sube" style="width:'+(a&&a.estado==="subiendo"?(a.pct||5):0)+'%"></span></span><span class="txt"><b>'+esc(x.n)+'</b><small>'+(a&&a.oscura?'<span class="oscura">Salió oscura, ¿la repetimos?</span>':(a&&video?esc(descVideo(a)):esc(x.h)))+'</small></span></button>'}
+ return '<button type="button" class="toma'+(x.req?" req":"")+(a?" tiene":"")+'" data-toma="'+x.t+'" data-video="'+(video?1:0)+'"><span class="vis">'+vis+et+est+'<span class="barra-sube" style="width:'+(a&&a.estado==="subiendo"?(a.pct||5):0)+'%"></span></span><span class="txt"><b>'+esc(x.n)+'</b><small>'+(a&&a.oscura?'<span class="oscura">Salió oscura, ¿la repetimos?</span>':a&&a.borrosa?'<span class="oscura">Salió movida, ¿la repetimos?</span>':a&&a.chica?'<span class="oscura">Salió chica; tómala con la cámara para que se vea nítida</span>':(a&&video?esc(descVideo(a)):esc(x.h)))+'</small></span></button>'}
 function pintarFotos(){$("#tomas-req").innerHTML=TOMAS.filter(function(x){return x.req}).map(function(x){return tarjetaToma(x)}).join("");
  $("#tomas-rec").innerHTML=TOMAS.filter(function(x){return !x.req}).map(function(x){return tarjetaToma(x)}).join("");
  $("#tomas-ext").innerHTML=EXTRAS.map(function(x){return tarjetaToma(x)}).join("");
@@ -685,9 +685,10 @@ function abrirHoja(t,video){tomaActual=t;esVideo=video;var x=tomaInfo(t);var a=a
 function cerrarHoja(){$("#hoja").classList.remove("on")}
 function procesarImagen(file){
  var crear=window.createImageBitmap?createImageBitmap(file,{imageOrientation:"from-image"}).catch(function(){return createImageBitmap(file)}):Promise.reject();
- return crear.then(function(bmp){var max=2000,w=bmp.width,h=bmp.height,k=Math.min(1,max/Math.max(w,h));var c=document.createElement("canvas");c.width=Math.round(w*k);c.height=Math.round(h*k);var g=c.getContext("2d");g.drawImage(bmp,0,0,c.width,c.height);
+ return crear.then(function(bmp){var max=2800,w=bmp.width,h=bmp.height,k=Math.min(1,max/Math.max(w,h));var c=document.createElement("canvas");c.width=Math.round(w*k);c.height=Math.round(h*k);var g=c.getContext("2d");g.imageSmoothingEnabled=true;g.imageSmoothingQuality="high";g.drawImage(bmp,0,0,c.width,c.height);
+  var chica=Math.max(w,h)<1280,bw=320,bk=bw/Math.max(c.width,c.height),q=document.createElement("canvas");q.width=Math.max(8,Math.round(c.width*bk));q.height=Math.max(8,Math.round(c.height*bk));var qg=q.getContext("2d");qg.drawImage(c,0,0,q.width,q.height);var qd=qg.getImageData(0,0,q.width,q.height).data,W=q.width,H=q.height,gy=new Float32Array(W*H);for(var j=0;j<W*H;j++)gy[j]=.2126*qd[j*4]+.7152*qd[j*4+1]+.0722*qd[j*4+2];var sl=0,sl2=0,nl=0;for(var y=1;y<H-1;y++)for(var x=1;x<W-1;x++){var o=y*W+x,l=gy[o-1]+gy[o+1]+gy[o-W]+gy[o+W]-4*gy[o];sl+=l;sl2+=l*l;nl++}var borrosa=nl>0&&(sl2/nl-(sl/nl)*(sl/nl))<45;
   var m=document.createElement("canvas");m.width=24;m.height=24;var mg=m.getContext("2d");mg.drawImage(c,0,0,24,24);var px=mg.getImageData(0,0,24,24).data,s=0;for(var i=0;i<px.length;i+=4)s+=.2126*px[i]+.7152*px[i+1]+.0722*px[i+2];var lum=s/(px.length/4);
-  return new Promise(function(res){c.toBlob(function(b){res({blob:b,oscura:lum<42})},"image/jpeg",.86)})})
+  return new Promise(function(res){c.toBlob(function(b){if(b&&b.size>7.5*1048576){c.toBlob(function(b2){res({blob:b2||b,oscura:lum<42,borrosa:borrosa,chica:chica})},"image/jpeg",.84);return}res({blob:b,oscura:lum<42,borrosa:borrosa,chica:chica})},"image/jpeg",.92)})})
  .catch(function(){return{blob:file,oscura:false}})}
 function subir(url,blob,tipo,alAvance){return new Promise(function(res,rej){var x=new XMLHttpRequest();x.open("PUT",url);x.setRequestHeader("Content-Type",tipo);x.setRequestHeader("x-upsert","true");
  x.upload.onprogress=function(e){if(e.lengthComputable&&alAvance)alAvance(Math.round(e.loaded/e.total*100))};x.onload=function(){x.status<300?res():rej(new Error("http "+x.status))};x.onerror=function(){rej(new Error("red"))};x.send(blob)})}
@@ -697,7 +698,7 @@ function recibirArchivo(file){if(!file)return;var t=tomaActual,video=esVideo;cer
   var a={toma:t,tipo:video?"video":"foto",estado:"subiendo",pct:5,fecha:new Date().toISOString(),nombre:file.name,mb:file.size?file.size/1048576:0};if(video)posterVideo(file).then(function(p){if(p.dur)a.dur=p.dur;if(p.vista)a.vista=p.vista;pintarFotos()});var c=get("grua.coords");if(c){a.lat=c.lat;a.lng=c.lng}
   S.archivos.push(a);pintarFotos();
   var prep=video?Promise.resolve({blob:file,oscura:false}):procesarImagen(file);
-  prep.then(function(p){a.oscura=p.oscura;if(!video){try{a.vista=URL.createObjectURL(p.blob)}catch(e){}}pintarFotos();cola[t]=p.blob;return enviarArchivo(a,p.blob,file)}).catch(function(){a.estado="error";pintarFotos()})})}
+  prep.then(function(p){a.oscura=p.oscura;a.borrosa=p.borrosa;a.chica=p.chica;if(!video){try{a.vista=URL.createObjectURL(p.blob)}catch(e){}}pintarFotos();cola[t]=p.blob;return enviarArchivo(a,p.blob,file)}).catch(function(){a.estado="error";pintarFotos()})})}
 function extDe(file){var n=(file&&file.name||"").toLowerCase();if(/\.mov$/.test(n)||file.type==="video/quicktime")return"mov";if(/\.webm$/.test(n)||file.type==="video/webm")return"webm";return"mp4"}
 function enviarArchivo(a,blob,file,intento){intento=intento||1;a.estado="subiendo";pintarFotos();
  var video=a.tipo==="video";var ext=video?extDe(file):"jpg";

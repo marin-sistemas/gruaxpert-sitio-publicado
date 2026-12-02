@@ -44,7 +44,13 @@
     f.innerHTML = '<div class="f2-hoja" role="dialog" aria-modal="true"><button type="button" class="f2-x" data-f2-cerrar aria-label="Cerrar">' + ic("i-x") + "</button>" + html + "</div>";
     document.body.appendChild(f); document.documentElement.classList.add("f2-abierta");
     var previo = document.activeElement;
-    var cerrar = function () { f.classList.add("sale"); setTimeout(function () { f.remove(); }, 220); document.documentElement.classList.remove("f2-abierta"); document.removeEventListener("keydown", tecla); if (previo && previo.focus) previo.focus(); };
+    // El botón «atrás» del teléfono cierra la hoja en vez de salir de la ficha.
+    var conHist = false, cerrada = false;
+    try { history.pushState({ f2: 1 }, ""); conHist = true; } catch (e) {}
+    var alVolver = function () { conHist = false; cerrar(); };
+    var cerrar = function () { if (cerrada) return; cerrada = true; window.removeEventListener("popstate", alVolver); if (conHist) { conHist = false; try { history.back(); } catch (e) {} }
+      f.classList.add("sale"); setTimeout(function () { f.remove(); }, 220); document.documentElement.classList.remove("f2-abierta"); document.removeEventListener("keydown", tecla); if (previo && previo.focus) previo.focus(); };
+    window.addEventListener("popstate", alVolver);
     var tecla = function (e) { if (e.key === "Escape") cerrar(); };
     document.addEventListener("keydown", tecla);
     f.addEventListener("click", function (e) { if (e.target === f || e.target.closest("[data-f2-cerrar]")) cerrar(); });
@@ -88,7 +94,7 @@
     mide("oferta_abrir", { folio: c.folio6 });
     hoja('<p class="f2-k">' + ic("i-tag") + "Hacer una oferta</p><h2>¿Cuánto ofreces por la " + esc(c.titulo) + "?</h2>"
       + "<p class=\"f2-lead\">Precio publicado: <b>" + mxn(c.precio) + "</b> más IVA. Tu oferta la revisa el dueño con nosotros y te contestamos por WhatsApp.</p>"
-      + '<form class="f2-form" novalidate><label class="f2-c f2-monto"><span>Tu oferta, más IVA</span><div class="f2-pesos"><b>$</b><input name="monto" inputmode="numeric" autocomplete="off" placeholder="' + Math.round(c.precio * 0.92).toLocaleString("es-MX") + '" required></div><small data-f2-pct></small></label>'
+      + '<form class="f2-form" novalidate><label class="f2-c f2-monto"><span>Tu oferta, más IVA</span><div class="f2-pesos"><b>$</b><input name="monto" inputmode="numeric" autocomplete="off" placeholder="Escribe tu monto" required></div><small data-f2-pct></small></label>'
       + '<fieldset class="f2-opc"><legend>¿Cómo la pagarías?</legend>'
       + ["Contado", "Financiamiento", "Dejando mi grúa a cuenta"].map(function (t, i) { return '<label><input type="radio" name="pago" value="' + t + '"' + (i ? "" : " checked") + "><span>" + t + "</span></label>"; }).join("") + "</fieldset>"
       + camposContacto + '<label class="f2-c"><span>Comentario <em>(opcional)</em></span><textarea name="nota" rows="2" placeholder="Por ejemplo: si incluye traslado a Monterrey"></textarea></label>'
@@ -161,8 +167,8 @@
     var graves = obs.filter(function (o) { return /grave|cr[ií]tic/i.test(JSON.stringify(o)); }).length;
     var cal = !rev ? null : graves ? ["Requiere servicio", "f2-cal-r"] : obs.length ? ["Lista con detalles", "f2-cal-d"] : ["Lista para trabajar", "f2-cal-ok"];
     var fecha = rev && u.revisada_el ? new Date(u.revisada_el).toLocaleDateString("es-MX", { day: "numeric", month: "long", year: "numeric" }) : "";
-    return '<div class="f2-rev"><div class="f2-rev-cab"><div><b>' + tot + " puntos</b><span>" + (rev ? "revisados en sitio" + (fecha ? " el " + esc(fecha) : "") : "que revisamos en sitio antes de que pagues") + "</span></div>"
-      + (cal ? '<span class="f2-cal ' + cal[1] + '">' + ic("i-sello") + cal[0] + "</span>" : '<span class="f2-cal f2-cal-p">' + ic("i-candado") + "Antes de que pagues</span>") + "</div>"
+    return '<div class="f2-rev"><div class="f2-rev-cab"><div><b>' + tot + " puntos</b><span>" + (rev ? "revisados en sitio" + (fecha ? " el " + esc(fecha) : "") : "que revisamos en sitio antes de que pagues" + (tot !== 62 ? ", los que aplican a " + (/articul/i.test(c.familia) ? "una articulada" : /carry/i.test(c.familia) ? "una carry deck" : "esta grúa") : "")) + "</span></div>"
+      + (cal ? '<span class="f2-cal ' + cal[1] + '">' + ic("i-sello") + cal[0] + "</span>" : '<span class="f2-cal f2-cal-p">' + ic("i-doc") + "Con reporte por escrito</span>") + "</div>"
       + '<div class="f2-bloques">' + B.map(function (b) {
         return '<div class="f2-b"><div class="f2-b-n"><b>' + b.n + "</b><span>puntos</span></div><div><h4>" + esc(b.t) + "</h4><ul>" + b.s.map(function (s) { return "<li>" + esc(s) + "</li>"; }).join("") + "</ul></div></div>";
       }).join("") + "</div>"
@@ -174,10 +180,10 @@
   function seccionCuentas(c) {
     return '<section class="expediente" id="cuentas"><p class="exp-t">Haz cuentas</p><div class="f2-cuentas">'
       + '<div class="f2-tabs" role="tablist"><button type="button" role="tab" aria-selected="true" data-f2-tab="men">' + ic("i-cal") + "Mensualidad</button>"
-      + '<button type="button" role="tab" aria-selected="false" data-f2-tab="ren">' + ic("i-scale") + "Renta contra compra</button></div>"
+      + '<button type="button" role="tab" aria-selected="false" data-f2-tab="ren">' + ic("i-scale") + "¿Rentar o comprar?</button></div>"
       + '<div class="f2-pan" data-f2-pan="men"><div class="f2-in">'
       + '<label class="f2-r"><span>Enganche <b data-f2-v="eng">30 %</b></span><input type="range" min="10" max="60" step="5" value="30" data-f2="eng"></label>'
-      + '<div class="f2-r"><span>Plazo</span><div class="f2-seg2">' + [12, 24, 36, 48, 60].map(function (m) { return '<label><input type="radio" name="f2-plazo" value="' + m + '"' + (m === 36 ? " checked" : "") + "><span>" + m + "</span></label>"; }).join("") + "</div><small>meses</small></div>"
+      + '<div class="f2-r"><span>Plazo en meses</span><div class="f2-seg2">' + [12, 24, 36, 48, 60].map(function (m) { return '<label><input type="radio" name="f2-plazo" value="' + m + '"' + (m === 36 ? " checked" : "") + "><span>" + m + "</span></label>"; }).join("") + "</div></div>"
       + '<label class="f2-r"><span>Tasa anual estimada <b data-f2-v="tasa">16 %</b></span><input type="range" min="8" max="36" step="1" value="16" data-f2="tasa"></label></div>'
       + '<div class="f2-out"><small>Mensualidad estimada</small><b data-f2-o="men">—</b><span data-f2-o="men-s"></span>'
       + '<dl><div><dt>Precio con IVA</dt><dd>' + mxn(c.precio * IVA) + '</dd></div><div><dt>Enganche</dt><dd data-f2-o="eng">—</dd></div><div><dt>A financiar</dt><dd data-f2-o="fin">—</dd></div></dl>'
@@ -265,7 +271,8 @@
     }
     // Haz cuentas
     var us = $("#usos") || $("#datos");
-    if (us && !$("#cuentas")) { var w = document.createElement("div"); w.innerHTML = seccionCuentas(c); var s = w.firstChild; us.parentNode.insertBefore(s, us.nextSibling); activarCuentas(c, s); }
+    if (us && !$("#cuentas")) { var w = document.createElement("div"); w.innerHTML = seccionCuentas(c); var s = w.firstChild; us.parentNode.insertBefore(s, us.nextSibling); activarCuentas(c, s);
+      if (location.hash === "#cuentas" || location.hash === "#revision") setTimeout(function () { var d = $(location.hash); if (d) d.scrollIntoView({ block: "start" }); }, 60); }
   }
   function datos() {
     return fetch(API, { cache: "default" }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });

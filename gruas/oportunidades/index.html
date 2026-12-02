@@ -173,9 +173,9 @@ addEventListener("load",function(){setTimeout(function(){(window.requestIdleCall
 .op-cab{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:var(--e6);align-items:center}
 .op-cab h1 span{color:var(--azul-vivo)}
 .op-pieza{background:var(--pieza-oscura);color:#fff;border-radius:var(--r-escena);padding:28px;display:grid;gap:14px;box-shadow:var(--s-2)}
-.op-pieza-n{display:flex;align-items:baseline;gap:10px}
-.op-pieza-n b{font-family:var(--f-display);font-size:64px;line-height:.9;letter-spacing:-.05em;color:var(--amarillo)}
-.op-pieza-n span{font-size:15px;font-weight:700;color:var(--claro-2);max-width:18ch;line-height:1.3}
+.op-pieza-ic{width:52px;height:52px;border-radius:16px;background:var(--amarillo);color:var(--azul-hondo,#04356D);display:grid;place-items:center}
+.op-pieza-ic .ic{width:26px;height:26px}
+.op-pieza-t{margin:0;font-family:var(--f-display);font-size:clamp(24px,3vw,30px);line-height:1.1;letter-spacing:-.03em;color:#fff}
 .op-pieza p{margin:0;color:var(--claro-2);font-size:15px;line-height:1.5}
 .op-pieza .btn{justify-self:start}
 .op-cmp{display:grid;grid-template-columns:minmax(0,1.3fr) repeat(2,minmax(0,1fr));background:var(--papel);border-radius:var(--r-info);box-shadow:var(--s-1);overflow:hidden}
@@ -203,8 +203,9 @@ addEventListener("load",function(){setTimeout(function(){(window.requestIdleCall
 <div class="op-cab">
 <div><h1>Oportunidades: grúas <span>anteriores a 2010</span></h1>
 <p class="lead mt-3">Grúas con más años de trabajo, a precio de oportunidad. Se venden como están: con papeles verificados, la ves trabajando antes de decidir y sin la garantía de 30 días.</p></div>
-<div class="op-pieza"><div class="op-pieza-n"><b>0</b><span>oportunidades publicadas hoy</span></div>
-<p>Entran pocas y se van rápido. Déjanos tu WhatsApp y te avisamos en cuanto llegue una, antes de que salga a la venta.</p>
+<div class="op-pieza"><span class="op-pieza-ic"><svg class="ic"><use href="#i-bell"/></svg></span>
+<h2 class="op-pieza-t">Entran pocas y se van rápido</h2>
+<p>Déjanos tu WhatsApp y el tipo de grúa que buscas: te escribimos en cuanto se publique una que cumpla.</p>
 <a class="btn btn-yl" href="#avisenme"><svg class="ic"><use href="#i-bell"/></svg>Avísame cuando llegue una</a></div>
 </div>
 </div></section>

@@ -13,6 +13,7 @@
 
 /* Hoja que sube desde abajo */
 html.f2-abierta{overflow:hidden}
+html.f2-abierta .cf{opacity:0!important;pointer-events:none!important}
 .f2-fondo{position:fixed;inset:0;z-index:95;display:grid;align-items:end;justify-items:center;background:rgba(12,22,38,0);transition:background .22s}
 .f2-fondo.entra{background:rgba(12,22,38,.55)}
 .f2-fondo.sale{background:rgba(12,22,38,0)}
@@ -108,8 +109,8 @@ html.f2-abierta{overflow:hidden}
 .f2-r>span b{color:var(--azul)}
 .f2-r small{font-size:12.5px;color:var(--tinta-3)}
 .f2-r input[type=range]{position:static;opacity:1;width:100%;height:auto;padding:0;background:none;border:0;accent-color:var(--azul-vivo)}
-.f2-seg2{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
-.f2-seg2 label{position:relative}
+.f2-seg2{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+.f2-seg2 label{position:relative;min-width:0;margin:0;padding:0}
 .f2-seg2 input{position:absolute;opacity:0;width:0;height:0}
 .f2-seg2 span{display:grid;place-items:center;min-height:40px;border-radius:10px;background:var(--lienzo);font-weight:800;font-size:14px;color:var(--tinta-2);cursor:pointer}
 .f2-seg2 input:checked+span{background:var(--azul);color:#fff}
@@ -133,3 +134,4 @@ html.f2-abierta{overflow:hidden}
 .f2-cuentas .f2-monto .f2-pesos input{background:transparent}
 @media (max-width:700px){.f2-pan{grid-template-columns:1fr}}
 @media (max-width:380px){.f2-tratos{grid-template-columns:1fr}}
+#cuentas{scroll-margin-top:96px}

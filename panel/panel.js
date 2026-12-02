@@ -4320,6 +4320,8 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
     const emb = [["Invitaciones", I.length], ["Abrieron la liga", usos], ["Empezaron", L.length], ["Enviaron", env.length], ["Recibidas", rec.length]];
     const mx = Math.max(1, ...emb.map((x) => x[1]));
     const tile = (i, t, n, s) => `<div class="rg-tile">${ri(i)}<small>${t}</small><b>${n}</b><span>${s}</span></div>`;
+    if (FILTRO.nRev != null && porRev.length > FILTRO.nRev) FILTRO.f = null;
+    FILTRO.nRev = porRev.length;
     if (!["revisar", "medias", "recibida", "todas", "invitaciones"].includes(FILTRO.f)) FILTRO.f = porRev.length ? "revisar" : med.length ? "medias" : L.length ? "todas" : "invitaciones";
     const filtros = [["revisar", "Por revisar", porRev.length], ["medias", "A medias", med.length], ["recibida", "Recibidas", rec.length], ["todas", "Todas", L.length], ["invitaciones", "Invitaciones", I.length]];
     const vis = FILTRO.f === "todas" ? L : L.filter((r) => estadoReg(r) === FILTRO.f);

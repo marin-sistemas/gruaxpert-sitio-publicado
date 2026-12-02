@@ -45,9 +45,9 @@
     document.body.appendChild(f); document.documentElement.classList.add("f2-abierta");
     var previo = document.activeElement;
     // El botón «atrás» del teléfono cierra la hoja en vez de salir de la ficha.
-    var conHist = false, cerrada = false;
-    try { history.pushState({ f2: 1 }, ""); conHist = true; } catch (e) {}
-    var alVolver = function () { conHist = false; cerrar(); };
+    var conHist = false, cerrada = false, y0 = window.scrollY, sr = history.scrollRestoration;
+    try { history.scrollRestoration = "manual"; history.pushState({ f2: 1 }, ""); conHist = true; } catch (e) {}
+    var alVolver = function () { conHist = false; cerrar(); window.scrollTo(0, y0); setTimeout(function () { window.scrollTo(0, y0); try { history.scrollRestoration = sr || "auto"; } catch (e) {} }, 60); };
     var cerrar = function () { if (cerrada) return; cerrada = true; window.removeEventListener("popstate", alVolver); if (conHist) { conHist = false; try { history.back(); } catch (e) {} }
       f.classList.add("sale"); setTimeout(function () { f.remove(); }, 220); document.documentElement.classList.remove("f2-abierta"); document.removeEventListener("keydown", tecla); if (previo && previo.focus) previo.focus(); };
     window.addEventListener("popstate", alVolver);
@@ -132,7 +132,7 @@
     hoja('<p class="f2-k">' + ic("i-candado") + "Apártala y agenda su revisión</p><h2>" + esc(c.titulo) + "</h2>"
       + '<div class="f2-ap"><div><small>Apartado</small><b>' + mxn(monto) + "</b><span>2 % del precio, mínimo $30,000</span></div>"
       + "<ol><li><b>La sacamos de la venta</b><span>Nadie más la puede apartar mientras está a tu nombre.</span></li>"
-      + "<li><b>La revisamos en sitio, a nuestro costo</b><span>62 puntos, con fotos, video y reporte por escrito, antes de que pagues.</span></li>"
+      + "<li><b>La revisamos en sitio, a nuestro costo</b><span>" + bloquesDe(c.familia).reduce(function (a, b) { return a + b.n; }, 0) + " puntos, con fotos, video y reporte por escrito, antes de que pagues.</span></li>"
       + "<li><b>Decides con el reporte en la mano</b><span>Si la revisión encuentra algo grave o te retiras antes de la revisión, te devolvemos el 100 %.</span></li></ol></div>"
       + '<p class="f2-seg">' + ic("i-shield") + "El apartado se paga por transferencia a la cuenta de Marin Crane Xperts S.A. de C.V., con contrato. Nunca a otra cuenta ni en efectivo.</p>"
       + '<form class="f2-form" novalidate>' + camposContacto

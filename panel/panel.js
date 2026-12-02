@@ -4241,6 +4241,12 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
   // Del registro al motor
   const FAM_DE_TIPO = { "Articulada": "articulated_hiab", "Titán": "titan", "Telescópica sobre camión": "telescopic", "Telescópica": "telescopic",
     "Todo terreno": "rough_terrain", "Carry deck": "carry_deck" };
+  // Capacidad del registro: la articulada se registra en t·m (momento); el Radar y el inventario usan toneladas de carga máxima.
+  // Para compararla se estima la carga máxima como t·m ÷ 3 (Fassi F385RA: 36.6 t·m y 12 t; F515RA: 49.5 t·m y 15 t). Es ESTIMADO.
+  const TM_A_T = 3;
+  const capTon = (tipo, cap) => { const c = +String(cap || "").replace(/[^\d.]/g, "") || 0; return tipo === "Articulada" ? Math.round(c / TM_A_T * 10) / 10 : c; };
+  const capTexto = (tipo, cap) => { if (!cap) return ""; return tipo === "Articulada" ? `${cap} t·m` : `${cap} t`; };
+  const capLargo = (tipo, cap) => { if (!cap) return ""; return tipo === "Articulada" ? `${cap} t·m · carga máxima estimada ${capTon(tipo, cap)} t` : `${cap} t`; };
   const PASO = { bienvenida: "el inicio", quien: "quién es", contacto: "sus datos", tipo: "el tipo de grúa", marca: "la marca y el modelo",
     anio: "el año y las horas", donde: "dónde está", fotos: "las fotos", video: "los videos", estado: "cómo está",
     papeles: "los papeles", precio: "el precio", autorizacion: "la autorización" };
@@ -4277,7 +4283,7 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
   function msjMedias(r) {
     const p = PASO[r.paso] || "algún paso";
     return `Hola, ${primerNombre(r.nombre) || ""} 👋 Vimos que empezaste a registrar tu ${r.marca ? "*" + nombreGrua(r) + "*" : "grúa"} y te quedaste en *${p}*.\n\n`
-      + `Tu avance quedó guardado en tu celular: abre la misma liga y toca *Continuar donde me quedé*.\n👉 ${LIGA_REG}${r.invitacion ? "?i=" + r.invitacion : ""}\n\n`
+      + `Tu avance quedó guardado: abre la misma liga *en el mismo celular o computadora donde lo empezaste* y toca *Continuar donde me quedé*.\n👉 ${LIGA_REG}${r.invitacion ? "?i=" + r.invitacion : ""}\n\n`
       + `Si prefieres, mándame por aquí las fotos que te falten y lo terminamos juntos.\n\n*${firma()}* · ${firmaMsj(r)}`;
   }
   function msjInvitacion(i) {
@@ -4349,7 +4355,7 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
   function tarjeta(r) {
     const e = estadoReg(r), [et, ec] = ESTADO_REG[e], rc = rcPorSub()[r.submission_id];
     const idx = Math.max(0, ORDEN_PASOS.indexOf(r.paso)), pct = r.estado === "enviado" ? 100 : Math.round((idx + 0.5) / ORDEN_PASOS.length * 100);
-    const datos = [r.tipo, r.capacidad ? r.capacidad + " t" : "", [r.ciudad, r.estado_mx].filter(Boolean).join(", ")].filter(Boolean).join(" · ");
+    const datos = [(r.marca || r.modelo) ? r.tipo : "", capTexto(r.tipo, r.capacidad), [r.ciudad, r.estado_mx].filter(Boolean).join(", ")].filter(Boolean).join(" · ");
     const quien = [r.nombre, r.empresa].filter(Boolean).join(" · ") || "Sin nombre todavía";
     const acc = [`<button class="btn btn-yl btn-sm" data-accion="rg_ver" data-id="${esc(r.folio)}">${ri("foto")}Ver registro</button>`];
     if (e === "revisar") acc.push(`<button class="btn btn-cl btn-sm" data-accion="rg_recibir" data-id="${esc(r.folio)}">Recibir unidad</button>`);
@@ -4469,7 +4475,7 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
     return `<div class="rg-exp" role="dialog" aria-modal="true" aria-label="Registro ${esc(x.folio)}">
       <div class="rg-x-cab"><button type="button" class="rg-cerrar" data-cerrar aria-label="Cerrar">${ri("xc")}</button>
         <div class="rg-x-t"><p class="ct-folio"><b><small>Folio</small>${esc(x.folio)}</b>${x.enviado ? `<span>Enviado el ${esc(fecha(x.enviado, true))}</span>` : `<span>Empezó ${esc(hace(x.creado))}</span>`}</p>
-          <h2>${esc(nombreGrua(r))}</h2><p>${esc([g.tipo, g.capacidad ? g.capacidad + " t" : "", ubic].filter(Boolean).join(" · "))}</p></div>
+          <h2>${esc(nombreGrua(r))}</h2><p>${esc([g.tipo, capTexto(g.tipo, g.capacidad), ubic].filter(Boolean).join(" · "))}</p></div>
         <span class="rg-ch ${ec}">${et}</span></div>
       <div class="rg-x-cuerpo">
         <div class="rg-x-izq">
@@ -4491,7 +4497,7 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
             ${fila("Invitación", x.invitacion ? `${esc(x.invitacion.codigo)} · ${esc(x.invitacion.nombre || "")}${x.invitacion.aliado ? " · aliado" : ""}` : "")}</dl></div>
           <div class="rg-bloque"><h3>${ri("candado")}La grúa</h3><dl>
             ${fila("Tipo", esc(g.tipo))}${fila("Marca y modelo", esc([g.marca, g.modelo].filter(Boolean).join(" ")))}${fila("Año de la grúa", esc(g.anio))}
-            ${fila("Capacidad", g.capacidad ? esc(g.capacidad) + " t" : "")}${fila("Pluma", g.pluma ? esc(g.pluma) + " m" : "")}
+            ${fila("Capacidad", esc(capLargo(g.tipo, g.capacidad)))}${fila("Pluma", g.pluma ? esc(g.pluma) + " m" : "")}
             ${fila("Horómetro", g.horas ? miles(g.horas) + " h" : "")}${fila("Kilometraje", g.km ? miles(g.km) + " km" : "")}
             ${fila("Camión", esc([g.camion_marca, g.camion_modelo, g.camion_anio].filter(Boolean).join(" ")))}
             ${fila("Dónde está", ubic ? `${esc(ubic)}${g.coords ? ` · <a href="${mapa(g.coords.lat, g.coords.lng)}" target="_blank" rel="noopener">ver mapa</a>` : ""}` : "")}</dl></div>
@@ -4529,7 +4535,7 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
         { nombre: "p_canal", etiqueta: "Llegó por", tipo: "select", requerido: true, valor: "formulario", opciones: Object.entries(CANAL_RC).map(([v, t]) => ({ v, t })) },
         { nombre: "p_familia", etiqueta: "Tipo de grúa", tipo: "select", requerido: true, valor: FAM_DE_TIPO[g.tipo] || "", vacio: "Elige el tipo", opciones: Object.entries(FAMILIA).map(([v, t]) => ({ v, t })) },
         { nombre: "p_marca", etiqueta: "Marca", requerido: true, valor: g.marca || "" }, { nombre: "p_modelo", etiqueta: "Modelo", requerido: true, valor: g.modelo || "" },
-        { nombre: "p_anio", etiqueta: "Año", tipo: "tel", requerido: true, valor: g.anio || "" }, { nombre: "p_capacidad_t", etiqueta: "Capacidad (toneladas)", tipo: "tel", valor: g.capacidad || "" },
+        { nombre: "p_anio", etiqueta: "Año", tipo: "tel", requerido: true, valor: g.anio || "" }, { nombre: "p_capacidad_t", etiqueta: g.tipo === "Articulada" ? `Carga máxima (toneladas) · estimada de ${g.capacidad || "?"} t·m, confírmala con su tabla de carga` : "Capacidad (toneladas)", tipo: "tel", valor: capTon(g.tipo, g.capacidad) || "" },
         { nombre: "p_horometro", etiqueta: "Horómetro (horas)", tipo: "tel", valor: g.horas || "" },
         { nombre: "p_ciudad", etiqueta: "Ciudad donde está", requerido: true, valor: g.ciudad || "" },
         { nombre: "p_estado", etiqueta: "Estado", tipo: "select", valor: g.estado || "", vacio: "Elige el estado", opciones: ESTADOS_MX.map((e) => ({ v: e, t: e })) },
@@ -4778,11 +4784,11 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
   // Radar rápido del registro: compara contra las referencias de grúas parecidas del inventario.
   function radarRegistro(x) {
     const g = (x.datos || {}).grua || {}, p = (x.datos || {}).precio || {}, d = datosP();
-    const s = { id: null, familia: FAM_DE_TIPO[g.tipo], capacidad: +g.capacidad || 0, anio: +g.anio || 0, horas: +g.horas || 0, marca: g.marca, modelo: g.modelo };
+    const s = { id: null, familia: FAM_DE_TIPO[g.tipo], capacidad: capTon(g.tipo, g.capacidad), anio: +g.anio || 0, horas: +g.horas || 0, marca: g.marca, modelo: g.modelo };
     if (!s.familia) return "";
     const R = calcular(s, d), pedido = +p.monto || 0, aliado = ((x.invitacion || {}).aliado) || ((x.datos || {}).quien || {}).programa === "aliado";
-    if (!R.n) return `<div class="rg-bloque rdr-mini"><h3>${ri("radar")}Radar de precios</h3>${cajaNueva(R.nueva, pedido, true)}<p class="sin">Aún no hay anuncios de ${esc(g.tipo || "este tipo")}${g.capacidad ? " de " + esc(g.capacidad) + " t" : ""} en el mercado. Agrega dos o tres y el Radar te da el neto para el mensaje 3.</p>
-      <div class="acciones"><button type="button" class="btn btn-yl btn-sm" data-accion="mk_agregar" data-id="${esc(s.familia)}|${esc(g.capacidad || "")}|${esc(g.marca || "")}|${esc(g.modelo || "")}">${ri("radar")}Agregar un anuncio</button></div></div>`;
+    if (!R.n) return `<div class="rg-bloque rdr-mini"><h3>${ri("radar")}Radar de precios</h3>${cajaNueva(R.nueva, pedido, true)}<p class="sin">Aún no hay anuncios de ${esc(g.tipo || "este tipo")}${g.capacidad ? " de " + esc(capTexto(g.tipo, g.capacidad)) : ""} en el mercado. Agrega dos o tres y el Radar te da el neto para el mensaje 3.</p>
+      <div class="acciones"><button type="button" class="btn btn-yl btn-sm" data-accion="mk_agregar" data-id="${esc(s.familia)}|${esc(s.capacidad || "")}|${esc(g.marca || "")}|${esc(g.modelo || "")}">${ri("radar")}Agregar un anuncio</button></div></div>`;
     const net = netoQueCabe(R.anuncio, aliado ? "renueva" : "abierto", d), cabe = pedido && pedido <= net.max;
     const nombre = [g.marca, g.modelo, g.anio].filter(Boolean).join(" ");
     const q = (x.datos || {}).quien || {};

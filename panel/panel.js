@@ -4307,7 +4307,9 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
   function msjMedias(r) {
     const p = PASO[r.paso] || "algún paso";
     return `Hola, ${primerNombre(r.nombre) || ""} 👋 Vimos que empezaste a registrar tu ${r.marca ? "*" + nombreGrua(r) + "*" : "grúa"} y te quedaste en *${p}*.\n\n`
-      + `Tu avance quedó guardado: abre la misma liga *en el mismo celular o computadora donde lo empezaste* y toca *Continuar donde me quedé*.\n👉 ${LIGA_REG}${r.invitacion ? "?i=" + r.invitacion : ""}\n\n`
+      + (r.reanudar
+        ? `Tu avance quedó guardado. Con esta liga lo sigues donde te quedaste, *desde tu celular o tu computadora*:\n👉 ${LIGA_REG}?r=${r.reanudar}${r.invitacion ? "&i=" + r.invitacion : ""}\n\n`
+        : `Tu avance quedó guardado: abre la misma liga *en el mismo celular o computadora donde lo empezaste* y toca *Continuar donde me quedé*.\n👉 ${LIGA_REG}${r.invitacion ? "?i=" + r.invitacion : ""}\n\n`)
       + `Si prefieres, mándame por aquí las fotos que te falten y lo terminamos juntos.\n\n${firmaBloque()}`;
   }
   function msjInvitacion(i) {

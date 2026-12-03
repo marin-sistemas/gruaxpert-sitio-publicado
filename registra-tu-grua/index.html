@@ -346,7 +346,7 @@ svg{--icd:var(--am)}
     <p>¿La tuya es anterior a 2010? También la registramos, en la sección <b>Oportunidades</b>: se vende como está y sin garantía.</p>
   </div>
   <div class="reanudar" id="reanudar" hidden>
-    <div class="aviso"><svg class="ic"><use href="#i-refresh"/></svg><p>Tienes un registro a medias en este teléfono: <b id="reanudar-t"></b>.</p></div>
+    <div class="aviso"><svg class="ic"><use href="#i-refresh"/></svg><p>Tienes un registro a medias: <b id="reanudar-t"></b>. Tu avance está guardado.</p></div>
     <button class="btn btn-am btn-bloque" type="button" data-accion="continuar">Continuar donde me quedé</button>
     <button class="btn btn-cl btn-bloque" type="button" data-accion="nuevo">Registrar otra grúa</button>
   </div>
@@ -867,13 +867,27 @@ window.addEventListener("online",function(){S.archivos.forEach(function(a){if(a.
 /* ---------- inicio ---------- */
 construir();
 var qs=new URLSearchParams(location.search);var inv=(qs.get("i")||"").toUpperCase().replace(/[^A-Z2-9]/g,"").slice(0,10);S.inv=inv||null;
-var prev=lsGet();
+var prev=qs.get("r")?null:lsGet();
 if(prev&&prev.id){S.id=prev.id;S.token=prev.token;S.folio=prev.folio;S.paso=prev.paso||1;pasoGuardado=Math.max(1,S.paso);S.datos=prev.datos||S.datos;S.archivos=(prev.archivos||[]).filter(function(a){return a.ruta});S.inv=prev.inv||S.inv;
  var g=S.datos.grua||{};$("#reanudar-t").textContent=[g.tipo,g.marca||g.marca_sel,g.modelo].filter(Boolean).join(" ")||"datos de contacto";$("#reanudar").hidden=false;
  api("leer").then(function(r){if(r&&r.ok&&r.estado==="enviado"){lsDel();$("#reanudar").hidden=true;S.id=null}if(r&&r.invitacion)aplicarInvitacion(r.invitacion)}).catch(function(){})}
 else if(S.inv){fetch(FN,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({accion:"invitacion",codigo:S.inv})}).then(function(r){return r.json()}).then(function(r){if(r&&r.ok)aplicarInvitacion(r.invitacion)}).catch(function(){})}
+function mostrarReanudar(){var g=S.datos.grua||{};$("#reanudar-t").textContent=[g.tipo,g.marca||g.marca_sel,g.modelo].filter(Boolean).join(" ")||"datos de contacto";$("#reanudar").hidden=false;
+ var bv=$('.paso[data-paso="bienvenida"]');if(bv.firstElementChild!==$("#reanudar"))bv.insertBefore($("#reanudar"),bv.firstChild);$('#reanudar [data-accion="continuar"]').hidden=true;if(S.paso===0)$("#sig").textContent="Continuar donde me quedé"}
+/* Liga para retomar en cualquier celular o computadora: ?r=<id>.<token> (la manda el panel en el mensaje «a medias») */
+var rq=(qs.get("r")||"").match(/^([0-9a-f-]{36})\.([0-9a-f]{36})$/);
+if(rq){try{history.replaceState(null,"",location.pathname+(S.inv?"?i="+S.inv:""))}catch(e){}
+ var antes={id:S.id,token:S.token};S.id=rq[1];S.token=rq[2];
+ api("leer").then(function(r){
+  if(r&&r.ok&&r.estado==="borrador"){var d=r.datos||{};var pn=d._paso;delete d._paso;
+   S.datos=Object.assign({quien:{},grua:{},condiciones:{},documentos:{},precio:{},declaraciones:{}},d);
+   S.archivos=(r.archivos||[]).filter(function(a){return a&&a.ruta});S.folio=r.folio||S.folio;
+   if(r.invitacion&&r.invitacion.codigo)S.inv=r.invitacion.codigo;
+   var ix=PASOS.indexOf(pn);pasoGuardado=ix>0&&ix<PASOS.length-1?ix:1;S.paso=0;lsSet();mostrarReanudar();ir(0,true)}
+  else{S.id=antes.id;S.token=antes.token}
+ }).catch(function(){S.id=antes.id;S.token=antes.token})}
 ir(0,true);
-if($("#reanudar").hidden===false){var bv=$('.paso[data-paso="bienvenida"]');bv.insertBefore($("#reanudar"),bv.firstChild);$('#reanudar [data-accion="continuar"]').hidden=true;$("#sig").textContent="Continuar donde me quedé"}
+if($("#reanudar").hidden===false)mostrarReanudar();
 })();
 </script>
 </body>

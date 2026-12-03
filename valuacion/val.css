@@ -1,0 +1,39 @@
+/* Valuación para el aliado: misma familia que la cotización formal (doc.css) */
+.vx-mg{display:flex;align-items:center;gap:2.6mm;font-size:7.4pt;font-weight:600;color:#C6D4E6}
+.vx-mg img{height:8.4mm;width:auto}
+.vx-doc .cx-cuerpo{gap:3mm}.vx-doc .cx-card{padding:3.4mm 4.2mm;gap:2.2mm}.vx-doc .cx-cuerpo>*{flex:none}
+.vx-top{display:grid;grid-template-columns:70mm 1fr;gap:4mm}
+.vx-top .cx-foto{aspect-ratio:4/3;border-radius:3.5mm}
+.vx-top .cx-foto img{width:100%;height:100%;object-fit:contain}
+.vx-grua{gap:2.4mm}
+.vx-gt{font-size:13pt;font-weight:800;letter-spacing:-.03em;color:var(--az);line-height:1.1}
+.vx-grua .cx-ficha{grid-template-columns:1fr 1fr 1fr;gap:1.2mm 4mm}
+.vx-grua>p{font-size:7.6pt;color:var(--gr);font-weight:600}
+.vx-res{display:grid;grid-template-columns:78mm 1fr;border-radius:3.5mm;overflow:hidden;background:var(--bl);border:.25mm solid #E3E7ED}
+.vx-neto{background:var(--luz);color:#fff;padding:4mm 5.5mm;display:flex;flex-direction:column;gap:1.6mm;justify-content:center}
+.vx-neto small{font-size:6.4pt;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:var(--am)}
+.vx-neto b{font-size:25pt;font-weight:800;letter-spacing:-.04em;line-height:1}
+.vx-neto p{font-size:7.2pt;color:#C6D4E6;line-height:1.45}
+.vx-mer{padding:3.2mm 5.5mm;display:flex;flex-direction:column;gap:2mm;justify-content:center}
+.vx-mer>small{font-size:6.4pt;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:var(--az)}
+.vx-rango{display:flex;justify-content:space-between;align-items:baseline}
+.vx-rango b{font-size:15pt;font-weight:800;letter-spacing:-.03em;color:var(--tin)}
+.vx-ley{font-size:6.6pt;color:var(--gr);font-weight:700;display:flex;align-items:center;gap:1.4mm;margin-top:-.8mm}
+.vx-ley i,.vx-ley em{display:inline-block;width:3mm;height:2mm;border-radius:.6mm;background:var(--az)}.vx-ley em{background:var(--am);margin-left:2.4mm}
+.vx-barra{position:relative;height:3.2mm;border-radius:1.6mm;background:var(--hi)}
+.vx-barra i{position:absolute;top:0;bottom:0;border-radius:1.6mm;background:var(--az)}
+.vx-barra em{position:absolute;top:-1.3mm;width:1.2mm;height:5.8mm;border-radius:.6mm;background:var(--am);transform:translateX(-50%)}
+.vx-mer p{font-size:7.2pt;color:var(--gr);line-height:1.45}
+.vx-cmp{border-radius:3mm;overflow:hidden;border:.25mm solid var(--lin)}
+.vx-th,.vx-tr{display:grid;grid-template-columns:1fr 13mm 17mm 36mm 26mm;gap:3mm;padding:1.25mm 3.6mm;align-items:baseline}
+.vx-th{background:var(--az);color:#fff;font-size:6.2pt;font-weight:800;letter-spacing:.14em;text-transform:uppercase}
+.vx-tr{border-top:.25mm solid var(--lin);font-size:7.6pt}.vx-tr:first-of-type{border-top:0}
+.vx-tr b{font-weight:700;color:var(--tin)}.vx-tr span{color:var(--gr)}
+.vx-th span:last-child,.vx-tr strong{text-align:right}.vx-tr strong{font-weight:800;color:var(--az)}
+.vx-pasos{display:grid;grid-template-columns:repeat(4,1fr);gap:3mm}
+.vx-pasos div{display:flex;flex-direction:column;gap:1.2mm}
+.vx-pasos u{text-decoration:none;display:inline-flex;align-items:center;justify-content:center;width:6.4mm;height:6.4mm;border-radius:1.8mm;background:var(--am);color:var(--az);font-size:8pt;font-weight:800}
+.vx-pasos b{font-size:8.2pt;font-weight:800;color:var(--az)}
+.vx-pasos p{font-size:7pt;color:var(--gr);line-height:1.4}
+.vx-firma{display:flex;justify-content:space-between;align-items:center;gap:4mm;margin-top:.6mm;padding-top:2.4mm;border-top:.25mm solid var(--lin);font-size:7.4pt;color:var(--gr);font-weight:600}
+.vx-firma b{font-weight:800;color:var(--az)}

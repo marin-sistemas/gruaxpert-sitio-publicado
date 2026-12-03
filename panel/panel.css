@@ -1255,3 +1255,12 @@ body.app-interno .graf .col i.cero{display:none}
 .lienzo .caja .vacio,.lienzo .caja .al-dia{box-shadow:none;background:#F7F9FC;border:0}
 .lienzo .vacio{grid-column:1/-1;max-width:none}
 @media (min-width:1280px){.lienzo .kpi3{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}}
+/* Valuación por escrito en el expediente del registro (0076) */
+.rg-val-l{list-style:none;margin:0 0 10px;padding:0;display:grid;gap:8px}
+.rg-val-l li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;border-radius:18px;background:#F4F7FB}
+.rg-val-l li.vieja{opacity:.72}
+.rg-val-l li>div:first-child{display:grid;gap:2px}
+.rg-val-l b{font:800 18px var(--fd,'GXD'),sans-serif;color:var(--azul);letter-spacing:-.02em}
+.rg-val-l small{font-size:12.5px;color:#5B6B80;font-weight:600}
+.rg-val-l .acciones{display:flex;flex-wrap:wrap;gap:6px}
+.rg-val h3 span{font-size:12.5px;font-weight:700;color:#5B6B80;margin-left:6px}

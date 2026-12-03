@@ -731,7 +731,7 @@ function campoHtml(c) {
   else if (c.tipo === "opciones") return `<div class="campo"><span>${esc(c.etiqueta)}</span><div class="opciones" role="radiogroup">${c.opciones.map((o) =>
       `<label class="opcion"><input type="radio" name="${c.nombre}" value="${esc(o.v)}"${String(o.v) === String(val) ? " checked" : ""}><span class="pt"></span>
        <span><b>${esc(o.t)}</b>${o.d ? `<small>${esc(o.d)}</small>` : ""}</span></label>`).join("")}</div></div>`;
-  else if (c.tipo === "acepto") return `<label class="acepto"><input type="checkbox" name="${c.nombre}"><span>${esc(c.etiqueta)}</span></label>`;
+  else if (c.tipo === "acepto") return `<label class="acepto"><input type="checkbox" name="${c.nombre}"${c.valor ? " checked" : ""}><span>${esc(c.etiqueta)}</span></label>`;
   else if (c.tipo === "archivo") return `<div class="campo"><span>${esc(c.etiqueta)}${c.requerido ? "" : " (opcional)"}</span>
       <label class="subir"><input type="file" name="${c.nombre}" accept="${c.acepta || "image/*,application/pdf"}"${c.max > 1 ? " multiple" : ""}>
       <span class="ic">+</span><span><b data-elegido>${c.max > 1 ? "Toma fotos o elígelas" : "Toma una foto o elige un archivo"}</b>
@@ -4511,6 +4511,7 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
           ${faltan.length ? `<p class="rg-falta">${ri("alerta")}Faltan fotos indispensables: ${faltan.map((t) => TOMA[t]).join(", ")}.</p>` : ""}
           ${V.length ? `<div class="rg-bloque"><h3>${ri("video")}Videos</h3><div class="rg-videos">${V.map((a) => `<figure><video src="${esc(a.url)}" controls preload="metadata" playsinline></video><figcaption>${esc(TOMA[a.toma] || a.toma)}${a.fecha ? " · " + esc(fecha(a.fecha, true)) : ""}</figcaption></figure>`).join("")}</div></div>` : ""}
           ${radar}
+          ${valBloque(x)}
         </div>
         <div class="rg-x-der">
           <div class="rg-bloque rg-precio"><small>Quiere recibir</small><b>${p.monto ? G.mxn(+p.monto) : "Sin precio todavía"}</b>
@@ -4598,6 +4599,8 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
   Object.assign(ACCIONES, {
     rg_ver: (folio) => abrir(folio),
     rg_recibir: (folio) => recibir(folio),
+    rg_valuacion: (folio, el) => valuacion(folio, el && el.dataset.val),
+    rg_val_mandar: (folio, el) => valMandar(folio, el && el.dataset.val),
     rg_invitar: () => invitar(),
     rg_liga: async () => avisar(await copiar("https://" + LIGA_REG) ? "Liga copiada: " + LIGA_REG : "No se pudo copiar."),
     rg_escribir: (folio) => {
@@ -4828,6 +4831,96 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
       <p class="rdr-dice">${pedido ? (cabe ? `${ri("okc")}Lo que pide (${G.mxn(pedido)}) <b>cabe</b>: el neto máximo con este mercado es ${G.mxn(net.max)}. Manda el mensaje 3.` : `${ri("alerta")}Lo que pide (${G.mxn(pedido)}) queda <b>arriba</b> del neto que cabe (${G.mxn(net.max)}). Manda el mensaje 3b con ${G.mxn(net.sug)}.`) : "Aún no pone su precio."}</p>
       ${pedido ? `<div class="rdr-args"><div><b>${cabe ? "Mensaje 3 · su neto" : "Mensaje 3b · precio arriba del mercado"}</b><pre>${esc(cabe ? m3 : m3b)}</pre>
         <div class="acciones">${tel10(q.telefono).length === 10 ? `<a class="btn btn-yl btn-sm" href="${esc(wa(q.telefono, cabe ? m3 : m3b))}" target="_blank" rel="noopener"><svg><use href="#i-wa"/></svg>Mandar</a>` : ""}<button type="button" class="btn btn-cl btn-sm" data-rd-copiar="m">Copiar</button></div></div></div>` : ""}</div>`;
+  }
+
+  // ---- Valuación por escrito (0076): el neto del aliado con el Radar, como liga privada ----------------
+  const LIGA_VAL = "https://gruaxpert.com.mx/valuacion/?v=";
+  const VAL_CACHE = {};
+  function valBloque(x) {
+    VAL_CACHE[x.folio] = x;
+    const V = x.valuaciones || [], e = x.estado === "enviado";
+    if (!e && !V.length) return "";
+    const vis = (v) => v.vistas ? `La abrió ${v.vistas === 1 ? "una vez" : v.vistas + " veces"} · ${esc(hace(v.ultima_vista))}` : "Aún no la abre";
+    return `<div class="rg-bloque rg-val"><h3>${ri("ticket")}Valuación por escrito${V.length ? ` <span>${V.length === 1 ? "1 enviada" : V.length + " versiones"}</span>` : ""}</h3>
+      ${V.length ? `<ul class="rg-val-l">${V.slice(0, 3).map((v, i) => `<li${i ? ' class="vieja"' : ""}><div><b>${G.mxn(+v.neto)}</b><small>${esc(v.folio)}${v.version > 1 ? " · v" + v.version : ""} · ${vis(v)}</small></div>
+        <div class="acciones"><a class="btn btn-cl btn-sm" href="${LIGA_VAL}${esc(v.token)}" target="_blank" rel="noopener">${ri("liga")}Abrir</a>
+          <button type="button" class="btn btn-yl btn-sm" data-accion="rg_val_mandar" data-id="${esc(x.folio)}" data-val="${esc(v.id)}"><svg><use href="#i-wa"/></svg>Mandar</button>
+          ${i === 0 ? `<button type="button" class="btn btn-cl btn-sm" data-accion="rg_valuacion" data-id="${esc(x.folio)}" data-val="${esc(v.id)}">Corregir</button>` : ""}</div></li>`).join("")}</ul>`
+        : `<p class="sin">Arma el neto por escrito con el Radar: rango de mercado, grúas parecidas y la foto del aliado. Se manda como liga privada.</p>`}
+      ${e ? `<div class="acciones"><button type="button" class="btn ${V.length ? "btn-cl" : "btn-yl"} btn-sm" data-accion="rg_valuacion" data-id="${esc(x.folio)}">${ri("ticket")}${V.length ? "Nueva valuación" : "Armar valuación por escrito"}</button></div>` : ""}</div>`;
+  }
+  function msjValuacion(x, v) {
+    const q = (x.datos || {}).quien || {}, g = (x.datos || {}).grua || {};
+    const nombre = [g.marca, g.modelo, g.anio].filter(Boolean).join(" ") || "grúa";
+    return `${primerNombre(q.nombre) || "Hola"}, aquí está la valuación de tu *${nombre}* (folio ${x.folio}) con *tu neto por escrito: ${G.mxn(+v.neto)}*.\n\n`
+      + `Ahí ves lo que vale en el mercado y las grúas parecidas que hoy están a la venta:\n👉 ${LIGA_VAL}${v.token}\n\n`
+      + `Si te late, tócale *Acepto mi neto* y seguimos con la publicación. Cualquier duda, aquí estoy.\n\n${firmaBloque()}`;
+  }
+  function valMandar(folio, id) {
+    const x = VAL_CACHE[folio]; if (!x) return;
+    const v = (x.valuaciones || []).find((y) => y.id === id); if (!v) return;
+    const q = (x.datos || {}).quien || {};
+    mensajes(q.nombre, q.telefono, [["Valuación por escrito", msjValuacion(x, v)]], { titulo: `Mandar valuación a ${primerNombre(q.nombre) || "el aliado"}` });
+  }
+  const valLectura = (neto, min, max) => !neto || !min || !max ? ""
+    : neto < min ? "Tu neto está calculado para que tu grúa se venda pronto frente a las grúas parecidas que hoy están a la venta."
+    : neto > max ? "Tu neto queda arriba de lo que hoy piden por grúas parecidas; puede tardar más en venderse."
+    : "Por su año, sus horas y lo que se ve en las fotos, tu grúa está dentro del rango de mercado.";
+  async function valFn(body) {
+    const r = await fetch(`${SB}/functions/v1/gx-registro`, { method: "POST",
+      headers: { Authorization: "Bearer " + await token(), "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 401) { guardar(null); throw new Error("Tu sesión terminó. Vuelve a entrar."); }
+    if (!r.ok || !j.ok) throw new Error(j.message || "No se pudo guardar. Intenta de nuevo.");
+    return j.result;
+  }
+  async function valuacion(folio, idPrevio) {
+    let x;
+    try { x = await comando("registro_detalle", { folio }); } catch (e) { return avisar(e.message); }
+    VAL_CACHE[folio] = x;
+    const d = datosP(), dt = x.datos || {}, g = dt.grua || {}, q = dt.quien || {}, p = dt.precio || {};
+    const previa = idPrevio ? (x.valuaciones || []).find((v) => v.id === idPrevio) : null;
+    const s = { id: null, familia: FAM_DE_TIPO[g.tipo], capacidad: capTon(g.tipo, g.capacidad), anio: +g.anio || 0, horas: +g.horas || 0, marca: g.marca, modelo: g.modelo };
+    const R = s.familia ? calcular(s, d) : { n: 0, C: [] };
+    const aliado = ((x.invitacion || {}).aliado) || q.programa === "aliado", pedido = +p.monto || 0;
+    const net = R.n ? netoQueCabe(R.anuncio, aliado ? "renueva" : "abierto", d) : null;
+    const neto0 = previa ? +previa.neto : net ? (pedido && pedido <= net.max ? pedido : net.sug) : pedido || null;
+    const min0 = previa ? +previa.mercado_min : R.n ? R.p25 : null, max0 = previa ? +previa.mercado_max : R.n ? R.p75 : null;
+    const ref = (r) => ({ grua: [r.marca, r.modelo].filter(Boolean).join(" ") || String(r.descripcion || "Grúa").slice(0, 60), anio: r.anio ? String(r.anio) : "",
+      horas: r.horometro ? miles(r.horometro) : "", lugar: [r.ciudad, r.origen === "ext" ? (r.pais || "extranjero") : ""].filter(Boolean).join(", "),
+      precio: Math.round(+r.precio || +r.p || 0), fecha: r.fecha_anuncio || "" });
+    const cands = (R.C || []).filter((r) => !r.fuera && !r._propia && (+r.precio || +r.p))
+      .sort((a, b) => Math.abs(a.p - (R.med || a.p)) - Math.abs(b.p - (R.med || b.p))).slice(0, 8).map(ref);
+    const elegidos = previa ? new Set((previa.comparables || []).map((c) => c.grua + "|" + c.anio + "|" + c.precio)) : null;
+    const fotos = (x.archivos || []).filter((a) => a.tipo === "foto" && a.ruta);
+    const foto = (fotos.find((a) => a.toma === "frente") || fotos[0] || {}).ruta || "";
+    const titulo = [g.marca, g.modelo, g.anio].filter(Boolean).join(" ") || g.tipo || "Grúa";
+    const campos = [
+      { nombre: "neto", etiqueta: "Su neto propuesto", tipo: "dinero", requerido: true, valor: neto0,
+        ayuda: net ? `Con este mercado: sugerido ${G.mxn(net.sug)}, máximo ${G.mxn(net.max)}.${pedido ? " Pidió " + G.mxn(pedido) + "." : ""}` : pedido ? `Pidió ${G.mxn(pedido)}. Sin comparables, pon el rango a mano.` : "" },
+      { nombre: "mercado_min", etiqueta: "Mercado desde", tipo: "dinero", requerido: true, valor: min0 },
+      { nombre: "mercado_max", etiqueta: "Mercado hasta", tipo: "dinero", requerido: true, valor: max0, ayuda: R.n ? `Radar: ${R.n} comparables, confianza ${R.conf}.` : "" },
+      { nombre: "lectura", etiqueta: "Cómo lo leemos (lo ve el aliado)", tipo: "texto_largo", valor: previa ? previa.lectura || "" : valLectura(neto0, min0, max0) },
+      { nombre: "estado", etiqueta: "Estado según fotos", valor: previa ? (previa.grua || {}).estado || "" : "", ayuda: "Ejemplo: «Buen estado, sin fugas visibles»." },
+      { nombre: "vence", etiqueta: "Vigente hasta", tipo: "fecha", requerido: true, valor: previa && previa.vence >= hoyLocal() ? previa.vence : hoyLocal(30) }]
+      .concat(cands.map((c, i) => ({ nombre: "cmp_" + i, tipo: "acepto", valor: elegidos ? elegidos.has(c.grua + "|" + c.anio + "|" + c.precio) : i < 4,
+        etiqueta: `Comparable: ${c.grua}${c.anio ? " " + c.anio : ""} · ${c.lugar || "sin ciudad"} · ${G.mxn(c.precio)}` })));
+    hoja({ titulo: previa ? `Corregir valuación ${previa.folio}` : "Valuación por escrito",
+      nota: `Para ${esc(q.nombre || "el aliado")} · ${esc(titulo)}. ${R.n ? "Todo viene del Radar: revísalo." : "Aún no hay anuncios parecidos en el Radar: agrega alguno o pon el rango a mano."} El aliado ve su neto, el rango, las grúas que marques y la foto ${foto ? "de frente" : "(no hay fotos)"}; nunca ve a cuánto se venderá.`,
+      campos, boton: previa ? "Guardar versión nueva" : "Crear valuación",
+      enviar: async (v, llave) => {
+        if (v.mercado_min > v.mercado_max) throw new Error("El mercado «desde» no puede ser mayor que «hasta».");
+        const datos = { neto: v.neto, mercado_min: v.mercado_min, mercado_max: v.mercado_max, lectura: v.lectura || "", vence: v.vence,
+          grua: { titulo, tipo: g.tipo || "", capacidad: capTexto(g.tipo, g.capacidad), marca: g.marca || "", modelo: g.modelo || "", anio: g.anio || "",
+            horas: g.horas ? miles(g.horas) + " h" : "", ubicacion: [g.ciudad, g.estado].filter(Boolean).join(", "), estado: v.estado || "", foto_ruta: foto },
+          comparables: cands.filter((c, i) => v["cmp_" + i]) };
+        const r = await valFn({ accion: "valuacion_guardar", args: { registro: folio, datos, id: previa ? previa.id : null, firma: NOMBRE_FIRMA[firma()] || firma(), llave } });
+        const nv = { id: r.id, folio: r.folio, token: r.token, version: r.version, neto: v.neto, vistas: 0 };
+        x.valuaciones = [nv].concat((x.valuaciones || []).filter((y) => y.id !== r.id)); VAL_CACHE[folio] = x;
+        const caja = document.querySelector(".rg-exp .rg-val"); if (caja) caja.outerHTML = valBloque(x);
+        setTimeout(() => mensajes(q.nombre, q.telefono, [["Valuación por escrito", msjValuacion(x, nv)]], { titulo: `Valuación ${r.folio} lista` }), 60);
+        return `Valuación ${r.folio} lista.`;
+      } });
   }
 
   // ---- Agregar al mercado: pega la liga o el texto del anuncio, revisa y guarda ----------------

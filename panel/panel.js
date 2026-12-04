@@ -4659,17 +4659,19 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
   // Repetida: la misma grúa publicada dos veces (queda fuera). Subasta: su precio es de salida, no de venta (pesa menos).
   const esRepetida = (r) => r.vigente === false && /duplicad/i.test(r.notas || "");
   const esSubasta = (r) => /subasta/i.test(r.notas || "");
+  const sinCamion = (r) => /s[oó]lo gr[uú]a|sin cami[oó]n/i.test(r.notas || "");
   // Nombre de la grúa: marca, modelo y año escritos bien; si no hay, lo que dijo el anuncio (sin gritar en mayúsculas).
   const nombreRef = (r) => { if (r.marca && r.modelo) return [r.marca, r.modelo, r.tipo === "nueva" ? "nueva" : r.anio].filter(Boolean).join(" ");
     // Sin modelo: la marca y el año (el título del anuncio a veces trae el camión en lugar de la grúa).
     if (r.marca && r.capturado_por === "barrido") return [r.marca, (Object.fromEntries(FAM_OPC)[r.familia] || ""), r.tipo === "nueva" ? "nueva" : r.anio].filter(Boolean).join(" ");
     const d = String(r.descripcion || "").trim(); if (d && d === d.toUpperCase() && /[A-Z]{4}/.test(d)) return d.toLowerCase().replace(/(^|\s)\S/g, (m) => m.toUpperCase());
     return d || [r.marca, r.modelo, r.anio].filter(Boolean).join(" ") || r.fuente || "Grúa"; };
-  const chipsRef = (r) => (esSubasta(r) ? `<em class="mk-o sub">Subasta</em>` : "") + (esRepetida(r) ? `<em class="mk-o baja">Repetida</em>` : r.vigente === false ? `<em class="mk-o baja">Ya no publicada</em>` : "");
+  const chipsRef = (r) => (esSubasta(r) ? `<em class="mk-o sub">Subasta</em>` : "") + (sinCamion(r) ? `<em class="mk-o sub">Sólo grúa</em>` : "") + (esRepetida(r) ? `<em class="mk-o baja">Repetida</em>` : r.vigente === false ? `<em class="mk-o baja">Ya no publicada</em>` : "");
   function comparables(s, d) {
     const cap = +s.capacidad || 0, refs = d.referencias || [], un = d.unidades || [];
     return refs.map((r) => {
       if (r.tipo === "nueva" || esRepetida(r)) return null;
+      if (sinCamion(r) && (s.familia === "articulated_hiab" || s.familia === "titan")) return null;
       const propia = !!s.id && r.asset_id === s.id;
       const o = !propia && r.asset_id ? un.find((x) => x.id === r.asset_id) : null;
       if (!propia) {
@@ -4692,7 +4694,19 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
       if (!mismo && cap && rc && Math.abs(cap - rc) / cap >= 0.05) p *= Math.min(1.4, Math.max(0.7, Math.pow(cap / rc, AJ.cap)));
       return { p, r, mismo };
     }).filter(Boolean);
-    if (!xs.length) return null;
+    if (!xs.length) {
+      const y = new Date().getFullYear();
+      const cn = (d.referencias || []).filter((r) => r.tipo === "anuncio" && r.familia === s.familia && r.vigente !== false && +r.anio >= y - 1 && !esSubasta(r)
+        && !(sinCamion(r) && (s.familia === "articulated_hiab" || s.familia === "titan"))).map((r) => {
+        const rc = +r.capacidad_t || 0; if (!cap || !rc || Math.abs(rc - cap) / cap > 0.35) return null;
+        const pm = puestoMx(r, s.familia); let p = pm ? pm.v : +r.precio;
+        if (Math.abs(cap - rc) / cap >= 0.05) p *= Math.min(1.4, Math.max(0.7, Math.pow(cap / rc, AJ.cap)));
+        return { p, r };
+      }).filter(Boolean);
+      if (!cn.length) return null;
+      const ps0 = cn.map((x) => x.p).sort((a, b) => a - b);
+      return { p: Math.round(cuantil(ps0, 0.5) / 10000) * 10000, n: cn.length, mismo: false, casi: true, refs: cn.map((x) => x.r) };
+    }
     const m = xs.filter((x) => x.mismo), use = m.length ? m : xs, ps = use.map((x) => x.p).sort((a, b) => a - b);
     return { p: Math.round(cuantil(ps, 0.5) / 10000) * 10000, n: use.length, mismo: !!m.length, refs: use.map((x) => x.r) };
   }
@@ -4824,7 +4838,7 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
     if (!N) return "";
     const pct = precio ? Math.round(precio / N.p * 100) : null;
     return `<div class="mk-nueva${mini ? " mini" : ""}">${ri("estrella")}<div><small>Nueva hoy, puesta en México</small><b>${G.mxn(N.p)}</b>
-      <span>${N.mismo ? "Mismo modelo" : "Modelo parecido, ajustado por capacidad"} · ${N.n} ${N.n === 1 ? "referencia" : "referencias"}${N.refs.some((x) => /^(ESTIMADO|SUPUESTO)/.test(x.notas || "")) ? " · estimado" : ""}</span></div>
+      <span>${N.casi ? `Grúas ${new Date().getFullYear() - 1}–${new Date().getFullYear()} a la venta (casi nuevas), ajustadas por capacidad` : N.mismo ? "Mismo modelo" : "Modelo parecido, ajustado por capacidad"} · ${N.n} ${N.n === 1 ? "referencia" : "referencias"}${N.casi || N.refs.some((x) => /^(ESTIMADO|SUPUESTO)/.test(x.notas || "")) ? " · estimado" : ""}</span></div>
       ${pct ? `<div class="mk-pct"><b>${pct} %</b><small>${mini ? "de nueva, lo que pide" : "de nueva, nuestro precio"}</small></div>` : ""}</div>`;
   }
   document.addEventListener("click", async (e) => {

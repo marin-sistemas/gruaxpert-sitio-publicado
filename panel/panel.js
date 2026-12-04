@@ -588,6 +588,7 @@ function detalleUnidad(u, d) {
         ${d.soy_direccion !== false && u.publicacion !== "sold" && u.publicacion !== "reserved" ? `<button class="btn btn-cl btn-sm" data-accion="precio" data-id="${u.id}">Autorizar precio</button>
           <button class="btn btn-cl btn-sm" data-accion="excepcion" data-id="${u.id}">Excepción al mínimo</button>` : ""}
         ${u.puede_pedir ? `<button class="btn btn-cl btn-sm" data-accion="pub_pedir" data-id="${u.id}">Pedir publicación</button>` : ""}
+        ${d.soy_direccion !== false && u.publicacion === "published" && u.publicacion_id ? `<button class="btn btn-cl btn-sm" data-accion="pub_quitar" data-id="${u.id}">Quitar de la venta</button>` : ""}
         ${u.solicitud && u.solicitud.puedo_aprobar ? `<button class="btn btn-yl btn-sm" data-accion="pub_aprobar" data-id="${u.id}">Aprobar y publicar</button>
           <button class="btn btn-cl btn-sm" data-accion="pub_rechazar" data-id="${u.id}">Rechazar</button>` : ""}
         ${u.revisada_pedida && u.revisada_pedida.puedo_aprobar ? `<button class="btn btn-yl btn-sm" data-accion="pub_revisada" data-id="${u.id}">Aprobar revisada</button>
@@ -1129,6 +1130,17 @@ Object.assign(ACCIONES, {
   pub_aprobar: (id) => { const u = buscar("unidades", id);
     hoja({ titulo: "Aprobar y publicar", nota: `${esc(u.nombre)} sale ${u.solicitud.nivel === "revisada" ? "<b>revisada en sitio</b>" : "<b>en vitrina</b>"} a ${mxn(u.precio_lista)}. Entra a la página en la siguiente actualización del sitio.`,
       campos: [], boton: "Aprobar y publicar", enviar: async (v, k) => { await comando("aprobar_publicacion", { p_publication_id: u.publicacion_id }, k); return "Publicada."; } }); },
+  // Sin exclusividad el dueño puede venderla por su lado: se quita del sitio en un paso.
+  pub_quitar: (id) => { const u = buscar("unidades", id);
+    hoja({ titulo: "Quitar de la venta", nota: `${esc(u.nombre)} deja de verse en la página. Se puede volver a publicar después con «Pedir publicación».`,
+      campos: [{ nombre: "p_reason", etiqueta: "Por qué", tipo: "opciones", requerido: true, valor: "vendida_dueno", opciones: [
+        { v: "vendida_dueno", t: "El dueño la vendió por su lado" }, { v: "retirada_dueno", t: "El dueño ya no la quiere vender" },
+        { v: "pausa", t: "Pausa (fotos, precio o revisión)" }, { v: "otro", t: "Otro motivo" }] },
+        { nombre: "nota", etiqueta: "Nota", tipo: "texto_largo" }],
+      boton: "Quitar de la venta", peligro: true, enviar: async (v, k) => {
+        const mot = { vendida_dueno: "El dueño la vendió por su lado", retirada_dueno: "El dueño ya no la quiere vender", pausa: "Pausa", otro: "Otro" }[v.p_reason] || v.p_reason;
+        await comando("unpublish", { p_publication_id: u.publicacion_id, p_reason: mot + (v.nota ? ": " + v.nota : "") }, k);
+        return "Quitada de la venta. Sale del sitio en unos minutos."; } }); },
   pub_rechazar: (id) => { const u = buscar("unidades", id);
     hoja({ titulo: "Rechazar publicación", nota: esc(u.nombre), campos: [{ nombre: "p_motivo", etiqueta: "Motivo", tipo: "texto_largo", requerido: true }],
       boton: "Rechazar", peligro: true, enviar: async (v, k) => { await comando("rechazar_publicacion", { p_publication_id: u.publicacion_id, p_motivo: v.p_motivo }, k); return "Solicitud rechazada."; } }); },

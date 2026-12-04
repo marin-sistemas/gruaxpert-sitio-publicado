@@ -61,6 +61,20 @@
     if (q(".tc-loc span")) q(".tc-loc span").textContent = u.ciudad || "";
     return a;
   }
+  function tarjetaX(base, u) {
+    var a = base.cloneNode(true), fs = u.fotos || [], fam = FAM[u.familia] || ["Grúa", "", "Grúa"], q = function (s) { return a.querySelector(s); };
+    a.href = "/gruas/" + u.slug + "/"; a.dataset.vivo = u.slug;
+    var im = a.querySelectorAll(".x-ph img");
+    im.forEach(function (x, i) { if (!fs[i]) { x.remove(); return; } x.removeAttribute("srcset"); x.removeAttribute("sizes"); x.src = fs[i]; x.alt = i ? "" : [u.marca, u.modelo].filter(Boolean).join(" "); });
+    if (q(".x-sl")) q(".x-sl").innerHTML = "<i></i>" + (u.revisada ? "Revisada · " + (u.puntos || "") + " puntos" : "Con revisión en sitio");
+    if (q(".x-ty")) q(".x-ty").innerHTML = "<i></i>" + esc(fam[2]) + (u.ciudad ? " · " + esc(u.ciudad) : "");
+    if (q("h3")) q("h3").innerHTML = esc([u.marca, u.modelo].filter(Boolean).join(" ")) + (u.anio ? "<small>" + esc(u.anio) + "</small>" : "");
+    var es = q(".x-es");
+    if (es) es.innerHTML = [[cap(u), "capacidad"], [u.anio, "modelo"], +u.horometro ? [nf.format(+u.horometro) + " h", "horómetro"] : [u.ciudad, "ubicación"]]
+      .filter(function (x) { return x[0]; }).map(function (x) { return "<div><b>" + esc(x[0]) + "</b><span>" + x[1] + "</span></div>"; }).join("");
+    if (q(".x-pp strong")) q(".x-pp strong").textContent = mxn(u.precio);
+    return a;
+  }
   function enListas(us) {
     var path = location.pathname, famPag = null;
     Object.keys(FAM).forEach(function (k) { if (path === "/gruas/" + FAM[k][1] + "/") famPag = k; });
@@ -71,6 +85,10 @@
       var c = document.getElementById("cat-cuenta"), n = cat.querySelectorAll(".unit").length;
       if (c && nuevas.length) c.textContent = n + (n === 1 ? " unidad disponible" : " unidades disponibles");
     }
+    // Portada (rediseño): carrusel #pista con tarjetas a.x-uc.
+    var px = !cat && document.getElementById("pista"), bx = px && px.querySelector("a.x-uc");
+    if (px && bx && !document.body.hasAttribute("data-vivo-ficha")) us.filter(function (u) { return u.estado === "published" && !px.querySelector('[data-vivo="' + u.slug + '"],a[href="/gruas/' + u.slug + '/"]'); })
+      .forEach(function (u) { px.appendChild(tarjetaX(bx, u)); }); // al final: no mueve la tarjeta que ya se está viendo
     var pista = !cat && document.querySelector(".carrusel-pista"), b2 = pista && pista.querySelector("article.tc");
     if (pista && b2 && !document.body.hasAttribute("data-vivo-ficha")) us.filter(function (u) { return u.estado === "published" && !pista.querySelector('[data-folio="' + u.slug + '"]'); })
       .slice().reverse().forEach(function (u) { pista.insertBefore(tarjeta(b2, u), pista.firstChild); });

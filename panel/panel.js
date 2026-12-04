@@ -4555,7 +4555,7 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
       d.resumen_documentos ? "Documentos: " + d.resumen_documentos : "", p.negociable ? "Abierto a negociar." : "Precio firme.",
       d.compromiso ? "Compromiso de mantenimiento antes de la venta." : "", g.camion_marca ? `Camión: ${[g.camion_marca, g.camion_modelo, g.camion_anio].filter(Boolean).join(" ")}.` : "",
       g.km ? `Kilometraje: ${miles(g.km)} km.` : "", d.notas ? "Notas del dueño: " + d.notas : ""].filter(Boolean).join("\n");
-    hoja({ titulo: "Recibir unidad del registro", nota: `Todo viene del registro ${esc(x.folio)}: revísalo y confírmalo. Las fotos del registro quedan ligadas.`,
+    hoja({ titulo: "Recibir unidad del registro", nota: `Todo viene del registro ${esc(x.folio)}: revísalo y confírmalo. Las fotos del registro pasan a su ficha (menos la placa de serie) y su autorización de publicación queda como acuerdo firmado.`,
       campos: [{ nombre: "p_origen", etiqueta: "Origen", tipo: "opciones", requerido: true, valor: aliado ? "renueva" : "abierto", opciones: [
           { v: "abierto", t: "Mercado abierto", d: "Un vendedor que ya la tenía a la venta. Margen de referencia 25 %." },
           { v: "renueva", t: "Programa Renueva", d: "Un aliado de Marín Grúas. Margen de referencia 15 %, sin captación." }] },
@@ -4574,9 +4574,17 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
       boton: "Recibir unidad", enviar: async (v, k) => {
         const r = await comando("recibir_unidad", { ...v, p_estado: v.p_estado || null, p_submission_id: x.submission_id || null,
           p_anio: numero(v.p_anio), p_capacidad_t: v.p_capacidad_t == null ? null : numero(v.p_capacidad_t), p_horometro: v.p_horometro == null ? null : numero(v.p_horometro) }, k);
+        // Las fotos del registro pasan a la ficha (las que ve el sitio). La placa de serie no se publica.
+        const fotos = (x.archivos || []).filter((a) => a.tipo === "foto" && a.url && !/placa|serie/.test(a.toma || "")).slice(0, 24);
+        let n = 0;
+        for (const f of fotos) {
+          try { const bl = await (await fetch(f.url)).blob();
+            await subir("foto_ficha", r.asset_id, new File([bl], (f.toma || "foto") + ".jpg", { type: bl.type || "image/jpeg" }), null, `${k}-f-${f.toma}`); n++; }
+          catch (e) { /* una foto que no pasa no detiene la recepción; se sube a mano desde la ficha */ }
+        }
         document.querySelectorAll(".rg-fondo").forEach((f) => f.remove()); document.body.classList.remove("rg-sin-scroll");
         vista.pestana = "recepcion"; vista.elegida = true;
-        return `Recibida como ${r.folio}. Ahora revísala punto por punto y corre el Radar.`; } });
+        return `Recibida como ${r.folio}${fotos.length ? ` con ${n} de ${fotos.length} fotos del registro en su ficha` : ""}. Ahora revísala punto por punto y corre el Radar.`; } });
   }
 
   // ---- Invitar ------------------------------------------------------------------

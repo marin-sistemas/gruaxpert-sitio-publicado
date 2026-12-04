@@ -4848,7 +4848,7 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
       <div class="rdr-tres rdr-tres-mini"><div class="rdr-t rdr-t-a"><small>Anuncio</small><b>${mxnCorto(R.anuncio)}</b></div><div class="rdr-t rdr-t-m"><small>Mercado</small><b>${mxnCorto(R.mercado)}</b></div><div class="rdr-t rdr-t-r"><small>Salida rápida</small><b>${mxnCorto(R.rapida)}</b></div></div>
       ${cajaNueva(R.nueva, pedido, true)}
       <p class="rdr-fuentes">${R.mx} de México · ${R.ext} del extranjero, puestas en México</p>
-      <p class="rdr-dice">${pedido ? (cabe ? `${ri("okc")}Lo que pide (${G.mxn(pedido)}) <b>cabe</b>: el neto máximo con este mercado es ${G.mxn(net.max)}. Manda el mensaje 3.` : `${ri("alerta")}Lo que pide (${G.mxn(pedido)}) queda <b>arriba</b> del neto que cabe (${G.mxn(net.max)}). Manda el mensaje 3b con ${G.mxn(net.sug)}.`) : "Aún no pone su precio."}</p>
+      <p class="rdr-dice">${pedido ? (cabe ? `${ri("okc")}<span>Lo que pide (${G.mxn(pedido)}) <b>cabe</b>: el neto máximo con este mercado es ${G.mxn(net.max)}. Manda el mensaje 3.</span>` : `${ri("alerta")}<span>Lo que pide (${G.mxn(pedido)}) queda <b>arriba</b> del máximo que cabe (${G.mxn(net.max)}). El mensaje 3b le propone ${G.mxn(net.sug)}.</span>`) : "Aún no pone su precio."}</p>
       ${pedido ? `<div class="rdr-args"><div><b>${cabe ? "Mensaje 3 · su neto" : "Mensaje 3b · precio arriba del mercado"}</b><pre>${esc(cabe ? m3 : m3b)}</pre>
         <div class="acciones">${tel10(q.telefono).length === 10 ? `<a class="btn btn-yl btn-sm" href="${esc(wa(q.telefono, cabe ? m3 : m3b))}" target="_blank" rel="noopener"><svg><use href="#i-wa"/></svg>Mandar</a>` : ""}<button type="button" class="btn btn-cl btn-sm" data-rd-copiar="m">Copiar</button></div></div></div>` : ""}</div>`;
   }
@@ -4860,7 +4860,9 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
     VAL_CACHE[x.folio] = x;
     const V = x.valuaciones || [], e = x.estado === "enviado";
     if (!e && !V.length) return "";
-    const vis = (v) => v.vistas ? `La abrió ${v.vistas === 1 ? "una vez" : v.vistas + " veces"} · ${esc(hace(v.ultima_vista))}` : "Aún no la abre";
+    const vis = (v) => v.acepto_at ? `<em class="v-ok">Tocó «Acepto mi neto» ${esc(hace(v.acepto_at))}</em>`
+      : v.duda_at ? `<em class="v-duda">Tocó «Tengo una duda» ${esc(hace(v.duda_at))}</em>`
+      : v.vistas ? `La abrió ${v.vistas === 1 ? "una vez" : v.vistas + " veces"} · ${esc(hace(v.ultima_vista))}` : "Aún no la abre";
     return `<div class="rg-bloque rg-val"><h3>${ri("ticket")}Valuación por escrito${V.length ? ` <span>${V.length === 1 ? "1 enviada" : V.length + " versiones"}</span>` : ""}</h3>
       ${V.length ? `<ul class="rg-val-l">${V.slice(0, 3).map((v, i) => `<li${i ? ' class="vieja"' : ""}><div><b>${G.mxn(+v.neto)}</b><small>${esc(v.folio)}${v.version > 1 ? " · v" + v.version : ""} · ${vis(v)}</small></div>
         <div class="acciones"><a class="btn btn-cl btn-sm" href="${LIGA_VAL}${esc(v.token)}" target="_blank" rel="noopener">${ri("liga")}Abrir</a>
@@ -4872,7 +4874,9 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
   function msjValuacion(x, v) {
     const q = (x.datos || {}).quien || {}, g = (x.datos || {}).grua || {};
     const nombre = [g.marca, g.modelo, g.anio].filter(Boolean).join(" ") || "grúa";
+    const pidio = +((x.datos || {}).precio || {}).monto || 0;
     return `${primerNombre(q.nombre) || "Hola"}, aquí está la valuación de tu *${nombre}* (folio ${x.folio}) con *tu neto por escrito: ${G.mxn(+v.neto)}*.\n\n`
+      + (pidio > +v.neto ? `Pediste ${G.mxn(pidio)}; con lo que hoy se está vendiendo, a ese precio tardaría en salir. Con este neto sale a un precio que sí se mueve y te llegan compradores serios.\n\n` : "")
       + `Ahí ves lo que vale en el mercado y las grúas parecidas que hoy están a la venta:\n👉 ${LIGA_VAL}${v.token}\n\n`
       + `Si te late, tócale *Acepto mi neto* y seguimos con la publicación. Cualquier duda, aquí estoy.\n\n${firmaBloque()}`;
   }
@@ -4910,7 +4914,11 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
       horas: r.horometro ? miles(r.horometro) : "", lugar: [r.ciudad, r.origen === "ext" ? (r.pais || "extranjero") : ""].filter(Boolean).join(", "),
       precio: Math.round(+r.precio || +r.p || 0), fecha: r.fecha_anuncio || "" });
     const cands = (R.C || []).filter((r) => !r.fuera && !r._propia && (+r.precio || +r.p))
-      .sort((a, b) => Math.abs(a.p - (R.med || a.p)) - Math.abs(b.p - (R.med || b.p))).slice(0, 8).map(ref);
+      .map((r) => ({ r, k: (r.anio && +g.anio ? Math.abs(r.anio - g.anio) : 6)
+        + (g.modelo && r.modelo && String(r.modelo).toLowerCase() === String(g.modelo).toLowerCase() ? -4 : g.marca && r.marca && String(r.marca).toLowerCase() === String(g.marca).toLowerCase() ? -1.5 : 0)
+        + (R.med ? Math.abs(r.p - R.med) / R.med * 8 : 0) }))
+      .sort((a, b) => a.k - b.k).map((o) => o.r)
+      .filter((r, i, L) => i < 3 || !(+g.anio) || !r.anio || Math.abs(r.anio - g.anio) <= 10 || L.length <= 3).slice(0, 8).map(ref);
     const elegidos = previa ? new Set((previa.comparables || []).map((c) => c.grua + "|" + c.anio + "|" + c.precio)) : null;
     const fotos = (x.archivos || []).filter((a) => a.tipo === "foto" && a.ruta);
     const foto = (fotos.find((a) => a.toma === "frente") || fotos[0] || {}).ruta || "";

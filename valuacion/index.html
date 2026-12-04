@@ -176,7 +176,7 @@ ${V.comparables.map((c) => `<div class="vx-tr"><b>${esc(c.grua)}</b><span>${esc(
     const t = e.target.closest("[data-acepto],[data-duda],[data-pdf]"); if (!t || !V) return;
     e.preventDefault();
     if (t.matches("[data-pdf]")) return imprimir();
-    evento("whatsapp");
+    evento(t.matches("[data-acepto]") ? "acepto" : "duda");
     const nom = pila() || "aliado";
     const txt = t.matches("[data-acepto]")
       ? `Hola, soy ${nom}. Revisé la valuación *${V.folio}* de mi *${titulo()}* y *acepto mi neto de ${mxn(V.neto)}*. ¿Qué sigue?`

@@ -510,7 +510,7 @@ svg{--icd:var(--am)}
     </div>
   </div>
   <div class="grupo" id="grupo-tarjeta" hidden>
-    <h3>Tarjeta de circulación del camión</h3>
+    <h3 id="tit-tarjeta">Tarjeta de circulación del camión</h3>
     <div class="chips" data-campo="documentos.tarjeta" data-unico>
       <button class="chip" type="button" data-v="Vigente">Vigente</button>
       <button class="chip" type="button" data-v="Vencida">Vencida</button>
@@ -652,7 +652,7 @@ var VIDEOS=[{t:"video-motor",n:"Motor arrancando",h:"15 segundos, desde el arran
 var CONDS=[
  {k:"fugas",t:"Sin fugas",d:"Ni de aceite de motor ni hidráulico: estacionada 10 minutos, no gotea al piso.",si:"Sí, sin fugas",no:"Tiene alguna",p:"¿Dónde está la fuga?"},
  {k:"reparaciones",t:"Sin reparaciones de brazo o componentes que comprometan su correcto funcionamiento",d:"La pluma, sus secciones y la estructura no tienen soldaduras de reparación, refuerzos ni piezas hechizas.",si:"Sí, sin reparaciones",no:"Tiene alguna",p:"¿Qué se reparó y cuándo?"},
- {k:"opera",t:"Arranca, avanza y opera completa",d:"El camión arranca y avanza; la grúa levanta, extiende, gira y abre estabilizadores.",si:"Sí, todo funciona",no:"Algo falla",p:"¿Qué no funciona?"},
+ {k:"opera",t:"Arranca, avanza y opera completa",d:"Arranca y avanza; la grúa levanta, extiende, gira y abre estabilizadores.",si:"Sí, todo funciona",no:"Algo falla",p:"¿Qué no funciona?"},
  {k:"seguridad",t:"Seguridad y controles funcionando",d:"Limitador de carga, alarmas, paro de emergencia y controles responden bien.",si:"Sí, funcionan",no:"Alguno falla",p:"¿Cuál falla?"},
  {k:"trabajando",t:"¿Está trabajando hoy?",d:"Una grúa que trabaja seguido se vende con más confianza.",tres:["Sí, trabajando","Parada hace poco","Parada más de 6 meses"]}
 ];
@@ -712,7 +712,7 @@ function pintarAnio(){var tp=tipoDe();var anio=Number(get("grua.anio"));$("#avis
  $("[name='grua.km']").disabled=!!get("grua.km_no");$("[name='grua.horas']").disabled=!!get("grua.horas_no");}
 function pintarEstado(){var op=(Number(get("grua.anio"))||2020)<2010;$("#compromiso").hidden=op;
  CONDS.forEach(function(c){var v=get("condiciones."+c.k);var box=$('.cond[data-k="'+c.k+'"]');$$("button",box).forEach(function(b){b.setAttribute("aria-pressed",b.getAttribute("data-v")===v)});box.classList.toggle("abre",!!c.no&&v===c.no)})}
-function pintarPapeles(){var tp=tipoDe();$("#grupo-tarjeta").hidden=!(tp&&(tp.montada||tp.km))}
+function pintarPapeles(){var tp=tipoDe();$("#grupo-tarjeta").hidden=!(tp&&(tp.montada||tp.km));$("#tit-tarjeta").textContent=tp&&tp.montada?"Tarjeta de circulación del camión":"Tarjeta de circulación"}
 
 /* ---------- fotos ---------- */
 function tomaInfo(t){var all=TOMAS.concat(EXTRAS,VIDEOS);for(var i=0;i<all.length;i++)if(all[i].t===t)return all[i];return null}

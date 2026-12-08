@@ -717,3 +717,46 @@ main>.hero-pagina:first-child .m-cab h1{font-size:clamp(36px,9.6vw,64px)}
  .hd .rd.hd-burger{order:4}
 }
 @media(max-width:350px){.hd .ib,.hd .rd.hd-tel,.hd .hd-cta,.hd .rd.hd-burger{width:38px;height:38px}.hd-in{gap:6px}}
+
+/* ===== SEO 8 dic 2026: rangos de precio de mercado, héroe de cifra y dibujo técnico ===== */
+.pz{padding-bottom:6px}
+.pz-l{list-style:none;margin:0;padding:4px 20px}
+.pz-f{display:grid;grid-template-columns:minmax(0,13em) minmax(0,1fr) minmax(0,13.5em);gap:8px 18px;align-items:center;padding:16px 0}
+.pz-f+.pz-f{border-top:1px solid var(--linea)}
+.pz-n b{display:block;font-size:16px;font-weight:800;letter-spacing:-.01em;color:var(--tinta)}
+.pz-n span{display:block;margin-top:2px;font-size:13px;line-height:1.35;color:var(--tinta-3)}
+.pz-t{position:relative;height:14px;border-radius:7px;background:var(--lienzo)}
+.pz-t i{position:absolute;top:0;bottom:0;border-radius:7px;background:var(--azul)}
+.pz-t b{position:absolute;top:-5px;bottom:-5px;width:5px;margin-left:-2px;border-radius:3px;background:var(--amarillo);box-shadow:0 0 0 2px var(--papel)}
+.pz-v{text-align:right;font-variant-numeric:tabular-nums}
+.pz-v b{display:block;font-size:16.5px;font-weight:800;letter-spacing:-.02em;color:var(--tinta);white-space:nowrap}
+.pz-v span{display:block;margin-top:2px;font-size:13px;color:var(--tinta-3)}
+.pz-pie{margin:0;padding:12px 20px 16px;border-top:1px solid var(--linea);font-size:13.5px;line-height:1.45;color:var(--tinta-2)}
+.pz-fuente{margin:14px 2px 0;font-size:13.5px;line-height:1.5;color:var(--tinta-3)}
+.pz-varios{display:grid;gap:18px}
+@media(max-width:720px){.pz-l{padding:2px 16px}.pz-f{grid-template-columns:minmax(0,1fr) auto;gap:8px 12px}.pz-t{grid-column:1/-1;grid-row:2}.pz-v b{font-size:15px}.pz-v span{display:none}.pz-pie{padding:12px 16px 14px}}
+.gh-cifra{align-self:stretch;margin:0;display:flex;flex-direction:column;gap:18px;padding:28px;border-radius:22px;color:#fff;background:var(--pieza-oscura);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
+.gc-n{display:flex;align-items:baseline;gap:10px;margin:0}
+.gc-n b{font-family:var(--f-display);font-size:clamp(76px,11vw,132px);line-height:.85;font-weight:800;letter-spacing:-.045em;color:var(--amarillo)}
+.gc-n span{font-size:20px;font-weight:800;color:var(--claro-2)}
+.gc-l{list-style:none;margin:0;padding:0;display:grid;gap:0}
+.gc-l li{display:flex;justify-content:space-between;align-items:baseline;gap:14px;padding:12px 0;border-top:1px solid rgba(255,255,255,.12);font-size:15px}
+.gc-l span{color:var(--claro-2)}
+.gc-l b{font-weight:800;text-align:right;font-variant-numeric:tabular-nums}
+.gh-cifra figcaption{margin-top:auto;font-size:13px;line-height:1.45;color:var(--claro-3)}
+.gh-dib{align-self:center;margin:0;border-radius:22px;overflow:hidden;background:radial-gradient(110% 80% at 70% 20%,#123366 0%,#0B1A33 60%,#08142A 100%)}
+.gh-dib svg{display:block;width:100%;height:auto}
+.gh-dib figcaption{padding:0 22px 18px;font-size:13px;color:var(--claro-3)}
+.cmp{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:14px}
+.cmp-t{display:flex;flex-direction:column;gap:10px;padding:22px 20px;border-radius:var(--r-info);background:var(--papel);box-shadow:var(--s-1);color:var(--tinta)}
+.cmp-t .cmp-ic{width:52px;height:40px;color:var(--azul)}
+.cmp-t h3{margin:0;font-size:19px;letter-spacing:-.01em}
+.cmp-t p{margin:0;font-size:14.5px;line-height:1.5;color:var(--tinta-2)}
+.cmp-t .cmp-d{display:flex;justify-content:space-between;gap:10px;padding-top:10px;margin-top:auto;border-top:1px solid var(--linea);font-size:13.5px;color:var(--tinta-3)}
+.cmp-t .cmp-d b{color:var(--tinta);font-variant-numeric:tabular-nums}
+.cmp-t a{font-weight:800;color:var(--azul)}
+.px .x-he h1 .x-h1k{display:block;margin:0 0 14px;font-family:var(--f-body,inherit);font-size:17px;font-weight:700;line-height:1.3;letter-spacing:-.01em;color:var(--tx2)}
+@media(min-width:1000px){.px .x-he h1 .x-h1k{font-size:19px}}
+.g-der{display:grid;gap:18px;align-content:start;min-width:0}
+
+@media(min-width:1000px){.gh-cifra,.gh-dib{grid-area:foto}}

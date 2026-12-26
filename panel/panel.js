@@ -2166,7 +2166,7 @@ function heroeHoy(d, items, c, x) {
   return `<div class="hx aparece"><div class="hx-cab"><div><p class="hx-f">${esc(fechaHoyLarga())}</p><h2>${saludoHora()}, <b>${esc(firma())}</b>.</h2>
       <p class="hx-s">${items.length ? `Tienes ${items.length} pendiente${items.length > 1 ? "s" : ""} para hoy. Empieza por los de arriba.` : "Todo al día."}</p></div>
       <div class="hx-acc"><button class="hx-b" data-accion="contacto">Registrar contacto</button><button class="hx-b" data-accion="busqueda">Registrar búsqueda</button><button class="hx-b" data-accion="calculadora" data-id="">Calculadora</button></div></div>
-    <div class="hx-kpi">${t("bandeja", "Por contestar", c.bandeja, x.bHoy ? `+${x.bHoy} hoy` : "Al corriente", c.bandeja > 0, icoT("b-ent"))}
+    <div class="hx-kpi">${t("bandeja", "Por contestar", c.bandeja, x.bHoy ? `+${x.bHoy} hoy` : c.bandeja ? x.bAnt : "Al corriente", c.bandeja > 0, icoT("b-ent"))}
       ${t("recepcion", "Grúas por revisar", x.rc.length, x.rc.length ? `${listas} lista${listas === 1 ? "" : "s"} para aceptar` : "Nada pendiente", false, anilloMx(x.rc.length ? listas / x.rc.length : 0))}
       ${t("unidades", "En inventario", x.un.length, `${venta} a la venta`, false, anilloMx(x.un.length ? venta / x.un.length : 0))}
       ${t("agenda", "Visitas en 7 días", x.vis7.length, x.visHoy ? `${x.visHoy} hoy` : "Sin visitas hoy", x.visHoy > 0, icoT("b-age"))}
@@ -2245,6 +2245,9 @@ function cajaGrafica(d) {
 function seccionHoy(d, p, oc) {
   const items = pendientesHoy(d), c = conteos3(d), hoy = hoyLocal(), en7 = hoyLocal(7), ahora = Date.now();
   const bHoy = (d.bandeja || []).filter((x) => !x.spam && hoyLocalDe(new Date(x.recibida)) === hoy).length;
+  const bVieja = (d.bandeja || []).filter((x) => !x.atendida && !x.spam && x.recibida).map((x) => new Date(x.recibida).getTime()).sort((p, q) => p - q)[0];
+  const bDias = bVieja ? Math.floor((Date.now() - bVieja) / 864e5) : 0;
+  const bAnt = bDias >= 1 ? `La más antigua espera ${bDias} día${bDias === 1 ? "" : "s"}` : "Llegaron hoy";
   const rc = (d.recepcion || []).filter((r) => r.estado === "recibida" || r.estado === "en_revision");
   const un = (d.unidades || []).filter((u) => !u.recepcion || u.recepcion === "aceptada");
   const vis7 = (d.visitas || []).filter((v) => v.estado === "scheduled" && v.agendada && String(v.agendada).slice(0, 10) >= hoy && String(v.agendada).slice(0, 10) <= en7);
@@ -2254,7 +2257,7 @@ function seccionHoy(d, p, oc) {
   const k3 = (k, t, n, dl, urg) => `<button type="button" data-tab="${k}"><small>${t}</small><b>${n}</b>${dl ? `<span class="dl${urg ? " urg" : ""}">${esc(dl)}</span>` : ""}</button>`;
   const prox = agendaDe(d, hoy, 7).flatMap((x) => x.ev.map((e) => Object.assign({ f: x.f }, e))).slice(0, 6);
   return `<section class="sec${oc}" data-panel="hoy">
-    ${heroeHoy(d, items, c, { bHoy, rc, un, vis7, visHoy, ofA, ops })}
+    ${heroeHoy(d, items, c, { bHoy, bAnt, rc, un, vis7, visHoy, ofA, ops })}
     <div class="hoy3-g"><div class="hoy3-col">${cajaHeroe(d)}
         <div class="caja"><div class="caja-cab"><div><h3>Para hoy</h3><p class="sub3">${items.length ? "Lo urgente arriba." : "Nada pendiente."}</p></div><button class="lnk" data-tab="alertas">Alertas${c.alertas ? ` (${c.alertas})` : ""}</button></div>
           ${items.length ? `<div class="pend">${items.slice(0, vista.hoyTodo ? 999 : 8).map(pendItem).join("")}</div>${items.length > 8 && !vista.hoyTodo ? `<div class="acciones" style="margin-top:12px"><button class="btn btn-cl btn-sm" data-accion="hoy_todo" data-id="1">Ver los ${items.length}</button></div>` : ""}` : `<div class="al-dia"><b>Nada pendiente</b>Cuando llegue una solicitud, una grúa o un seguimiento, aparece aquí.</div>`}</div>

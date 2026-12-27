@@ -506,6 +506,7 @@ body.cw{margin:0;background:var(--pa);color:var(--tinta);font-family:var(--ft);f
 .cw-error{min-height:60vh;display:grid;place-items:center;text-align:center}
 .cw-error h1{font-size:clamp(30px,6vw,44px);letter-spacing:-.03em;margin-bottom:10px}
 .cw-error p{color:var(--tx2);margin-bottom:22px}
+.cw-entrada .cw-b-am{color:var(--az)}
 @media (prefers-reduced-motion:reduce){.cw *{transition:none!important}}
 
 /* La versión para imprimir son las hojas carta */

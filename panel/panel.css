@@ -199,7 +199,7 @@ img{display:block;max-width:100%}
 .tarjeta .arriba{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
 .tarjeta h4{font-size:17px;line-height:1.25}
 .tarjeta .sub{font-size:13.5px;color:var(--tinta-3);margin-top:3px}
-.tarjeta .msg{margin-top:10px;padding:10px 12px;border-radius:var(--r-tec);background:var(--lienzo);font-size:14.5px;color:var(--tinta-2)}
+.tarjeta .msg{white-space:pre-line;margin-top:10px;padding:10px 12px;border-radius:var(--r-tec);background:var(--lienzo);font-size:14.5px;color:var(--tinta-2)}
 .tarjeta .datos{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .tarjeta .acciones{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
 .tarjeta.apagada{opacity:.6}

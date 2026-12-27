@@ -404,7 +404,7 @@ body.rg-sin-scroll{overflow:hidden}
 .rg-x-izq,.rg-x-der{display:grid;gap:14px;min-width:0}
 @media (min-width:861px) and (min-height:860px){.rg-x-izq{position:sticky;top:0}}
 .rg-visor{position:relative;border-radius:22px;overflow:hidden;background:#041a36;aspect-ratio:4/3;max-height:min(58vh,560px);width:100%;display:grid;place-items:center}
-.rg-visor img{width:100%;height:100%;object-fit:contain}
+.rg-visor img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .rg-mov{position:absolute;top:50%;transform:translateY(-50%);width:44px;height:44px;border-radius:12px;border:0;background:rgba(2,38,77,.7);color:#fff;font-size:28px;line-height:1;cursor:pointer}
 .rg-mov-a{left:10px}.rg-mov-s{right:10px}
 .rg-pie{position:absolute;left:12px;right:12px;bottom:12px;display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;background:rgba(2,38,77,.82);color:#fff;border-radius:14px;padding:9px 12px;font-size:13px}

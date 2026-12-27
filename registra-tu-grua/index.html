@@ -757,7 +757,7 @@ function recibirArchivo(file){if(!file)return;var t=tomaActual,video=esVideo;cer
   var a={toma:t,tipo:video?"video":"foto",estado:"subiendo",pct:5,fecha:new Date().toISOString(),nombre:file.name,mb:file.size?file.size/1048576:0};if(video)posterVideo(file).then(function(p){if(p.dur)a.dur=p.dur;if(p.vista)a.vista=p.vista;pintarFotos()});var c=get("grua.coords");if(c){a.lat=c.lat;a.lng=c.lng}
   S.archivos.push(a);pintarFotos();
   var prep=video?Promise.resolve({blob:file,oscura:false}):procesarImagen(file);
-  prep.then(function(p){a.oscura=p.oscura;a.borrosa=p.borrosa;a.chica=p.chica;if(!video){try{a.vista=URL.createObjectURL(p.blob)}catch(e){}}pintarFotos();cola[t]=p.blob;return enviarArchivo(a,p.blob,file)}).catch(function(){a.estado="error";pintarFotos()})})}
+  prep.then(function(p){a.oscura=p.oscura;a.borrosa=p.borrosa;a.chica=p.chica;if(!video){try{a.vista=URL.createObjectURL(p.blob)}catch(e){}}pintarFotos();cola[t]=p.blob;return enviarArchivo(a,p.blob,file)}).catch(function(){a.estado="error";pintarFotos()})}).catch(function(){avisar("No hay conexión en este momento. Tus datos siguen aquí: vuelve a intentarlo cuando tengas señal.")})}
 function extDe(file){var n=(file&&file.name||"").toLowerCase();if(/\.mov$/.test(n)||file.type==="video/quicktime")return"mov";if(/\.webm$/.test(n)||file.type==="video/webm")return"webm";return"mp4"}
 function enviarArchivo(a,blob,file,intento){intento=intento||1;a.estado="subiendo";pintarFotos();
  var video=a.tipo==="video";var ext=video?extDe(file):"jpg";

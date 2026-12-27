@@ -774,3 +774,5 @@ main>.hero-pagina:first-child .m-cab h1{font-size:clamp(36px,9.6vw,64px)}
 @media(max-width:899px){.hd .logo{min-height:44px;display:flex;align-items:center}}
 /* pie legal: el pie es oscuro; el gris anterior daba contraste 3.4 y al pasar el cursor se oscurecía */
 .ft-bot,.ft-firma p,.ft-legal-row a{color:#8E9AAC}.ft-legal-row a:hover{color:#fff}
+/* guardadas: tarjeta del catálogo */
+@media(min-width:360px) and (max-width:699px){#guardadas-lista>.tc:last-child:nth-child(odd){grid-column:1/-1}#guardadas-lista>.tc:last-child:nth-child(odd) .tc-img{aspect-ratio:3/2}}.gd .quitar-guardada{position:relative;z-index:3;display:block;margin-top:10px;padding:8px 0;min-height:36px;text-align:left;font-family:inherit}

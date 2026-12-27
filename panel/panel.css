@@ -1164,7 +1164,7 @@ body.app-interno .graf .col i.cero{display:none}
 /* ---- Fotos con fondo difuminado ---- */
 .mx-foto{position:relative;margin:0;display:grid;place-items:center;overflow:hidden;border-radius:22px;background:#E9EEF5;isolation:isolate}
 .mx-foto::before{content:"";position:absolute;inset:-20px;z-index:-1;background:var(--f) center/cover;filter:blur(22px) brightness(.95) saturate(1.1);transform:scale(1.1)}
-.mx-foto img{width:100%;height:100%;object-fit:contain;display:block}
+.mx-foto img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block}
 .mx-foto .plano{display:none}
 .mx-foto.sin{background-color:#F3F6FA;background-image:linear-gradient(rgba(4,53,109,.055) 1px,transparent 1px),linear-gradient(90deg,rgba(4,53,109,.055) 1px,transparent 1px);background-size:20px 20px}
 .mx-foto.sin::before{display:none}

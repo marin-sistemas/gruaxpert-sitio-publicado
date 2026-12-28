@@ -993,7 +993,7 @@ Object.assign(ACCIONES, {
   rc_aceptar: (id) => { const r = rcDe(id);
     hoja({ titulo: "Aceptar unidad", nota: `${esc(r.nombre)}. Pasó la revisión previa. El neto queda como el del vendedor hasta que se firme el acuerdo, y con él se calculan el mínimo y el precio.`,
       campos: [{ nombre: "p_neto", etiqueta: "Neto acordado con el vendedor, sin IVA", tipo: "dinero", requerido: true, valor: r.neto_pedido },
-        { nombre: "p_motivo", etiqueta: "Nota (opcional)", tipo: "texto_largo" }],
+        { nombre: "p_motivo", etiqueta: "Nota", tipo: "texto_largo" }],
       boton: "Aceptar", enviar: async (v, k) => { const x = await comando("decidir_recepcion", { p_asset_id: id, p_decision: "aceptar", ...v }, k);
         return `Aceptada con neto de ${mxn(x.neto)}. Sigue autorizar el precio.`; } }); },
   rc_rechazar: (id) => { const r = rcDe(id);
@@ -2183,14 +2183,24 @@ function heroeHoy(d, items, c, x) {
       ${at('data-accion="recibir"', "i-mas", "Recibir grúa")}${at('data-tab="registros"', "b-ent", "Registros")}${at('data-tab="unidades"', "b-inv", "Unidades")}${at('data-tab="ofertas"', "b-ven", "Ofertas")}${at('data-tab="agenda"', "b-age", "Agenda")}${at('data-tab="mercado"', "i-grafica", "Mercado")}${at('data-tab="dinero"', "b-din", "Dinero")}<span class="hx-sep solo-m"></span>${at('data-accion="contacto"', "i-persona", "Registrar contacto")}${at('data-accion="busqueda"', "i-lupa", "Registrar búsqueda")}${at('data-accion="calculadora" data-id=""', "i-recibo", "Calculadora")}</div></div></div>`;
 }
 const fotoU = (u, r) => { const m = /(\d+)$/.exec((u && u.folio) || ""); const pub = u && (["published", "reserved", "sold"].includes(u.publicacion) || (r && r.en_sitio)); return m && pub ? `/assets/fotos/u${+m[1]}-1-w800.webp` : ""; };
-const fotoMarco = (u, r, fam, cls) => { const f = fotoU(u, r), a = !f && r && (r.fotos || [])[0] && r.fotos[0].id;
-  return `<figure class="${cls}${f ? "" : " sin"}"${f ? ` style="--f:url('${f}')"` : ""}>${f ? `<img src="${f}" alt="" loading="lazy" decoding="async" onerror="this.parentNode.classList.add('sin');this.remove()">` : a ? `<img data-archivo="${esc(a)}" alt="" decoding="async" hidden>` : ""}<span class="plano">${ilu(fam || (u && u.familia) || "telescopic")}</span></figure>`; };
+// 28 dic 2026: una grúa que llegó por el registro en línea trae sus fotos en la
+// solicitud, no en el archivo de la unidad; sin esto su tarjeta salía con dibujo.
+const fotoMarco = (u, r, fam, cls) => { const f = fotoU(u, r), a = !f && r && (r.fotos || [])[0] && r.fotos[0].id,
+    sol = !f && !a && r && r.fotos_formulario && r.submission_id;
+  return `<figure class="${cls}${f ? "" : " sin"}"${f ? ` style="--f:url('${f}')"` : ""}>${f ? `<img src="${f}" alt="" loading="lazy" decoding="async" onerror="this.parentNode.classList.add('sin');this.remove()">` : a ? `<img data-archivo="${esc(a)}" alt="" decoding="async" hidden>` : sol ? `<img data-solicitud="${esc(sol)}" alt="" decoding="async" hidden>` : ""}<span class="plano">${ilu(fam || (u && u.familia) || "telescopic")}</span></figure>`; };
 const FOTO_FIRMADA = new Map();
 async function fotosArchivo() {
   for (const im of document.querySelectorAll("img[data-archivo]:not([src])")) {
     const id = im.dataset.archivo, c = FOTO_FIRMADA.get(id);
     try { const url = c && c.t > Date.now() ? c.url : (await comando("ver_archivo", { archivo_id: id })).url;
       if (!url) continue; FOTO_FIRMADA.set(id, { url, t: Date.now() + 54e4 });
+      im.onload = () => { im.hidden = false; im.parentNode.classList.remove("sin"); im.parentNode.style.setProperty("--f", `url("${url}")`); }; im.src = url; } catch (e) { /* sin foto: se queda el dibujo */ }
+  }
+  for (const im of document.querySelectorAll("img[data-solicitud]:not([src])")) {
+    const id = "s:" + im.dataset.solicitud, c = FOTO_FIRMADA.get(id);
+    try { const url = c && c.t > Date.now() ? c.url : ((await comando("fotos_solicitud", { submission_id: im.dataset.solicitud })).urls || [])[0];
+      if (!url) continue; FOTO_FIRMADA.set(id, { url, t: Date.now() + 54e4 });
+      if (!im.isConnected) continue;
       im.onload = () => { im.hidden = false; im.parentNode.classList.remove("sin"); im.parentNode.style.setProperty("--f", `url("${url}")`); }; im.src = url; } catch (e) { /* sin foto: se queda el dibujo */ }
   }
 }

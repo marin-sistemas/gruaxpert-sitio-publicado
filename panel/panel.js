@@ -863,9 +863,19 @@ function tarjetaRecepcion(r, puntos) {
   const link = wa(r.telefono, mensajeRc(r));
   const docs = (r.documentos_pendientes || []).filter((x) => x.estado === "Falta").length;
   const pr = r.precio;
+  // 28 dic 2026: lo que el dueño ya dijo en su registro en línea se enseña junto al
+  // punto que le toca. Es su dicho, no una comprobación: no marca nada por sí solo.
+  const de = r.declarado || null, nf = (r.fotos || []).length + (r.fotos_formulario || 0), dijo = {};
+  if (nf) dijo.fotos = `Mandó ${nf} foto${nf === 1 ? "" : "s"}${de ? " en su registro " + de.folio : ""}.`;
+  if (de) {
+    if (de.factura) dijo.factura = `El dueño dijo: factura «${de.factura}»${de.origen ? ", origen " + de.origen.toLowerCase() : ""}.`;
+    if (de.sin_adeudos) { dijo.gravamenes = "El dueño declaró: sin adeudos, embargos ni gravámenes."; dijo.repuve = "El dueño declaró: sin reporte de robo."; }
+    if (de.trabajando) dijo.trabajando = `El dueño dijo: ${de.trabajando.charAt(0).toLowerCase() + de.trabajando.slice(1)}.`;
+  }
   const fila = (p) => { const x = (r.revision || {})[p.k] || {}, v = x.v || "";
     const b = (val, cls, txt) => `<button type="button" class="${cls}" aria-pressed="${v === val}" data-accion="rc_punto" data-id="${r.asset_id}" data-p="${p.k}" data-v="${val}"${abierta ? "" : " disabled"}>${txt}</button>`;
-    return `<div class="rc-punto"><div class="t"><b>${esc(p.t)}${p.o ? "" : " <small style='display:inline;font-weight:600'>(si aplica)</small>"}</b><small>${esc(p.d)}</small>${v === "no" && x.nota ? `<em>${esc(x.nota)}</em>` : ""}</div>
+    const dj = dijo[p.k];
+    return `<div class="rc-punto"><div class="t"><b>${esc(p.t)}${p.o ? "" : " <small style='display:inline;font-weight:600'>(si aplica)</small>"}</b><small>${esc(p.d)}</small>${dj ? `<span class="dijo">${esc(dj)}</span>` : ""}${v === "no" && x.nota ? `<em>${esc(x.nota)}</em>` : ""}</div>
       <div class="rc-seg" role="group" aria-label="${esc(p.t)}">${b("si", "si", "Sí")}${b("no", "no", "No")}${p.o ? "" : b("no_aplica", "na", "N/A")}</div></div>`; };
   const acc = [];
   if (abierta) {

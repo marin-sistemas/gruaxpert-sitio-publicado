@@ -93,12 +93,17 @@ function mostrarEntrada(msg) {
 async function cargar() {
   if (demo && !esSitio && window.GX_DEMO && window.GX_DEMO[demo]) { ultimo = window.GX_DEMO[demo]; return pintar(ultimo); }
   if (!sesion) return mostrarEntrada();
-  $("#contenido").innerHTML = `<div class="vacio" style="margin-top:20px">Cargando tu panel…</div>`;
+  // 28 dic 2026: tras una acción (marcar un punto, guardar una nota) la página
+  // se quedaba en «Cargando…» y volvía hasta arriba. Si ya hay panel pintado
+  // se conserva mientras llega el nuevo, y si sigue en la misma pestaña se
+  // respeta la altura en la que estaba quien lo usa.
+  const pintada = ultimo && !$("#panel").classList.contains("oculto") ? vistaPintada : null, y = window.scrollY;
+  if (!pintada) $("#contenido").innerHTML = `<div class="vacio" style="margin-top:20px">Cargando tu panel…</div>`;
   $("#entrada").classList.add("oculto"); $("#panel").classList.remove("oculto");
   try { ultimo = await comando("mi_panel");
     if (vista.expediente) await abrirExpediente(vista.expediente);
     else if (vista.revision) await abrirRevision(vista.revision);
-    else pintar(ultimo); }
+    else { pintar(ultimo); if (pintada && pintada === vistaPintada) window.scrollTo(0, y); } }
   catch (err) { if (!sesion) mostrarEntrada(err.message); else $("#contenido").innerHTML = `<div class="vacio" style="margin-top:20px">${esc(err.message)}</div>`; }
 }
 $("#form-entrar").addEventListener("submit", async (ev) => {
@@ -114,6 +119,7 @@ $("#btn-recargar").addEventListener("click", cargar);
 // ---- Pintado común -------------------------------------------------
 let ultimo = null;
 const vista = { pestana: "bandeja", expediente: null, revision: null };
+let vistaPintada = null;
 const PERFIL = { interno: "Equipo GrúaXpert", vendedor: "Vendes con nosotros", comprador: "Compras con nosotros", inspector: "Inspección" };
 function pintar(p) {
   $("#entrada").classList.add("oculto"); $("#panel").classList.remove("oculto");
@@ -128,6 +134,7 @@ function pintar(p) {
   // 14 nov 2026: este navegador es del equipo; el sitio deja de contar
   // sus clics como conversión de Ads (ver conversion() en site.js).
   if (p.perfil === "interno") { try { localStorage.setItem("gx_interno", "1"); } catch (e) {} }
+  vistaPintada = p.perfil + "|" + vista.pestana;
   activarAcciones();
   if (p.perfil === "interno") fotosArchivo();
   if (p.perfil === "interno" && vista.unidad) abrirUnidad(vista.unidad);

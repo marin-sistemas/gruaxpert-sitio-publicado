@@ -135,6 +135,9 @@ function pintar(p) {
   // sus clics como conversión de Ads (ver conversion() en site.js).
   if (p.perfil === "interno") { try { localStorage.setItem("gx_interno", "1"); } catch (e) {} }
   vistaPintada = p.perfil + "|" + vista.pestana;
+  // En celular las pestañas de la sección se recorren de lado: la activa debe quedar a la vista.
+  document.querySelectorAll('.subt [aria-current="true"]').forEach((b) => { const c = b.parentElement;
+    if (c.scrollWidth > c.clientWidth + 2) c.scrollLeft = Math.max(0, c.scrollLeft + b.getBoundingClientRect().left - c.getBoundingClientRect().left - (c.clientWidth - b.offsetWidth) / 2); });
   activarAcciones();
   if (p.perfil === "interno") fotosArchivo();
   if (p.perfil === "interno" && vista.unidad) abrirUnidad(vista.unidad);

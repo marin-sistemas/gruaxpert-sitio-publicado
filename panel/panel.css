@@ -1265,3 +1265,10 @@ body.app-interno .graf .col i.cero{display:none}
 .rg-val-l small{font-size:12.5px;color:#5B6B80;font-weight:600}
 .rg-val-l .acciones{display:flex;flex-wrap:wrap;gap:6px}
 .rg-val h3 span{font-size:12.5px;font-weight:700;color:#5B6B80;margin-left:6px}
+/* 28 dic 2026 · celular angosto: la barra de abajo se salía 12 px con «Inventario» activo, y las
+   leyendas de las cifras de Hoy se cortaban con puntos suspensivos («0 listas par…»). */
+@media(max-width:560px){.hx-k em{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.3}}
+@media(max-width:420px){body.app-interno .barra-inf button{width:48px;height:48px}
+  body.app-interno .barra-inf button[aria-current="true"]{min-width:0;padding:0 12px;gap:6px;white-space:nowrap}}
+@media(max-width:380px){body.app-interno .barra-inf{gap:4px}body.app-interno .barra-inf button{width:46px;height:46px}
+  body.app-interno .barra-inf button[aria-current="true"]{padding:0 10px;font-size:13px}}

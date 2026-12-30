@@ -19,7 +19,7 @@
     { "src": "/assets/img/app/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
-    { "name": "Contestar solicitudes", "short_name": "Bandeja", "url": "/panel/#bandeja", "icons": [{ "src": "/assets/img/app/atajo-bandeja.png", "sizes": "96x96", "type": "image/png" }] },
+    { "name": "Contestar solicitudes", "short_name": "Solicitudes", "url": "/panel/#bandeja", "icons": [{ "src": "/assets/img/app/atajo-bandeja.png", "sizes": "96x96", "type": "image/png" }] },
     { "name": "Recibir una grúa", "short_name": "Recibir grúa", "url": "/panel/#accion/recibir", "icons": [{ "src": "/assets/img/app/atajo-recibir.png", "sizes": "96x96", "type": "image/png" }] },
     { "name": "Inventario", "url": "/panel/#unidades", "icons": [{ "src": "/assets/img/app/atajo-inventario.png", "sizes": "96x96", "type": "image/png" }] },
     { "name": "Agenda", "url": "/panel/#agenda", "icons": [{ "src": "/assets/img/app/atajo-agenda.png", "sizes": "96x96", "type": "image/png" }] }

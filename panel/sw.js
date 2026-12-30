@@ -3,15 +3,15 @@
    La versión y la lista de archivos las pone app_version.py con la huella
    de lo publicado. No hay número que recordar.
    ===================================================================== */
-const V = "59846f443b";
+const V = "cfcec48a0a";
 const CACHE = "gx-app-" + V;
 const BASE = [
  "/panel/",
- "/panel/panel.css?v=0d4aa020",
+ "/panel/panel.css?v=cd9d7dd3",
  "/cotizacion/doc.css?v=89fb310b",
  "/panel/cotiza.css?v=fc3ee7d7",
  "/cotizacion/cotizacion.js?v=856ff8df",
- "/panel/panel.js?v=105ff826",
+ "/panel/panel.js?v=9ae0be67",
  "/assets/fonts/pjs-400.woff2",
  "/assets/fonts/pjs-600.woff2",
  "/assets/fonts/pjs-700.woff2",

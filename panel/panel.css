@@ -1416,7 +1416,7 @@ body.app-interno .kp .btn-vi svg{color:var(--amarillo);--icd:rgba(255,255,255,.7
 body.app-interno .kp button.mos[aria-pressed="true"] svg{color:var(--azul);--icd:var(--amarillo)}
 .kp-f button{display:grid;align-items:center;gap:10px;width:100%;padding:3px 8px;margin:-3px -8px;border:0;border-radius:var(--r2);background:none;font:inherit;font-size:13px;color:#fff;text-align:left}
 .kp .kp-f button{width:calc(100% + 16px)}
-.kp-f :is(div,button){grid-template-columns:112px minmax(0,1fr) 26px}
+.kp-f :is(div,button){grid-template-columns:124px minmax(0,1fr) 26px}
 .kp-f.an :is(div,button){grid-template-columns:minmax(90px,1.1fr) minmax(0,1fr) 62px}
 .kp-f.lg :is(div,button){grid-template-columns:minmax(120px,1.25fr) minmax(0,1fr) 26px}
 .kp-f span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

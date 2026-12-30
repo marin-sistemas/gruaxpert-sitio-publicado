@@ -474,23 +474,22 @@ function vInterno(d, p) {
   }).join("") || `<div class="vacio">Nada pendiente de vendedores ni compradores.</div>`}</div></section>`;
 
   // Recepción: las grúas que mandan los vendedores, antes de entrar al inventario
-  h += `<section class="sec${oculto("recepcion")}" data-panel="recepcion"><div class="filtros-l"><div class="filtros-sec" data-filtros></div></div>
+  h += `<section class="sec${oculto("recepcion")}" data-panel="recepcion">${cabL("recepcion")}
     <div class="rejilla r2">${rc.map((r) => tarjetaRecepcion(r, d.puntos_recepcion || [])).join("") || `<div class="vacio">Cuando un vendedor mande una grúa por WhatsApp o por el formulario, dala de alta con «Recibir grúa».</div>`}</div></section>`;
 
   // Bandeja
   const orden = b.filter((x) => !x.spam).sort((x, y) => (x.atendida - y.atendida) || (new Date(y.recibida) - new Date(x.recibida)));
-  h += `<section class="sec${oculto("bandeja")}" data-panel="bandeja"><div class="filtros-l"><div class="filtros-sec" data-filtros></div>${selOrden("bandeja")}</div><div class="rejilla r2">${orden.map((x) => {
+  h += `<section class="sec${oculto("bandeja")}" data-panel="bandeja">${cabL("bandeja")}<div class="rejilla r2">${orden.map((x) => {
     const co = x.coincidencias || [];
     // Si busca algo que ya tenemos, el primer mensaje lleva las fichas.
     const link = wa(x.telefono, co.length
       ? `Hola ${primerNombre(x.nombre)}, te escribimos de GrúaXpert por tu búsqueda. Tenemos ${co.length === 1 ? "una que te puede servir" : "estas que te pueden servir"}:\n${co.slice(0, 3).map((c) => `${c.nombre}${c.ciudad ? " en " + c.ciudad : ""}: ${c.url}`).join("\n")}`
       : `Hola ${primerNombre(x.nombre)}, te escribimos de GrúaXpert por tu solicitud con folio ${String(x.id || "").replace(/-/g, "").slice(0, 8).toUpperCase()}.`);
     const rg = deRegistro(x.mensaje), fg = rg.fam || ((d.unidades || []).find((u) => x.unidad && String(u.folio || "").endsWith(x.unidad)) || {}).familia;
-    return `<article class="tarjeta aparece${x.atendida ? " apagada" : ""}" data-key="${x.id}" data-f="${x.atendida ? "hechas" : "pend " + (x.tipo === "sell_crane" ? "pv" : ["looking_for", "configuration"].includes(x.tipo) ? "pb" : "pc")}"><div class="arriba">${fg ? gi(fg) : ""}<div>
+    return `<article class="tarjeta aparece${x.atendida ? " apagada" : ""}" data-key="${x.id}" data-f="${x.atendida ? "hechas " : "pend "}${x.tipo === "sell_crane" ? "pv" : ["looking_for", "configuration"].includes(x.tipo) ? "pb" : "pc"}"><div class="arriba">${fg ? gi(fg) : ""}<div>
       <h4>${esc(x.nombre || "Sin nombre")}</h4><p class="sub">${esc(TIPO[x.tipo] || x.tipo)}${x.empresa ? " · " + esc(x.empresa) : ""} · ${hace(x.recibida)}</p></div>
-      <span class="chip ${x.atendida ? "ok" : "yl"}">${x.atendida ? "Atendida" : "Nueva"}</span></div>
-      ${rg.g ? `<div class="bj-g"><div><small>Grúa</small><b>${esc(rg.g)}</b></div><div><small>Quiere recibir</small><b>${esc(rg.p || "Por definir")}</b></div></div><details class="bj-d"><summary>Ver todo lo que registró</summary><p class="msg">${esc(x.mensaje)}</p></details>` : x.mensaje ? `<p class="msg">${esc(x.mensaje)}</p>` : ""}
-      <div class="datos">${x.unidad ? `<span class="chip">Unidad ${esc(x.unidad)}</span>` : ""}${x.fecha_preferida ? `<span class="chip">Prefiere ${fecha(x.fecha_preferida)}</span>` : ""}${x.telefono ? `<span class="chip">${esc(x.telefono)}</span>` : ""}<span class="chip" title="El folio que vio la persona al enviar su solicitud">Folio ${esc(String(x.id || "").replace(/-/g, "").slice(0, 8).toUpperCase())}</span></div>
+      <span class="chip ${x.atendida ? "ok" : "yl"}">${x.atendida ? "Contestada" : "Nueva"}</span></div>
+      ${((lin) => rg.g ? `<p class="bj-t"><b>${nomG(rg.g)}</b> · Quiere recibir <b>${esc(rg.p || "algo por definir")}</b></p><details class="bj-d"><summary>${lin} · <u>Ver todo</u></summary><p class="msg">${esc(x.mensaje)}</p></details>` : `${x.mensaje ? `<p class="msg">${esc(x.mensaje)}</p>` : ""}<p class="lin">${lin}</p>`)([x.unidad ? "Unidad " + esc(x.unidad) : "", x.fecha_preferida ? "Prefiere el " + fecha(x.fecha_preferida) : "", esc(x.telefono || ""), `<span title="El folio que vio la persona al enviar su solicitud">Folio ${esc(String(x.id || "").replace(/-/g, "").slice(0, 8).toUpperCase())}</span>`].filter(Boolean).join(" · "))}
       ${coincidencias(x)}
       ${rcSub[x.id] ? `<div class="datos"><span class="chip ok">Recibida como ${fol(rcSub[x.id].folio)}</span></div>` : ""}
       ${notaLinea(x.id)}
@@ -499,7 +498,7 @@ function vInterno(d, p) {
   }).join("") || `<div class="vacio">Sin solicitudes.</div>`}</div></section>`;
 
   // Interesados: visitas y personas interesadas en una unidad
-  h += `<section class="sec${oculto("interesados")}" data-panel="interesados"><div class="filtros-l"><div class="filtros-sec" data-filtros></div>${selOrden("interesados")}</div><div class="rejilla r2">${vis.filter((v) => v.estado_interesado !== "converted").map((v) => {
+  h += `<section class="sec${oculto("interesados")}" data-panel="interesados">${cabL("interesados")}<div class="rejilla r2">${vis.filter((v) => v.estado_interesado !== "converted").map((v) => {
     const vendidaAOtro = v.publicacion_estado === "sold", apartadaPorOtro = v.publicacion_estado === "reserved";
     // A quien preguntó por una grúa que ya se vendió se le ofrece otra, no se le agenda visita.
     if (vendidaAOtro) {
@@ -523,15 +522,15 @@ function vInterno(d, p) {
     acc.push(`<button class="btn btn-cl btn-sm" data-accion="escribir" data-ctx="interesado" data-id="${v.id}"><svg><use href="#i-wa"/></svg>WhatsApp</button>`, btnNota("interesado", v.id));
     if (v.unidad && (vendible || enVentaFolio(v.unidad))) acc.splice(acc.length - 1, 0, `<button class="btn btn-cl btn-sm" data-accion="propuesta" data-id="${v.id}">Propuesta</button>`);
     if (sinSiguientePaso(v)) acc.pop(), acc.unshift(`<button class="btn btn-yl btn-sm" data-accion="sig_paso" data-ent="interesado" data-id="${v.id}">Poner siguiente paso</button>`);
-    const fv = v.estado === "scheduled" ? "agendada" : v.estado === "completed" ? "realizada" : "agendar";
+    const fv = CLASE_I[pasoI(v)];
     return `<article class="tarjeta aparece" data-key="${v.id}" data-f="${fv}${sinSiguientePaso(v) ? " sinpaso" : ""}" data-oprecio="${precioU(uDe(d, v))}" data-opaso="${pasoI(v)}"><div class="arriba">${gi(((d.unidades || []).find((u) => u.nombre === v.nombre_unidad) || {}).familia)}<div><h4>${esc(v.cliente || v.contacto || "Cliente")}</h4>
       <p class="sub">${esc(v.nombre_unidad || "")}${v.empresa && v.contacto ? " · " + esc(v.contacto) : ""}</p></div>
       <div class="der"><span class="chip ${v.estado === "scheduled" ? "yl" : v.estado === "completed" ? "ok" : ""}">${v.estado ? esc(estadoVisita(v.estado)) : "Interesado"}</span>${precioU(uDe(d, v)) ? `<b class="pz">${mxnCorto(precioU(uDe(d, v)))}</b>` : ""}</div></div>
       ${rutaN(PASOS_I, pasoI(v))}
       <div class="datos">${v.agendada ? `<span class="chip">${fecha(v.agendada, true)}</span>` : v.preferida ? `<span class="chip">Prefiere ${fecha(v.preferida)}</span>` : ""}
-        ${sinSiguientePaso(v) ? `<span class="chip yl">Sin siguiente paso</span>` : ""}${v.rfc ? `<span class="chip ok">RFC ${esc(v.rfc)}</span>` : `<span class="chip">Sin datos de facturación</span>`}
+        ${sinSiguientePaso(v) ? `<span class="chip yl">Sin siguiente paso</span>` : ""}${v.rfc ? `<span class="chip ok">RFC ${esc(v.rfc)}</span>` : v.ofertas ? `<span class="chip yl">Falta RFC</span>` : ""}
         ${v.ofertas ? `<span class="chip">${v.ofertas} oferta${v.ofertas > 1 ? "s" : ""}</span>` : ""}
-        ${apartadaPorOtro ? `<span class="chip yl">Apartada por otro: es el siguiente</span>` : ""}
+        ${apartadaPorOtro ? `<span class="chip yl">Apartada por otro; sigue él</span>` : ""}
         ${v.unidad && v.estado === "scheduled" ? (regCompleto(v) ? `<span class="chip ok">Registro completo</span>` : `<span class="chip yl">Falta su registro</span>`) : ""}
         ${v.confirmo && v.estado === "scheduled" ? `<span class="chip ok">Confirmó asistencia</span>` : ""}
         ${v.visitas_lugar ? `<span class="chip largo">Se muestra en ${esc(v.visitas_lugar.lugar)} · ${esc(v.visitas_lugar.horario)}</span>` : ""}</div>
@@ -540,7 +539,7 @@ function vInterno(d, p) {
   }).join("") || `<div class="vacio">Sin interesados. Registra a quien te escribe por WhatsApp o te llama.</div>`}</div></section>`;
 
   // Ofertas
-  h += `<section class="sec${oculto("ofertas")}" data-panel="ofertas"><div class="filtros-l"><div class="filtros-sec" data-filtros></div></div><div class="rejilla r2">${of.map((o) => {
+  h += `<section class="sec${oculto("ofertas")}" data-panel="ofertas">${cabL("ofertas")}<div class="rejilla r2">${of.map((o) => {
     const acc = [];
     // Precio firme (0052): debajo de la lista no hay «Aceptar»; se contesta con la lista.
     if (o.estado === "received" || o.estado === "countered") acc.push(
@@ -560,8 +559,8 @@ function vInterno(d, p) {
   }).join("") || `<div class="vacio">Sin ofertas.</div>`}</div></section>`;
 
   // Operaciones
-  h += `<section class="sec${oculto("operaciones")}" data-panel="operaciones"><div class="filtros-l"><div class="filtros-sec" data-filtros></div></div><div class="rejilla r2">${op.map((o) => `
-    <article class="tarjeta aparece clic" data-accion="expediente" data-id="${o.id}" data-key="${o.id}" data-f="${["post_sale", "cancelled", "lost"].includes(o.estado) ? "cerrada" + (o.estado === "post_sale" ? " vend" : "") : "activas" + (pldFaltan(o) ? " pld" : "")}"${famDe[o.unidad] ? ` data-fam="${esc(famDe[o.unidad])}"` : ""}><div class="arriba">${famDe[o.unidad] ? `${gi(famDe[o.unidad])}` : ""}<div><h4>${nomG(o.nombre_unidad)}</h4>
+  h += `<section class="sec${oculto("operaciones")}" data-panel="operaciones">${cabL("operaciones")}<div class="rejilla r2">${op.map((o) => `
+    <article class="tarjeta aparece clic" data-accion="expediente" data-id="${o.id}" data-key="${o.id}" data-f="${["post_sale", "cancelled", "lost"].includes(o.estado) ? (o.estado === "post_sale" ? "vend" : "canc") : "activas" + (pldFaltan(o) ? " pld" : "")}"${famDe[o.unidad] ? ` data-fam="${esc(famDe[o.unidad])}"` : ""}><div class="arriba">${famDe[o.unidad] ? `${gi(famDe[o.unidad])}` : ""}<div><h4>${nomG(o.nombre_unidad)}</h4>
       <p class="sub">${fol(o.folio)} · ${esc(o.comprador || "")}</p></div><span class="chip ${o.estado === "post_sale" ? "ok" : o.estado === "cancelled" || o.estado === "lost" ? "" : "yl"}">${esc(estadoOp(o.estado))}</span></div>
       ${barraPago(o)}${rutaOp(o.estado)}
       <div class="datos">${o.apartado_por_liquidar ? `<span class="chip ${o.entregada || o.estado === "cancelled" || o.estado === "lost" ? "alta" : ""}">${o.entregada || o.estado === "cancelled" || o.estado === "lost" ? "Apartado por devolver" : "Apartado en resguardo"} ${mxn(o.apartado_por_liquidar)}</span>` : ""}
@@ -588,7 +587,7 @@ function vInterno(d, p) {
       </article>`).join("") || `<div class="vacio">Sin avisos todavía.</div>`}</div></section>`;
 
   // Unidades
-  h += `<section class="sec${oculto("unidades")}" data-panel="unidades"><div class="filtros-l"><div class="filtros-sec" data-filtros></div>${selOrden("unidades")}</div><div class="rejilla mx-rej">${un.filter((u) => !u.recepcion || u.recepcion === "aceptada").map((u) => tarjetaUnidad(u)).join("") || `<div class="vacio">Sin unidades.</div>`}</div></section>`;
+  h += `<section class="sec${oculto("unidades")}" data-panel="unidades">${cabL("unidades", vistaInv("unidades"))}<div class="rejilla mx-rej">${un.filter((u) => !u.recepcion || u.recepcion === "aceptada").map((u) => tarjetaUnidad(u)).join("") || `<div class="vacio">Sin unidades.</div>`}</div></section>`;
   h += seccionTablero(d, oculto("tablero"));
   h += seccionResultados(d, oculto("resultados"));
   // Herramientas: sólo se pintan con la sesión de un usuario del equipo.
@@ -914,6 +913,8 @@ function tarjetaRecepcion(r, puntos) {
   const acc = [];
   if (abierta) {
     acc.push(r.faltan && r.faltan.length ? "" : `<button class="btn btn-yl btn-sm" data-accion="rc_aceptar" data-id="${r.asset_id}">Aceptar unidad</button>`);
+    acc.push(`<button type="button" class="btn ${r.faltan && r.faltan.length ? "btn-yl" : "btn-cl"} btn-sm verp" data-verp="${r.asset_id}">${(vista.rcVer || {})[r.asset_id] ? "Cerrar la revisión" : "Hacer la revisión"}</button>`);
+    if (!r.telefono) acc.push(`<button class="btn btn-cl btn-sm" data-accion="vendedor" data-id="${r.asset_id}">Registrar vendedor</button>`);
     acc.push(`<button class="btn btn-cl btn-sm" data-accion="rc_fotos" data-id="${r.asset_id}">Subir fotos</button>`);
     if (puedeDocs()) acc.push(`<button class="btn btn-cl btn-sm" data-accion="rc_doc" data-id="${r.asset_id}">Subir documento</button>`);
     if (r.origen === "renueva") acc.push(`<button class="btn btn-cl btn-sm" data-accion="rc_historial" data-id="${r.asset_id}">${r.historial ? "Editar historial" : "Historial de trabajo"}</button>`);
@@ -930,32 +931,28 @@ function tarjetaRecepcion(r, puntos) {
     acc.push(`<button class="btn btn-cl btn-sm" data-accion="rc_reabrir" data-id="${r.asset_id}">Reabrir</button>`);
   }
   if (r.estado !== "rechazada") acc.push(btnNota("unidad", r.asset_id));
+  if (r.telefono && r.estado !== "rechazada") acc.push(`<button class="btn btn-cl btn-sm" data-accion="escribir" data-ctx="vendedor" data-id="${r.asset_id}">Escribirle</button>`);
   const verFotos = (r.fotos || []).length + (r.fotos_formulario || 0);
   if (verFotos) acc.push(`<button class="btn btn-cl btn-sm" data-accion="rc_ver_fotos" data-id="${r.asset_id}">Ver fotos (${verFotos})</button>`);
   const nombresFaltan = (r.faltan || []).map((k) => (puntos.find((p) => p.k === k) || {}).t).filter(Boolean);
   const docsHtml = r.estado === "rechazada" ? "" : bloqueDocsRc(r);
   return `<article class="tarjeta rc aparece${abierta ? "" : " rc-cerrada"}${r.estado === "rechazada" ? " apagada" : ""}${(vista.rcVer || {})[r.asset_id] ? " ver" : ""}" data-key="${r.asset_id}" data-f="${abierta ? "pend" : r.estado === "aceptada" ? "acep" : "rech"}${r.estado !== "rechazada" && docs ? " docs" : ""}${sinVendedor(r) ? " sinv" : ""}">
     <div class="rc-cab">${r.familia ? `${gi(r.familia)}` : ""}<div><h4>${nomG(r.nombre)}</h4>
-      <p class="sub">${fol(r.folio)} · ${esc(FAMILIA[r.familia] || "")}${r.capacidad_t ? " · " + esc(String(+r.capacidad_t)) + " t" : ""} · ${hace(r.recibida)}</p></div>
+      <p class="sub">${[esc(FAMILIA[r.familia] || ""), r.capacidad_t ? esc(String(+r.capacidad_t)) + " t" : "", r.horometro ? esc(new Intl.NumberFormat("es-MX").format(r.horometro)) + " h" : "", esc(r.ciudad || "")].filter(Boolean).join(" · ")}</p></div>
       <span class="chip ${eCls}">${eTxt}</span></div>
-    <div class="datos"><span class="rc-tag${r.origen === "renueva" ? " renueva" : ""}">${r.origen === "renueva" ? "Programa Renueva" : "Mercado abierto"}</span><span class="rc-tag">${esc(CANAL_RC[r.canal] || r.canal)}</span>${r.en_sitio ? `<a class="rc-tag" href="${esc(r.en_sitio.ruta)}" target="_blank" rel="noopener">En el sitio · ${mxn(r.en_sitio.precio)}</a>` : ""}${docs ? `<span class="rc-tag">${docs} documento${docs > 1 ? "s" : ""} por recibir</span>` : ""}</div>
-    <div class="rc-vend"><div class="t"><b>${esc(r.vendedor)}${r.empresa ? " · " + esc(r.empresa) : ""}</b><small>${esc(r.telefono || "")}${r.recibio ? " · la recibió " + esc(primerNombre(r.recibio)) : ""}</small></div>
-      ${r.telefono ? `<button class="btn btn-yl btn-sm" data-accion="escribir" data-ctx="vendedor" data-id="${r.asset_id}"><svg><use href="#i-wa"/></svg>Escribirle</button>` : r.estado !== "rechazada" ? `<button class="btn btn-yl btn-sm" data-accion="vendedor" data-id="${r.asset_id}">Registrar vendedor</button>` : ""}</div>
-    <div class="rc-datos"><div><small>Año</small><b>${esc(r.anio || "—")}</b></div><div><small>Horómetro</small><b>${r.horometro ? esc(new Intl.NumberFormat("es-MX").format(r.horometro)) + " h" : "—"}</b></div>
-      <div><small>Está en</small><b>${esc(r.ciudad || "—")}</b></div></div>
-    ${pr && r.estado !== "rechazada" ? `<div class="rc-precio"><div><small>${r.neto_acordado ? "Neto acordado" : "Neto que pide"}</small><b>${mxn(pr.neto)}</b></div>
-      <div><small>Mínimo</small><b>${mxn(pr.minimo)}</b></div><div class="fuerte"><small>Precio sugerido</small><b>${mxn(pr.sugerido)}</b></div></div>
-      <p class="rc-nota">Sugerido con ${pr.margen_ref_pct} % de margen de referencia. El mínimo cubre ${mxn(r.costos)} de costos, ${esc(String(+r.cargo_pct))} % de ${r.origen === "renueva" ? "reserva" : "reserva y captación"} y el piso de 10 % y $150,000.</p>` :
-      r.estado === "rechazada" ? "" : `<p class="rc-nota">Sin neto todavía: cuando el vendedor diga cuánto quiere recibir, aquí sale el mínimo y el precio sugerido.</p>`}
+    <p class="rc-de"><b>${esc(r.vendedor)}${r.empresa ? " · " + esc(r.empresa) : ""}</b>${r.telefono ? " · " + esc(r.telefono) : ""} · ${hace(r.recibida)}${r.recibio ? ", la recibió " + esc(primerNombre(r.recibio)) : ""}<small>${fol(r.folio)} · ${r.origen === "renueva" ? "Programa Renueva" : "Mercado abierto"} · ${esc(CANAL_RC[r.canal] || r.canal)}${r.en_sitio ? ` · <a href="${esc(r.en_sitio.ruta)}" target="_blank" rel="noopener">En el sitio, ${mxn(r.en_sitio.precio)}</a>` : ""}</small></p>
+    ${pr && r.estado !== "rechazada" ? `<details class="rc-pre"><summary><span><small>${r.neto_acordado ? "Neto acordado" : "Neto que pide"}</small><b>${mxn(pr.neto)}</b></span><span><small>Mínimo</small><b>${mxn(pr.minimo)}</b></span><span class="fuerte"><small>Sugerido</small><b>${mxn(pr.sugerido)}</b></span><svg><use href="#i-chev"/></svg></summary>
+      <p class="rc-nota">Sugerido con ${pr.margen_ref_pct} % de margen de referencia. El mínimo cubre ${mxn(r.costos)} de costos, ${esc(String(+r.cargo_pct))} % de ${r.origen === "renueva" ? "reserva" : "reserva y captación"} y el piso de 10 % y $150,000.</p></details>` :
+      r.estado === "rechazada" ? "" : `<p class="rc-nota">Falta el neto del vendedor; con él salen el mínimo y el precio sugerido.</p>`}
     ${r.nota ? `<p class="msg">${esc(r.nota)}</p>` : ""}
     ${abierta ? `<div class="rc-prog"><div class="t"><span>Revisión previa</span><b>${ok} de ${ob.length}</b></div><div class="rc-barra${ok === ob.length ? " listo" : ""}"><i style="width:${ob.length ? Math.round(ok / ob.length * 100) : 0}%"></i></div></div>
-      <button type="button" class="btn btn-cl btn-sm verp" data-verp="${r.asset_id}">${(vista.rcVer || {})[r.asset_id] ? "Cerrar la revisión" : "Hacer la revisión previa"}</button><div class="rc-puntos">${puntos.map(fila).join("")}</div>
+      <div class="rc-puntos">${puntos.map(fila).join("")}</div>
       ${nombresFaltan.length ? `<div class="rc-falta">Para aceptarla falta «sí» en: ${esc(nombresFaltan.join(", "))}.</div>` : ""}` : ""}
     ${docsHtml}
     ${r.origen === "renueva" ? (r.historial ? `<div class="rc-hist"><b>Historial de trabajo:</b> ${esc(r.historial.servicios)} servicios en ${esc(r.historial.periodo)} · desde ${esc(r.historial.desde)} · último mantenimiento ${esc(r.historial.ultimo_mant)}${(r.historial.registro || []).length ? ` · ${(r.historial.registro || []).length} registro${(r.historial.registro || []).length > 1 ? "s" : ""} de mantenimiento` : ""}.</div>`
       : `<div class="rc-hist">Falta el <b>historial de trabajo</b>: se muestra en su ficha. Pídelo a la operación de Marín Grúas, sin datos de clientes.</div>`) : ""}
     ${r.estado === "rechazada" && r.motivo ? `<div class="rc-motivo"><b>No entró:</b> ${esc(r.motivo)}${r.decidido_por ? ` · ${esc(primerNombre(r.decidido_por))}, ${hace(r.decidido)}` : ""}</div>` : ""}
-    ${r.estado === "aceptada" ? `<p class="rc-nota">Aceptada ${r.decidido_por ? "por " + esc(primerNombre(r.decidido_por)) + " " : ""}${hace(r.decidido)}. Sigue: precio, revisión en sitio y publicación.</p>` : ""}
+    ${r.estado === "aceptada" ? `<p class="rc-nota">Aceptada${r.decidido_por ? " por " + esc(primerNombre(r.decidido_por)) : ""}${r.decidido ? " " + hace(r.decidido) : ""}. Sigue en Inventario: precio, revisión en sitio y publicación.</p>` : ""}
     ${notaLinea(r.asset_id)}
     <div class="acciones">${acc.filter(Boolean).join("")}</div></article>`;
 }
@@ -976,9 +973,9 @@ function bloqueDocsRc(r) {
   const ds = r.documentos || []; if (!ds.length) return "";
   const base = ds.filter((x) => x.core), extra = ds.filter((x) => !x.core);
   const ok = base.filter((x) => x.estado === "approved").length, conArchivo = extra.filter((x) => x.archivo_id).length;
-  return `<div class="rc-docs"><div class="rc-docs-t"><b>Documentos del vendedor</b><span>${ok} de ${base.length} aceptados</span></div>
+  return `<details class="rc-docs"><summary class="rc-docs-t"><b>Documentos del vendedor</b><span>${ok} de ${base.length} aceptados</span><svg><use href="#i-chev"/></svg></summary>
     ${base.map((x) => filaDocRc(r, x)).join("")}
-    ${extra.length ? `<details${extra.some((x) => x.archivo_estado === "recibido") ? " open" : ""}><summary>Otros documentos${conArchivo ? ` (${conArchivo} recibido${conArchivo > 1 ? "s" : ""})` : ""}</summary>${extra.map((x) => filaDocRc(r, x)).join("")}</details>` : ""}</div>`;
+    ${extra.length ? `<details${extra.some((x) => x.archivo_estado === "recibido") ? " open" : ""}><summary>Otros documentos${conArchivo ? ` (${conArchivo} recibido${conArchivo > 1 ? "s" : ""})` : ""}</summary>${extra.map((x) => filaDocRc(r, x)).join("")}</details>` : ""}</details>`;
 }
 const rcDe = (id) => ((ultimo.datos || {}).recepcion || []).find((r) => r.asset_id === id) || {};
 async function galeriaRc(id) {
@@ -1399,16 +1396,17 @@ function siguientePaso(u, r) {
 const estadoU = (u, r) => r && r.en_sitio && !u.publicacion ? "En el sitio" : estadoPub(u);
 function tarjetaUnidad(u) {
   const r = rcDe(u.id), rr = r.asset_id ? r : null, sp = siguientePaso(u, rr), et = etapaUnidad(u, rr);
-  const f = (u.publicacion === "published" || u.publicacion === "reserved" || (rr && rr.en_sitio) ? "venta" : u.publicacion === "sold" ? "cerrada" : "proceso") + (enVentaU(u) && !(u.interesados || 0) ? " sinint" : "") + (u.documentos_pendientes && u.publicacion !== "sold" ? " docs" : "");
+  const f = (u.publicacion === "reserved" ? "apart" : u.publicacion === "published" || (rr && rr.en_sitio && u.publicacion !== "sold") ? "venta" : u.publicacion === "sold" ? "cerrada" : "proceso") + (enVentaU(u) && !(u.interesados || 0) ? " sinint" : "") + (u.documentos_pendientes && u.publicacion !== "sold" ? " docs" : "");
   const precio = u.precio_lista || (rr && rr.en_sitio && rr.en_sitio.precio), dias = u.publicada_desde ? Math.max(0, Math.floor(diasDesdeF(u.publicada_desde))) : null;
   const est = estadoU(u, rr), cl = u.publicacion === "published" || (rr && rr.en_sitio) ? "ok" : u.publicacion === "reserved" ? "yl" : u.publicacion === "sold" ? "az" : "";
   const nom = String(u.nombre || "").replace(/\s+(19|20)\d{2}$/, "");
-  return `<article class="mx-u aparece clic" data-accion="unidad" data-id="${u.id}" data-key="${u.id}" data-f="${f}" data-oprecio="${+precio || 0}" data-odias="${diasEnteros(u.publicada_desde || (rr || {}).recibida) || 0}" data-oint="${u.interesados || 0}"${u.familia ? ` data-fam="${esc(u.familia)}"` : ""}>
-    <div class="mx-media">${fotoMarco(u, rr, u.familia, "mx-foto")}<span class="mx-est ${cl}">${esc(est)}</span>${dias != null ? `<span class="mx-dias">${dias} día${dias === 1 ? "" : "s"}</span>` : ""}
-      <div class="mx-vid">${gi(u.familia)}<b>${nomG(nom)}${u.anio ? ` <span>${esc(String(u.anio))}</span>` : ""}</b><small>${esc(FAMILIA[u.familia] || "Grúa")}${u.ciudad ? " · " + esc(u.ciudad) : ""}</small><em>${precio ? mxn(precio) : "Precio por definir"}</em></div></div>
-    <div class="mx-u-c"><div class="mx-tiles"><div><small>Capacidad</small><b>${u.capacidad_t ? esc(String(u.capacidad_t)) + "<i> t</i>" : "—"}</b></div><div><small>Horómetro</small><b>${u.horometro ? Number(u.horometro).toLocaleString("es-MX") + "<i> h</i>" : "—"}</b></div><div><small>Interesados</small><b>${u.interesados || 0}<i> · ${u.ofertas || 0} of.</i></b></div></div>
-      ${rutaBarra(et)}${notaLinea(u.id)}
-      <div class="mx-pie"><span class="mx-doc${u.documentos_pendientes ? " alta" : ""}">${u.documentos_pendientes ? `Faltan ${u.documentos_pendientes} documentos` : "Documentos completos"}</span><div class="mx-acc">${sp && sp[2] ? sp[2] : ""}<button class="btn btn-cl btn-sm" data-accion="unidad" data-id="${u.id}">Expediente</button></div></div></div></article>`;
+  return `<article class="mx-u uc aparece clic" data-accion="unidad" data-id="${u.id}" data-key="${u.id}" data-f="${f}" data-oprecio="${+precio || 0}" data-odias="${diasEnteros(u.publicada_desde || (rr || {}).recibida) || 0}" data-oint="${u.interesados || 0}"${u.familia ? ` data-fam="${esc(u.familia)}"` : ""}>
+    <div class="uc-f">${fotoMarco(u, rr, u.familia, "mx-foto")}</div>
+    <div class="uc-t"><div class="uc-n"><b>${nomG(nom)}${u.anio ? ` <span>${esc(String(u.anio))}</span>` : ""}</b>${f.startsWith("venta") && dias != null ? `<span class="uc-e">${dias === 0 ? "Hoy" : pl(dias, "día")}</span>` : `<span class="uc-e ${cl}">${esc(est)}</span>`}</div>
+      <small>${[FAMILIA[u.familia] || "Grúa", u.capacidad_t ? esc(String(+u.capacidad_t)) + " t" : "", u.horometro ? Number(u.horometro).toLocaleString("es-MX") + " h" : "", esc(u.ciudad || "")].filter(Boolean).join(" · ")}</small>
+      <em>${precio ? mxn(precio) : "Precio por definir"}</em></div>
+    ${f.startsWith("proceso") ? rutaBarra(et) : ""}${notaLinea(u.id)}
+    <div class="uc-p"><span class="uc-d">${f.startsWith("cerrada") ? "" : `<span>${pl(u.interesados || 0, "interesado")}${u.ofertas ? `, ${pl(u.ofertas, "oferta")}` : ""}</span>`}${u.documentos_pendientes && u.publicacion !== "sold" ? `<span class="al">Faltan ${pl(u.documentos_pendientes, "documento")}</span>` : ""}</span>${sp && sp[2] ? `<div class="mx-acc">${sp[2]}</div>` : `<svg class="ch"><use href="#i-chev"/></svg>`}</div></article>`;
 }
 
 // ---- Expediente de la grúa (cajón) ----------------------------------
@@ -1489,8 +1487,11 @@ function colsTablero(d) {
   return cols;
 }
 // ---- Hoy ------------------------------------------------------------
-const pendItem = (o) => `<div class="pend-i${o.urg ? " urg" : ""} aparece"><div class="pend-a">${o.fam ? gi(o.fam) : `<span class="ti"><svg><use href="#${o.ic}"/></svg></span>`}
-  <div class="t">${o.k ? `<div class="k"><em>${esc(o.k)}</em>${o.m ? `<span${/^\$/.test(o.m) ? ' class="m"' : ""}>${esc(o.m)}</span>` : ""}</div>` : ""}<b>${esc(o.t)}</b>${o.s ? `<small>${esc(o.s)}</small>` : ""}</div></div>${o.b ? `<div class="b">${o.b}</div>` : ""}</div>`;
+const pendItem = (o) => `<div class="pend-i${o.urg ? " urg" : ""}">${o.fam ? gi(o.fam) : `<span class="ti"><svg><use href="#${o.ic}"/></svg></span>`}
+  <div class="t"><b>${nomG(o.t)}</b><small>${o.k ? `<em>${esc(o.k)}</em>` : ""}${o.s ? esc(o.s) : ""}</small></div>${o.m ? `<span class="m">${esc(o.m)}</span>` : ""}${o.b ? `<div class="b">${o.b}</div>` : ""}</div>`;
+// Lo de hoy se clasifica igual que el menú
+const AREAS_H = [["*", "Todo"], ["c", "Clientes"], ["g", "Grúas"], ["v", "Ventas"]];
+const areaH = (o) => /^(Oferta|Aviso al SAT|Antilavado)$/.test(o.k || "") ? "v" : /^(Por revisar|Aprobar|Registrar al vendedor|Autorizar)/.test(o.k || "") || /registro de su grúa/.test(o.t) ? "g" : "c";
 function pendientesHoy(d) {
   const it = [], hoy = hoyLocal(), man = hoyLocal(1), famN = (n) => ((d.unidades || []).find((u) => n && (u.nombre === n || String(u.folio || "").endsWith(n))) || {}).familia;
   const rcSubs = new Set((d.recepcion || []).map((r) => r.submission_id).filter(Boolean));
@@ -1594,36 +1595,49 @@ function irA(k, key) {
   if (key) { const el = document.querySelector(`[data-panel="${k}"] [data-key="${key}"]`);
     if (el) { el.scrollIntoView({ block: "center" }); el.classList.add("marcada"); setTimeout(() => el.classList.remove("marcada"), 2400); } }
 }
+// Filtros: los estados primero y, aparte, lo que falta resolver (tercer dato). Lo que está en cero no se enseña.
 const FILTROS = {
-  bandeja: [["pend", "Por contestar"], ["pv", "Quieren vender", 1], ["pc", "Quieren comprar", 1], ["pb", "Buscan una grúa", 1], ["hechas", "Contestadas"], ["*", "Todas"]],
-  recepcion: [["*", "Todas"], ["pend", "Por revisar", 1], ["acep", "Aceptadas", 1], ["docs", "Faltan papeles", 1], ["sinv", "Sin vendedor", 1], ["rech", "No tomadas"]],
-  interesados: [["*", "Todos"], ["sinpaso", "Sin siguiente paso", 1], ["agendar", "Por agendar", 1], ["agendada", "Agendadas", 1], ["realizada", "Ya la vieron", 1], ["cerrada", "Se les fue la grúa"]],
-  unidades: [["*", "Todas"], ["venta", "A la venta", 1], ["proceso", "En proceso", 1], ["sinint", "Sin interesados", 1], ["docs", "Faltan papeles", 1], ["cerrada", "Vendidas"]],
-  ofertas: [["*", "Todas"], ["abiertas", "Por responder", 1], ["acep", "Aceptadas", 1], ["rech", "Rechazadas", 1]],
-  operaciones: [["activas", "Activas"], ["pld", "Falta antilavado", 1], ["vend", "Vendidas", 1], ["*", "Todas"]],
+  bandeja: [["pend", "Por contestar"], ["hechas", "Contestadas"], ["*", "Todas"]],
+  recepcion: [["pend", "Por revisar"], ["acep", "Aceptadas"], ["rech", "No tomadas"], ["*", "Todas"], ["docs", "Faltan papeles", 1], ["sinv", "Sin vendedor", 1]],
+  interesados: [["*", "Todos"], ["oferta", "Ya ofertaron"], ["realizada", "Ya la vieron"], ["agendada", "Con visita"], ["agendar", "Por agendar"], ["cerrada", "Se les fue la grúa"], ["sinpaso", "Sin siguiente paso", 1]],
+  unidades: [["*", "Todas"], ["venta", "A la venta"], ["apart", "Apartadas"], ["proceso", "En proceso"], ["cerrada", "Vendidas"], ["sinint", "Sin interesados", 1], ["docs", "Faltan papeles", 1]],
+  ofertas: [["*", "Todas"], ["abiertas", "Por responder"], ["acep", "Aceptadas"], ["rech", "Rechazadas"], ["cerradas", "Cerradas"]],
+  operaciones: [["activas", "En curso"], ["vend", "Vendidas"], ["canc", "Canceladas"], ["*", "Todas"], ["pld", "Falta antilavado", 1]],
   avisos: null,
 };
+// Cómo se clasifica cada lista: un encabezado por grupo, en este orden
+const GRUPOS_L = { bandeja: [["pv", "Quieren vender"], ["pc", "Quieren comprar"], ["pb", "Buscan una grúa"]] };
+["recepcion", "interesados", "unidades", "ofertas", "operaciones"].forEach((s) => { GRUPOS_L[s] = FILTROS[s].filter((o) => o[0] !== "*" && !o[2]); });
+GRUPOS_L.recepcion = [["pend", "Por revisar"], ["acep", "Aceptadas"], ["rech", "No tomadas"]];
+const grupoL = (sec, c) => { const f = (c.dataset.f || "").split(" "), i = (GRUPOS_L[sec] || []).findIndex((g) => f.includes(g[0])); return i < 0 ? 9 : i; };
 const LIMITE = 24;
 function aplicarFiltros() {
   Object.entries(FILTROS).forEach(([sec, ops]) => {
     const panel = document.querySelector(`[data-panel="${sec}"]`); if (!panel) return;
     const cards = ops ? [...panel.querySelectorAll("[data-f]")] : [...panel.querySelectorAll(".rejilla > article")];
-    const box = panel.querySelector("[data-filtros]");
-    const sel = ops ? ((vista.filtros || {})[sec] || ops[0][0]) : "*";
-    const tiene = (c, f) => f === "*" || (c.dataset.f || "").split(" ").includes(f);
-    if (box) box.innerHTML = ops && cards.length ? ops.filter((o) => !o[2] && (o[0] === "*" || o === ops[0] || cards.some((c) => tiene(c, o[0])))).filter((o, i, L) => L.length > 1).map(([f, t]) => `<button type="button" data-filtro="${f}" data-sec="${sec}" aria-pressed="${f === sel}">${t}<span class="n">${cards.filter((c) => tiene(c, f)).length}</span></button>`).join("") : "";
-    panel.querySelectorAll(".kp [data-filtro]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.filtro === sel));
+    const box = panel.querySelector("[data-filtros]"), rej = panel.querySelector(".rejilla");
+    const tiene = (c, f) => f === "*" || (c.dataset.f || "").split(" ").includes(f), cu = (f) => cards.filter((c) => tiene(c, f)).length;
+    const sel = ops ? (vista.filtros || {})[sec] || (ops[0][0] !== "*" && cards.length && !cu(ops[0][0]) ? "*" : ops[0][0]) : "*"; // sin nada por atender, se enseña todo
+    if (box && ops) {
+      const est = ops.filter((o) => !o[2] && o[0] !== "*" && cu(o[0])), uno = est.length < 2;
+      const ver = ops.filter((o, i) => o[0] === sel || (o[2] ? cu(o[0]) : i === 0 || (!uno && (o[0] === "*" || cu(o[0])))));
+      box.innerHTML = cards.length && ver.length > 1 ? ver.map((o, i) => (o[2] && i && !ver[i - 1][2] ? `<i class="fl-s"></i>` : "") + filT(o[1], cu(o[0]), o[0] === sel, `data-filtro="${o[0]}" data-sec="${sec}"`, o[2])).join("") : "";
+    }
     let n = 0; const todos = (vista.todos || {})[sec];
     cards.forEach((c) => { const ok = tiene(c, sel); if (ok) n++; c.classList.toggle("oculto", !ok || (!todos && n > LIMITE)); });
-    panel.querySelectorAll("[data-mas],[data-vacio]").forEach((x) => x.remove());
-    const rej = panel.querySelector(".rejilla");
-    if (rej && !todos && n > LIMITE) rej.insertAdjacentHTML("afterend", `<div style="text-align:center;margin-top:16px" data-mas><button class="btn btn-cl" type="button" data-todos="${sec}">Ver los ${n}</button></div>`);
+    panel.querySelectorAll("[data-mas],[data-vacio],.rejilla>.gr").forEach((x) => x.remove());
+    if (rej && !todos && n > LIMITE) rej.insertAdjacentHTML("afterend", `<div style="text-align:center;margin-top:12px" data-mas><button class="btn btn-cl" type="button" data-todos="${sec}">Ver los ${n}</button></div>`);
     if (rej && cards.length && !n) rej.insertAdjacentHTML("afterbegin", `<div class="vacio" data-vacio>Nada en «${esc((ops.find((o) => o[0] === sel) || [, ""])[1])}».</div>`);
+    const lh = panel.querySelector("[data-lh]"); if (!lh || !rej) return;
+    const gs = {}; cards.filter((c) => tiene(c, sel)).forEach((c) => { const g = grupoL(sec, c); gs[g] = (gs[g] || 0) + 1; });
+    const ks = Object.keys(gs).map(Number).sort((a, b) => a - b), tit = (g) => `${(GRUPOS_L[sec][g] || [, "Otras"])[1]}<span>${gs[g]}</span>`;
+    lh.innerHTML = ks.length ? tit(ks[0]) : "";
+    ks.slice(1).forEach((g) => { const c = [...rej.children].find((x) => x.matches("[data-f]:not(.oculto)") && grupoL(sec, x) === g); if (c) c.insertAdjacentHTML("beforebegin", `<h3 class="gr">${tit(g)}</h3>`); });
   });
 }
 let appLista = false, buscaCierre = false;
 function activarApp() {
-  aplicarOrden(); aplicarFiltros();
+  aplicarOrden(); aplicarFiltros(); acomodaAcc(); ponTitulo(); abreAjuste();
   const inp = $("#busca-global"); if (inp) armarBuscador(inp);
   if (appLista) return; appLista = true;
   $("#contenido").addEventListener("click", (e) => {
@@ -2099,9 +2113,8 @@ function seccionAjustes(d, oc) {
   const aj = d.ajustes || {}, po = d.politica || {}, dir = puedeDir(), on = aj.resumen_diario !== "no", pld = d.pld || {};
   const act = (d.actividad || []).filter((a) => !LECTURAS.has(a.comando)).slice(0, 25);
   const reg = (t, s, v) => `<div class="aj-f"><div class="t"><b>${t}</b>${s ? `<small>${s}</small>` : ""}</div><span class="v">${v}</span></div>`;
-  return `<section class="sec${oc}" data-panel="ajustes">${tabM({ ey: "Cómo se calcula el precio mínimo", ic: "i-etiqueta", acc: bM("calculadora", "b-din", "Calculadora", 1),
-      l: "Ganancia mínima por grúa", n: mxn(po.min_mxn || 150000), em: `y al menos ${po.min_pct || 10} % del precio, después del neto, los costos y el cargo`,
-      t: [{ ic: "i-recibo", l: "Costos por venta", n: mxn(po.costos || 20000), s: "revisión, traslado, trámites" }, { ic: "i-etiqueta", l: "Cargo de venta", n: `${po.cargo_abierto || 5} %`, s: `Renueva ${po.cargo_renueva || 1.5} %` }, { ic: "i-tendencia", l: "Margen de referencia", n: `${po.ref_abierto || 25} %`, s: `Renueva ${po.ref_renueva || 15} %` }, { ic: "i-escudo", l: "Aviso antilavado", n: mxnCorto(umbralAviso()), s: `${pld.aviso_uma || 6420} UMA; confírmalo con la contadora` }] })}<div class="aj3-g"><div class="hoy3-col">
+  return `<section class="sec${oc}" data-panel="ajustes">${tabM({ id: "ajustes", acc: bM("calculadora", "b-din", "Calculadora", 1), l: "Ganancia mínima por grúa", n: mxn(po.min_mxn || 150000), em: `y al menos ${po.min_pct || 10} % del precio`,
+      t: [{ l: "Costos por venta", n: mxn(po.costos || 20000), s: "Revisión, traslado y trámites" }, { l: "Cargo de venta", n: `${po.cargo_abierto || 5} %`, s: `Renueva ${po.cargo_renueva || 1.5} %` }, { l: "Margen de referencia", n: `${po.ref_abierto || 25} %`, s: `Renueva ${po.ref_renueva || 15} %` }, { l: "Aviso antilavado", n: mxnCorto(umbralAviso()), s: `${pld.aviso_uma || 6420} UMA; confírmalo con la contadora` }] })}<div class="aj3-g"><div class="hoy3-col">
     <div class="caja"><div class="caj-h"><span class="ti ch"><svg><use href="#b-aju"/></svg></span><div><h3>Preferencias</h3><p class="sub3">Cómo trabaja el panel en este equipo.</p></div></div>
       <div class="aj-f"><div class="t"><b>Atiende en este dispositivo</b><small>Va en cada nota y en la firma de los mensajes. El equipo entra con la misma cuenta.</small></div>
         <button class="btn btn-cl btn-sm" data-accion="firma" data-id="x">${esc(firma())}</button></div>
@@ -2184,15 +2197,11 @@ function heroeHoy(d, items, c, x) {
   const dias = [...Array(14)].map((_, i) => hoyLocal(i - 13)), por = {};
   [[b, "recibida"], [v, "creado"], [d.ofertas || [], "recibida"]].forEach(([xs, f]) => xs.forEach((s) => { const k = s[f] && hoyLocalDe(new Date(s[f])); if (k) por[k] = (por[k] || 0) + 1; }));
   const alto = Math.max(1, ...dias.map((k) => por[k] || 0)), suma = dias.reduce((a, k) => a + (por[k] || 0), 0);
-  const t = (k, ic, lbl, n, dl, toca) => `<button type="button" data-tab="${k}"${toca ? ' class="toca"' : ""}><span><svg><use href="#${ic}"/></svg>${lbl}</span><b>${n}</b><small>${esc(dl)}</small></button>`;
-  return `<div class="kp"><div><p class="kp-e"><svg><use href="#b-res"/></svg>Actividad comercial</p>
-      <div class="kp-m"><div><small>${valor ? "Inventario a la venta" : "En inventario"}</small><b>${valor ? mxnCorto(valor) : `${x.un.length} grúa${x.un.length === 1 ? "" : "s"}`}</b><em>${valor ? `${x.un.length} en inventario` : "Sin precio publicado todavía"}${x.rc.length ? ` · ${x.rc.length} por revisar` : ""}</em></div>
-        <button type="button" class="kp-c" data-tab="unidades"><i>${venta.length}</i><span>en el sitio</span></button></div>
-      <div class="kp-t">${t("bandeja", "b-ent", "Por contestar", c.bandeja, x.bHoy ? `${x.bHoy} de hoy` : c.bandeja ? x.bAnt : "Al corriente", c.bandeja > 0)}${t("agenda", "b-age", "Visitas", x.vis7.length, x.visHoy ? `${x.visHoy} hoy` : "en 7 días")}
-        ${t("ofertas", "b-ven", "Ofertas", x.ofA.length, x.ofA.length ? mxnCorto(ofM) : "ninguna abierta", x.ofA.length > 0)}${t("operaciones", "i-carpeta", "Operaciones", x.ops.length, x.ops.length ? `${mxnCorto(ganar)} por ganar` : "ninguna activa")}</div></div>
-    <div class="kp-d"><div><p class="kp-s"><svg><use href="#i-grafica"/></svg>De la solicitud a la venta<span>90 días</span></p><div class="kp-f">${emb.map(([n, q]) => `<div><span>${n}</span><i><em style="width:${q ? Math.max(5, Math.round(q / mx * 100)) : 0}%"></em></i><b>${q}</b></div>`).join("")}</div></div>
-      <div class="kp-g"><p class="kp-s"><svg><use href="#i-tendencia"/></svg>Movimiento<span>${suma} en 14 días</span></p><div class="kp-b" role="img" aria-label="Solicitudes, interesados y ofertas de los últimos 14 días: ${suma}">${dias.map((k, i) => { const q = por[k] || 0;
-        return `<i class="${i === 13 ? "h" : ""}${q ? "" : " z"}" style="height:${q ? Math.max(14, Math.round(q / alto * 100)) : 6}%" title="${fecha(k)}: ${q}"></i>`; }).join("")}</div></div></div></div>`;
+  const t = (k, l, n, s, toca) => ({ a: `data-tab="${k}"`, l, n, s, toca });
+  return tabM({ id: "hoy", l: valor ? "Inventario a la venta" : "En inventario", n: valor ? mxnCorto(valor) : pl(x.un.length, "grúa"), em: `${pl(venta.length, "grúa")} en el sitio${x.rc.length ? `, ${x.rc.length} por revisar` : ""}`,
+    t: [t("bandeja", "Por contestar", c.bandeja, x.bHoy ? `${x.bHoy} de hoy` : c.bandeja ? x.bAnt : "Al corriente", c.bandeja > 0), t("agenda", "Visitas", x.vis7.length, x.visHoy ? `${x.visHoy} hoy` : "En 7 días"), t("ofertas", "Ofertas", x.ofA.length, x.ofA.length ? mxnCorto(ofM) : "Ninguna abierta", x.ofA.length > 0), t("operaciones", "Ventas en curso", x.ops.length, x.ops.length ? `${mxnCorto(ganar)} por ganar` : "Ninguna")],
+    der: `<div>${kpS("", "De la solicitud a la venta", "90 días")}${kpF(emb)}</div><div>${kpS("", "Movimiento", `${suma} en 14 días`)}<div class="kp-b" role="img" aria-label="Solicitudes, interesados y ofertas de los últimos 14 días: ${suma}">${dias.map((k, i) => { const q = por[k] || 0;
+      return `<i class="${i === 13 ? "h" : ""}${q ? "" : " z"}" style="height:${q ? Math.max(14, Math.round(q / alto * 100)) : 6}%" title="${fecha(k)}: ${q}"></i>`; }).join("")}</div></div>` });
 }
 // ---- Ventanas «Nuevo» y «Más» ----
 function ventanaAcciones(titulo, cuerpo) {
@@ -2277,7 +2286,7 @@ function cajaHallazgos(d, c) {
       : `<p class="vacio3">Todavía no hay cifras que mostrar.</p>`}</div>`;
 }
 function seccionHoy(d, p, oc) {
-  const items = pendientesHoy(d), c = conteos3(d), hoy = hoyLocal(), en7 = hoyLocal(7), ahora = Date.now();
+  const items = pendientesHoy(d), arH = items.some((o) => areaH(o) === vista.hoyArea) ? vista.hoyArea : "*", itH = arH === "*" ? items : items.filter((o) => areaH(o) === arH), c = conteos3(d), hoy = hoyLocal(), en7 = hoyLocal(7), ahora = Date.now();
   const bHoy = (d.bandeja || []).filter((x) => !x.spam && hoyLocalDe(new Date(x.recibida)) === hoy).length;
   const bVieja = (d.bandeja || []).filter((x) => !x.atendida && !x.spam && x.recibida).map((x) => new Date(x.recibida).getTime()).sort((p, q) => p - q)[0];
   const bDias = bVieja ? Math.floor((Date.now() - bVieja) / 864e5) : 0;
@@ -2293,7 +2302,8 @@ function seccionHoy(d, p, oc) {
   return `<section class="sec${oc}" data-panel="hoy">
     ${heroeHoy(d, items, c, { bHoy, bAnt, rc, un, vis7, visHoy, ofA, ops })}
     <div class="hoy3-g"><div class="hoy3-col"><div class="toca-hoy"><div class="sh"><h2>Hoy toca</h2>${items.length ? `<span>${items.length}</span>` : ""}<button class="lnk" data-tab="alertas">Alertas${c.alertas ? ` (${c.alertas})` : ""}</button></div>
-          ${items.length ? `<div class="pend">${items.slice(0, vista.hoyTodo ? 999 : 6).map(pendItem).join("")}</div>${items.length > 6 && !vista.hoyTodo ? `<div class="acciones" style="margin-top:12px"><button class="btn btn-cl btn-sm" data-accion="hoy_todo" data-id="1">Ver los ${items.length}</button></div>` : ""}` : `<div class="al-dia"><b>Nada pendiente</b>Cuando llegue una solicitud, una grúa o un seguimiento, aparece aquí.</div>`}</div>
+          ${items.length ? `<div class="fls cl">${AREAS_H.map(([a, t]) => [a, t, a === "*" ? items.length : items.filter((o) => areaH(o) === a).length]).filter((x) => x[2]).map(([a, t, q]) => filT(t, q, a === arH, `data-accion="hoy_area" data-id="${a}"`)).join("")}</div>
+            <div class="pend">${itH.slice(0, vista.hoyTodo ? 999 : 7).map(pendItem).join("")}${itH.length > 7 && !vista.hoyTodo ? `<button type="button" class="ver-t" data-accion="hoy_todo" data-id="1">Ver los ${itH.length}<svg><use href="#i-chev"/></svg></button>` : ""}</div>` : `<div class="al-dia"><b>Nada pendiente</b>Cuando llegue una solicitud, una grúa o un seguimiento, aparece aquí.</div>`}</div>
         ${cajaVender(d)}${cajaHeroe(d)}</div>
       <div class="hoy3-col">${cajaResumen(d, c)}${cajaMeta(d)}
         <div class="caja"><div class="caja-cab"><div><h3>Próximos 7 días</h3><p class="sub3">Visitas, seguimientos y vencimientos.</p></div><button class="lnk" data-tab="agenda">Agenda</button></div>
@@ -2309,19 +2319,19 @@ function armarApp(h, n0) {
   const URG = { hoy: 1, atender: 1, bandeja: 1, recepcion: 1, ofertas: 1 };
   const mA = h.match(/<section class="sec[^"]*" data-panel="atender">([\s\S]*?)<\/section>/);
   if (mA) { h = h.replace(mA[0], "");
-    if ((d.por_atender || []).length) h = h.replace(/(data-panel="bandeja">[\s\S]*?)(<div class="filtros-l">)/, (m, a, b) => `${a}<h3 class="al3-h">Avisos de clientes desde su panel</h3>${mA[1]}<h3 class="al3-h" style="margin-top:22px">Solicitudes</h3>${b}`); }
+    if ((d.por_atender || []).length) h = h.replace(/(data-panel="bandeja">[\s\S]*?)(<div class="filtros-l">)/, (m, a, b) => `${a}<h3 class="al3-h">Avisos de clientes desde su panel</h3>${mA[1]}${b}`); }
   h += seccionDinero(d, k === "dinero" ? "" : " oculto");
   h += seccionAlertas(d, k === "alertas" ? "" : " oculto", n._al) + seccionAgenda(d, k === "agenda" ? "" : " oculto") + seccionAjustes(d, k === "ajustes" ? "" : " oculto");
   const tot = (ks) => ks.reduce((a, kk) => a + (URG[kk] ? (n[kk] || 0) : 0), 0);
-  const enMenu = MENU.some((g) => g[1].some((x) => x[0] === k)) ? k : rl[3][0], area = (MENU.find((g) => g[1].some((x) => x[0] === enMenu)) || MENU[0])[0];
+  const enMenu = MENU.some((g) => g[1].some((x) => x[0] === k)) ? k : rl[3][0], kTab = k === "tablero" ? "unidades" : k, area = (MENU.find((g) => g[1].some((x) => x[0] === enMenu)) || MENU[0])[0];
   const cuantos = (kk) => kk === "alertas" ? n.alertas : kk === "agenda" ? n.agenda : kk === "hoy" ? 0 : n[kk] || 0;
   const riel = MENU.map(([g, ks]) => `<p>${g}</p>${ks.filter(([kk]) => SECCIONES[kk]).map(([kk, ic]) => { const x = cuantos(kk);
     return `<button type="button" data-tab="${kk}"${kk === enMenu ? ' aria-current="true"' : ""}><span class="tile"><svg><use href="#${ic}"/></svg></span>${esc(SECCIONES[kk].t)}${x ? `<span class="n${URG[kk] || kk === "alertas" ? " u" : ""}">${x > 99 ? "99+" : x}</span>` : ""}</button>`; }).join("")}`).join("");
   const inf0 = GRUPOS_M.filter((x) => x[0] !== "mas").map(([gg, t, ic, ks]) => { const x = gg === "hoy" ? 0 : tot(ks);
     return `<button type="button" data-grupo3="${gg}" aria-current="${gg === gm[0]}"><span class="tile"><svg><use href="#${ic}"/></svg></span>${t}${x ? `<span class="pt">${x > 99 ? "99+" : x}</span>` : ""}</button>`; }); inf0.splice(2, 0, `<button type="button" class="fab" data-accion="nuevo" data-id="" aria-label="Nuevo"><svg><use href="#g-mas"/></svg></button>`); const inf = inf0.join("");
-  const tabs = (ks0, cls) => { const ks = ks0.includes(k) || !rielDe(k)[3].includes(ks0[0]) && !grupoMDe(k)[3].includes(ks0[0]) ? ks0 : ks0.concat([k]); return tabs0(ks, cls); };
-  const tabs0 = (ks, cls) => ks.length > 1 ? `<nav class="subt ${cls}">${ks.map((kk) => { const x = kk === "hoy" ? 0 : kk === "alertas" ? n.alertas : kk === "agenda" ? n.agenda : n[kk];
-    return `<button type="button" data-tab="${kk}" aria-current="${kk === k}">${esc(SECCIONES[kk].t)}${x ? `<span class="n">${x}</span>` : ""}</button>`; }).join("")}</nav>` : "";
+  const tabs = (ks0, cls) => { const ks = ks0.includes(kTab) || !rielDe(k)[3].includes(ks0[0]) && !grupoMDe(k)[3].includes(ks0[0]) ? ks0 : ks0.concat([k]); return tabs0(ks, cls); };
+  const tabs0 = (ks, cls) => ks.length > 1 ? `<nav class="subt ${cls}">${ks.map((kk) => { const x = kk === "alertas" ? n.alertas : kk === "agenda" ? n.agenda : ["bandeja", "recepcion", "registros", "ofertas"].includes(kk) ? n[kk] : 0;
+    return `<button type="button" data-tab="${kk}" aria-current="${kk === kTab}">${esc(SECCIONES[kk].t)}${x ? `<span class="n">${x}</span>` : ""}</button>`; }).join("")}</nav>` : "";
   const esHoy = k === "hoy";
   document.title = (n.alertasC ? `(${n.alertasC}) ` : "") + "GrúaXpert";
   return `<div class="ap3"><aside class="riel" aria-label="Secciones"><div class="logo3"><img src="/assets/img/logo-blanco-480.webp" alt="GrúaXpert" width="126" height="48"></div>
@@ -2362,7 +2372,7 @@ function irA(k, key) {
 
 // ---- Buscador con acciones (⌘K) -----------------------------------------
 const ACC_PALETA = [["Recibir grúa", "recibir"], ["Registrar contacto de WhatsApp o llamada", "contacto"], ["Registrar búsqueda de una grúa", "busqueda"],
-  ["Calculadora de precio", "calculadora"], ["Cambiar quién atiende", "firma"], ["Ver alertas", "#alertas"], ["Ver agenda", "#agenda"], ["Ver tablero", "#tablero"],
+  ["Calculadora de precio", "calculadora"], ["Cambiar quién atiende", "firma"], ["Ver alertas", "#alertas"], ["Ver agenda", "#agenda"], ["Ver el tablero del inventario", "#tablero"],
   ["Ver resultados", "#resultados"], ["Ajustes", "#ajustes"]];
 function armarBuscador(inp) {
   const res = $("#busca-res"), D = datosP(), idx = [];
@@ -2836,7 +2846,6 @@ function seccionDinero(d, oc) {
   const activas = ops.filter(viva), suma = (xs, f) => xs.reduce((a, o) => a + (+f(o) || 0), 0);
   const resg = suma(ops, (o) => o.dinero_en_resguardo), cobrado = suma(activas, (o) => o.recibido), porCobrar = suma(activas, (o) => Math.max(0, (+o.monto || 0) - (+o.recibido || 0)));
   const ganMes = suma(ops.filter((o) => o.estado === "post_sale" && String(o.cerrada || "").slice(0, 7) === mes), (o) => o.margen), esperada = suma(activas, (o) => o.margen_esperado);
-  const k3 = (t, n, dl) => `<button type="button" data-tab="operaciones"><small>${t}</small><b>${mxnCorto(n)}</b>${dl ? `<span class="dl">${esc(dl)}</span>` : ""}</button>`;
   const hacer = [];
   ops.forEach((o) => {
     const dev = +o.apartado_por_liquidar || 0;
@@ -2853,8 +2862,8 @@ function seccionDinero(d, oc) {
       <td>${+o.dinero_en_resguardo ? mxn(o.dinero_en_resguardo) : "—"}</td><td><b>${mxn(g)}</b><small>${real ? "real" : "esperada"}${dif != null && Math.abs(dif) >= 1 ? ` · <span class="${dif < 0 ? "neg" : "pos"}">${dif > 0 ? "+" : "−"}${mxn(Math.abs(dif))} contra lo esperado</span>` : ""}</small></td>
       <td><button class="btn btn-cl btn-sm" data-accion="expediente" data-id="${o.id}">Abrir</button></td></tr>`; }).join("");
   return `<section class="sec${oc}" data-panel="dinero">
-    <div class="kpi3">${k3("Dinero de clientes en resguardo", resg, "No es nuestro todavía")}${k3("Cobrado en operaciones activas", cobrado, "")}${k3("Por cobrar", porCobrar, "")}
-      ${k3("Ganancia esperada", esperada, `${activas.length} operaci${activas.length === 1 ? "ón activa" : "ones activas"}`)}${k3("Ganancia real del mes", ganMes, "Ventas cerradas")}</div>
+    ${tabM({ id: "dinero", l: "Por cobrar", n: mxnCorto(porCobrar), em: `${pl(activas.length, "venta")} en curso${resg ? "; lo que está en resguardo es de los clientes" : ""}`, acc: `<button type="button" class="btn btn-vi btn-sm" data-tab="operaciones"><svg><use href="#i-carpeta"/></svg>Operaciones</button>` + bM("exportar", "i-recibo", "Excel", 0, "operaciones"),
+      t: [{ l: "Cobrado", n: mxnCorto(cobrado) }, { l: "En resguardo", n: mxnCorto(resg), s: "No es nuestro todavía" }, { l: "Por ganar", n: mxnCorto(esperada) }, { l: "Ganado este mes", n: mxnCorto(ganMes) }] })}
     <div class="hoy3-g" style="margin-top:4px"><div class="caja"><div class="caja-cab"><div><h3>Por operación</h3><p class="sub3">Ganancia real cuando la venta cerró; si no, la esperada.</p></div></div>
         ${filas ? `<div class="din-t"><table><thead><tr><th>Operación</th><th>Precio</th><th>Cobrado</th><th>Pagado al vendedor</th><th>En resguardo</th><th>Ganancia</th><th></th></tr></thead><tbody>${filas}</tbody></table></div>`
           : `<div class="al-dia"><b>Sin operaciones</b>Cuando se abra una venta, aquí ves su dinero.</div>`}</div>
@@ -3520,15 +3529,50 @@ async function ligarRefPendiente() {
   try { await comando("ref_ligar", { p_entidad_id: cand.id, p_cod: p.cod, p_origen: "chat" }, llaveNueva()); if (ATR) cargarAtr(true); } catch (e) { /* el cliente ya quedó registrado; el código se puede ligar después */ }
 }
 
-// ===== Secciones premium (30 dic 2026) =====
-// Cada pantalla abre con un tablero hecho para lo que se decide ahí; los mosaicos filtran la lista de abajo.
-const mos = (x) => { const t = x.a || x.f ? "button" : "div";
-  return `<${t}${t === "button" ? ' type="button"' : ""} ${x.a || ""}${x.f ? ` data-filtro="${x.f[1]}" data-sec="${x.f[0]}" aria-pressed="false"` : ""}${x.on != null ? ` aria-pressed="${!!x.on}"` : ""} class="mos${x.toca ? " toca" : ""}"><span><svg><use href="#${x.ic}"/></svg>${x.l}</span><b>${x.n}</b>${x.s ? `<small>${esc(x.s)}</small>` : ""}</${t}>`; };
-const tabM = (o) => `<div class="kp sx${o.der ? "" : " uno"}${vista.kpAb ? " abre" : ""}"><div class="kp-h"><p class="kp-e"><svg><use href="#${o.ic}"/></svg>${o.ey}</p>${o.acc ? `<div class="kp-ac">${o.acc}</div>` : ""}</div>
-  <div class="kp-z"><div class="kp-m"><div><small>${o.l}</small><b>${o.n}</b>${o.em ? `<em>${o.em}</em>` : ""}</div>${o.lado || ""}</div>${o.t ? `<div class="kp-t">${o.t.map(mos).join("")}</div>` : ""}</div>${o.der ? `<div class="kp-d">${o.der}</div><button type="button" class="kp-ab" data-kpab aria-expanded="${!!vista.kpAb}"><span>${vista.kpAb ? "Ocultar gráficas" : "Ver gráficas"}</span><svg><use href="#i-chev"/></svg></button>` : ""}</div>`;
-document.addEventListener("click", (e) => { const b = e.target.closest("[data-kpab]"); if (!b) return; vista.kpAb = !vista.kpAb; document.querySelectorAll(".kp.sx,.rg-dash,.ct-dash").forEach((k) => k.classList.toggle("abre", vista.kpAb)); document.querySelectorAll("[data-kpab]").forEach((x) => { x.setAttribute("aria-expanded", vista.kpAb); x.firstChild.textContent = vista.kpAb ? "Ocultar gráficas" : "Ver gráficas"; }); });
-const bM = (acc, ic, t, oro, id) => `<button type="button" class="btn ${oro ? "btn-yl" : "btn-vi"} btn-sm${t === "Excel" ? " solo-g" : ""}" data-accion="${acc}" data-id="${id || ""}">${ic ? `<svg><use href="#${ic}"/></svg>` : ""}${t}</button>`;
-const kpS = (ic, t, s) => `<p class="kp-s"><svg><use href="#${ic}"/></svg>${t}${s ? `<span>${s}</span>` : ""}</p>`;
+// ===== Secciones: una sola banda, filtros y listas clasificadas (30 dic 2026) =====
+// Banda: la cifra que importa, su acción y el resto en «Más»; abajo, los filtros. Las gráficas se abren con su botón.
+const anchoM = matchMedia("(min-width:1080px)");
+const grafAb = (id) => { if (!vista.graf) { try { vista.graf = JSON.parse(localStorage.getItem("gx_graf") || "{}"); } catch (e) { vista.graf = {}; } } const v = vista.graf[id]; return v == null ? id === "resultados" || (id === "hoy" && anchoM.matches) : !!v; };
+const mos = (x) => { const t = x.a ? "button" : "div"; return `<${t}${x.a ? ` type="button" ${x.a}` : ""} class="bd-m${x.toca ? " toca" : ""}"${x.s ? ` title="${esc(x.s)}"` : ""}><b>${x.n}</b><span>${x.l}</span></${t}>`; };
+const filT = (t, n, on, attr, av) => `<button type="button" class="fl${av ? " av" : ""}" aria-pressed="${!!on}" ${attr}>${t}${n == null ? "" : `<span class="n">${n}</span>`}</button>`;
+const menuM = (bs, cl) => `<details class="mas-acc${cl || ""}"><summary class="btn btn-ic ${/bd-mas/.test(cl || "") ? "btn-vi" : "btn-cl"}" aria-label="Más acciones" title="Más acciones"><svg><use href="#g-pts"/></svg></summary><div class="acciones">${bs.join("")}</div></details>`;
+const tabM = (o) => { const id = o.id || o.sec || "x", ab = !!o.der && (o.fijo || grafAb(id)), bs = String(o.acc || "").match(/<button\b[\s\S]*?<\/button>/g) || [], p = bs.find((b) => b.includes("btn-yl")), r = bs.filter((b) => b !== p);
+  return `<div class="kp bd${ab ? " abre" : ""}${o.cl ? " " + o.cl : ""}"><div class="bd-a">${o.lado || ""}<div class="bd-n"><small>${o.l}</small><b>${o.n}</b>${o.em ? `<em>${o.em}</em>` : ""}</div>${o.t && o.t.length ? `<div class="bd-t c${o.t.length}">${o.t.map(mos).join("")}</div>` : ""}
+    <div class="bd-ac">${p || ""}${r[0] ? r[0].replace('class="btn', `class="bd-2${p ? "" : " ver"} btn`) : ""}${o.nav || ""}${o.der && !o.fijo ? `<button type="button" class="btn btn-vi btn-ic" data-kpab="${id}" aria-pressed="${ab}" aria-label="Gráficas" title="Gráficas"><svg><use href="#i-grafica"/></svg></button>` : ""}${p ? r.length ? menuM(r.map((b, i) => i ? b : b.replace('class="btn', 'class="bd-2 btn')), " bd-mas" + (r.length < 2 ? " solo-tel" : "")) : "" : r.length > 1 ? menuM(r.slice(1), " bd-mas") : ""}</div></div>${o.pie || ""}${o.sec ? `<div class="fls" data-filtros></div>` : o.fil ? `<div class="fls">${o.fil}</div>` : ""}${o.der ? `<div class="bd-g">${o.der}</div>` : ""}</div>`; };
+document.addEventListener("click", (e) => { const b = e.target.closest("[data-kpab]"); if (!b) return; const id = b.dataset.kpab, v = !grafAb(id); vista.graf[id] = v; try { localStorage.setItem("gx_graf", JSON.stringify(vista.graf)); } catch (x) { /* sin memoria en este equipo */ } b.closest(".kp").classList.toggle("abre", v); b.setAttribute("aria-pressed", v); });
+const bM = (acc, ic, t, oro, id) => `<button type="button" class="btn ${oro ? "btn-yl" : "btn-vi"} btn-sm" data-accion="${acc}" data-id="${id || ""}">${ic ? `<svg><use href="#${ic}"/></svg>` : ""}${t}</button>`;
+// Menús «Más»: uno abierto a la vez; se cierran al elegir, al tocar fuera o con Esc
+const cierraMas = (menos) => document.querySelectorAll(".mas-acc[open]").forEach((d) => { if (d !== menos) d.open = false; });
+document.addEventListener("click", (e) => { const s = e.target.closest("summary"), m = e.target.closest(".mas-acc"); if (s) { cierraMas(m); e.stopPropagation(); return; } if (!m) cierraMas(); else if (e.target.closest(".btn")) setTimeout(cierraMas, 0); }, true);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && document.querySelector(".mas-acc[open]")) { e.stopPropagation(); cierraMas(); } }, true);
+document.addEventListener("toggle", (e) => { const d = e.target; if (!d.matches || !d.matches(".mas-acc") || !d.open) return; const c = d.querySelector(".acciones"); d.classList.remove("arriba", "izq"); const r = c.getBoundingClientRect(); d.classList.toggle("arriba", r.bottom > innerHeight - (anchoM.matches ? 12 : 84) && r.top > r.height + 60); d.classList.toggle("izq", r.left < 8); }, true);
+// Botones de cada tarjeta: la acción que toca, WhatsApp y «Más»; nada de cinco botones por tarjeta
+function acomodaAcc() {
+  const max = matchMedia("(min-width:1280px)").matches ? 2 : 1;
+  document.querySelectorAll(".lienzo .tarjeta>.acciones,.lienzo .rg-acc,.lienzo .uc .mx-acc,.lienzo .fila3>.r,.lienzo .pend-i>.b,.lienzo .al-f>.b,.lienzo .mx-paso .mx-acc").forEach((c) => {
+    if (c.dataset.ok) return; c.dataset.ok = 1; const esR = c.matches(".fila3>.r,.pend-i>.b,.al-f>.b");
+    const m0 = c.querySelector(":scope>.mas-acc"); if (m0) { [...m0.querySelectorAll(".acciones>*")].forEach((b) => c.insertBefore(b, m0)); m0.remove(); }
+    const bs = [...c.children].filter((x) => x.matches(".btn:not(.cua)")); if (!bs.length) return;
+    const esWa = (b) => /^(escribir|rg_escribir)$/.test(b.dataset.accion || "") || !!b.dataset.seg || /wa\.me|whatsapp/.test(b.getAttribute("href") || "");
+    const w = bs.find(esWa), wp = w && !bs.some((b) => b !== w && b.matches(".btn-yl")), r = bs.filter((b) => b !== w).sort((a, b) => b.matches(".btn-yl") - a.matches(".btn-yl"));
+    if (w) { const t = w.textContent.trim(); w.innerHTML = `<svg><use href="#i-wa"/></svg><span>${esc(t)}</span>`; w.title = t; w.setAttribute("aria-label", t); w.classList.remove("btn-yl", "btn-cl"); w.classList.add("btn-wa"); if (esR) w.classList.add("wa-i"); else if (!wp) w.classList.add("solo-i"); }
+    r.forEach((b, i) => { if (i && b.matches(".btn-yl")) { b.classList.remove("btn-yl"); b.classList.add("btn-cl"); } });
+    const lim = esR ? 1 : max, ver = esR && w && !anchoM.matches && !(r[0] && r[0].matches(".btn-yl")) ? [] : r.length <= (esR ? (anchoM.matches ? 2 : 1) : lim + (w ? 0 : 1)) ? r : r.slice(0, lim), mas = r.slice(ver.length), cola = c.querySelector(".cua");
+    (wp ? [w].concat(ver) : ver.concat(w ? [w] : [])).forEach((b) => c.insertBefore(b, cola)); if (esR) c.classList.toggle("corto", !ver.length && !mas.length);
+    if (mas.length) { const t = document.createElement("template"); t.innerHTML = menuM([], ""); const d = t.content.firstChild; mas.forEach((b) => d.lastChild.appendChild(b)); c.insertBefore(d, cola); }
+  });
+}
+anchoM.addEventListener("change", () => { if (ultimo && ultimo.perfil === "interno") pintar(ultimo); });
+// Teléfono: el nombre de la pantalla va en la barra de arriba, junto a los botones
+function ponTitulo() {
+  const h = document.querySelector(".tope .tit"), b = document.querySelector("header.barra"); if (!h || !b) return; let t = b.querySelector(".tit-m");
+  if (!t) { t = document.createElement("div"); t.className = "tit-m"; t.setAttribute("aria-hidden", "true"); b.querySelector(".logo-a").insertAdjacentElement("afterend", t); b.querySelector(".logo-a").insertAdjacentHTML("beforeend", `<img class="logo-i" src="/assets/img/icono-192.png?v=4" alt="" width="36" height="36">`); }
+  const s = h.querySelector("small") || h.querySelector("p"), n = h.querySelector("h1,h2,b"); t.innerHTML = `${s ? `<small>${s.innerHTML}</small>` : ""}<b>${n ? n.innerHTML.replace(/^Operación /, "") : "GrúaXpert"}</b>`;
+}
+const kpS = (ic, t, s) => `<p class="kp-s">${t}${s ? `<span>${s}</span>` : ""}</p>`;
+// Ajustes en el teléfono: un índice; cada tema se abre al tocarlo
+document.addEventListener("click", (e) => { const h = e.target.closest('[data-panel="ajustes"] .caj-h'); if (!h || innerWidth > 719) return; const c = h.parentNode, k = h.querySelector("h3").textContent; c.classList.toggle("abre"); vista.ajAb = c.classList.contains("abre") ? k : ""; });
+function abreAjuste() { document.querySelectorAll('[data-panel="ajustes"] .caj-h').forEach((h) => { h.setAttribute("role", "button"); if (vista.ajAb && h.querySelector("h3").textContent === vista.ajAb) h.parentNode.classList.add("abre"); }); }
 const kpF = (xs, val) => { const mx = Math.max(1, ...xs.map((x) => x[1])); return `<div class="kp-f${val ? " an" : ""}">${xs.map((x) => { const t = x[2] ? "button" : "div";
   return `<${t}${x[2] ? ` type="button" ${x[2]}` : ""}><span>${x[0]}</span><i><em style="width:${x[1] ? Math.max(4, Math.round(x[1] / mx * 100)) : 0}%"></em></i><b>${val ? val(x[1]) : x[1]}</b></${t}>`; }).join("")}</div>`; };
 const en90 = (f) => !!f && Date.now() - new Date(f) < 90 * 864e5;
@@ -3543,73 +3587,60 @@ const pl = (n, s, p) => `${n} ${n === 1 ? s : p || s + "s"}`;
 const precioU = (u) => +u.precio_lista || +((rcDe(u.id).en_sitio || {}).precio) || 0;
 const uDe = (d, x) => (d.unidades || []).find((u) => (x.unidad && u.folio === x.unidad) || (x.nombre_unidad && u.nombre === x.nombre_unidad)) || {};
 
-// ---- Bandeja
+// ---- Solicitudes
 function panBandeja(d) {
   const b = (d.bandeja || []).filter((x) => !x.spam), p = b.filter((x) => !x.atendida), v = p.map((x) => +new Date(x.recibida)).sort((a, c) => a - c)[0];
-  const n = (f) => p.filter(f).length, b90 = b.filter((x) => en90(x.recibida)), c90 = b90.filter((x) => x.atendida).length, dias = v ? Math.floor((Date.now() - v) / 864e5) : 0;
-  return tabM({ ey: "Solicitudes", ic: "b-ent", acc: bM("ia_responder", "i-chispa", "Contestar con IA", 1, "x") + bM("pegar", "i-wa", "Pegar un chat", 0, "x") + bM("exportar", "i-recibo", "Excel", 0, "solicitudes"),
+  const b90 = b.filter((x) => en90(x.recibida)), c90 = b90.filter((x) => x.atendida).length, dias = v ? Math.floor((Date.now() - v) / 864e5) : 0, pc = b90.length ? Math.round(c90 / b90.length * 100) : 0;
+  return tabM({ sec: "bandeja", acc: bM("ia_responder", "i-chispa", "Contestar con IA", 1, "x") + bM("pegar", "i-wa", "Pegar un chat", 0, "x") + bM("exportar", "i-recibo", "Excel", 0, "solicitudes"),
     l: "Por contestar", n: p.length, em: p.length ? `${dias >= 1 ? `La más antigua espera ${pl(dias, "día")}` : "Todas llegaron hoy"}` : "Estás al corriente",
-    t: [{ f: ["bandeja", "pv"], ic: "b-inv", l: "Quieren vender", n: n((x) => x.tipo === "sell_crane") }, { f: ["bandeja", "pc"], ic: "b-ven", l: "Quieren comprar", n: n((x) => ["visit_request", "unit_interest"].includes(x.tipo)) },
-      { f: ["bandeja", "pb"], ic: "i-lupa", l: "Buscan una grúa", n: n((x) => ["looking_for", "configuration"].includes(x.tipo)) }],
-    der: `<div>${kpS("i-grafica", "Contestadas", "90 días")}<div class="kp-1"><b>${b90.length ? Math.round(c90 / b90.length * 100) : 0} %</b><span>${c90} de ${b90.length}</span></div><div class="kp-f una"><div><i><em style="width:${b90.length ? c90 / b90.length * 100 : 0}%"></em></i></div></div></div>
-      <div class="kp-g">${kpDias(b.map((x) => x.recibida), "Llegaron")}</div>` });
+    der: `<div>${kpS("", "Contestadas", "90 días")}<div class="kp-f una"><div><i><em style="width:${pc}%"></em></i></div></div><p class="kp-n">${pc} %, ${c90} de ${b90.length}</p></div><div>${kpDias(b.map((x) => x.recibida), "Llegaron")}</div>` });
 }
 // ---- Recepción
 function panRecepcion(d) {
   const r = d.recepcion || [], p = r.filter((x) => ["recibida", "en_revision"].includes(x.estado)), ac = r.filter((x) => x.estado === "aceptada"), un = d.unidades || [];
-  const pide = p.reduce((a, x) => a + (+x.neto_acordado || +x.neto_pedido || 0), 0), docs = r.filter((x) => x.estado !== "rechazada" && (x.documentos_pendientes || []).some((y) => y.estado === "Falta")).length, pts = (d.puntos_recepcion || []).filter((x) => x.o).length || 1;
-  return tabM({ ey: "Recepción de grúas", ic: "i-escudo", acc: bM("recibir", "g-mas", "Recibir grúa", 1) + bM("rg_invitar", "i-persona", "Invitar a un aliado"),
-    l: pide ? "Por revisar, en lo que piden" : "Por revisar", n: pide ? mxnCorto(pide) : p.length, em: p.length ? `${pl(p.length, "grúa")} por revisar` : "Nada por revisar",
-    t: [{ f: ["recepcion", "pend"], ic: "i-reloj", l: "Por revisar", n: p.length, toca: p.length > 0 }, { f: ["recepcion", "acep"], ic: "i-escudo", l: "Aceptadas", n: ac.length },
-      { f: ["recepcion", "docs"], ic: "i-carpeta", l: "Faltan papeles", n: docs }, { f: ["recepcion", "sinv"], ic: "i-persona", l: "Sin vendedor", n: r.filter(sinVendedor).length }],
-    der: `<div>${kpS("i-grafica", "De la recepción a la venta")}${kpF([["Recibidas", r.length], ["Aceptadas", ac.length], ["A la venta", un.filter((u) => u.publicacion === "published" || (rcDe(u.id).en_sitio && !u.publicacion)).length], ["Vendidas", un.filter((u) => u.publicacion === "sold").length]])}</div>
-      ${p.length ? `<div class="kp-g">${kpS("i-reloj", "Avance de la revisión previa")}<div class="kp-f an">${p.slice(0, 3).map((x) => { const ok = Math.max(0, pts - (x.faltan || []).length);
+  const pide = p.reduce((a, x) => a + (+x.neto_acordado || +x.neto_pedido || 0), 0), pts = (d.puntos_recepcion || []).filter((x) => x.o).length || 1;
+  return tabM({ sec: "recepcion", acc: bM("recibir", "g-mas", "Recibir grúa", 1) + bM("rg_invitar", "i-persona", "Invitar a un aliado"),
+    l: "Por revisar", n: pl(p.length, "grúa"), em: p.length ? (pide ? `Piden ${mxnCorto(pide)}` : "Falta el neto que piden") : "Nada por revisar",
+    der: `<div>${kpS("", "De la recepción a la venta")}${kpF([["Recibidas", r.length], ["Aceptadas", ac.length], ["A la venta", un.filter((u) => u.publicacion === "published" || (rcDe(u.id).en_sitio && !u.publicacion)).length], ["Vendidas", un.filter((u) => u.publicacion === "sold").length]])}</div>
+      ${p.length ? `<div>${kpS("", "Avance de la revisión previa")}<div class="kp-f an">${p.slice(0, 4).map((x) => { const ok = Math.max(0, pts - (x.faltan || []).length);
         return `<button type="button" data-accion="unidad" data-id="${x.asset_id}"><span>${esc(x.nombre)}</span><i><em style="width:${Math.max(4, ok / pts * 100)}%"></em></i><b>${ok} de ${pts}</b></button>`; }).join("")}</div></div>` : ""}` });
 }
 // ---- Inventario
 function panUnidades(d) {
-  const un = (d.unidades || []).filter((u) => !u.recepcion || u.recepcion === "aceptada"), v = un.filter(enVentaU), val = v.reduce((a, u) => a + precioU(u), 0), viv = un.filter((u) => u.publicacion !== "sold");
+  const un = (d.unidades || []).filter((u) => !u.recepcion || u.recepcion === "aceptada"), v = un.filter(enVentaU), val = v.reduce((a, u) => a + precioU(u), 0);
   const fam = {}; v.forEach((u) => { const k = FAMILIA[u.familia] || "Otra"; fam[k] = (fam[k] || 0) + precioU(u); });
   const ds = v.map((u) => u.publicada_desde || rcDe(u.id).recibida).filter(Boolean).map((f) => Math.floor(diasDesdeF(f))), prom = ds.length ? Math.round(ds.reduce((a, b) => a + b, 0) / ds.length) : null;
-  return tabM({ ey: "Inventario", ic: "b-inv", acc: bM("recibir", "g-mas", "Recibir grúa", 1) + bM("catalogo", "i-carpeta", "Catálogo en PDF", 0, "x") + bM("exportar", "i-recibo", "Excel", 0, "inventario"),
-    l: "Valor a la venta", n: val ? mxnCorto(val) : pl(v.length, "grúa"), em: `${pl(v.length, "grúa")} en el sitio${prom != null ? ` · ${pl(prom, "día")} en promedio` : ""}`,
-    t: [{ f: ["unidades", "venta"], ic: "b-ven", l: "A la venta", n: v.length + un.filter((u) => u.publicacion === "reserved").length }, { f: ["unidades", "proceso"], ic: "i-reloj", l: "En proceso", n: viv.filter((u) => !enVentaU(u) && u.publicacion !== "reserved").length },
-      { f: ["unidades", "sinint"], ic: "i-persona", l: "Sin interesados", n: v.filter((u) => !(u.interesados || 0)).length }, { f: ["unidades", "docs"], ic: "i-carpeta", l: "Faltan papeles", n: viv.filter((u) => u.documentos_pendientes).length }],
-    der: `<div>${kpS("i-grafica", "Valor por tipo de grúa")}${Object.keys(fam).length ? kpF(Object.entries(fam).sort((a, b) => b[1] - a[1]), mxnCorto) : `<p class="kp-n">Sin grúas a la venta.</p>`}</div>
-      <div class="kp-g">${kpS("i-tendencia", "Interés por grúa")}${kpF(v.slice().sort((a, b) => (b.interesados || 0) - (a.interesados || 0)).slice(0, 3).map((u) => [esc(String(u.nombre).replace(/\s+(19|20)\d{2}$/, "")), u.interesados || 0, `data-accion="unidad" data-id="${u.id}"`]))}</div>` });
+  return tabM({ sec: "unidades", acc: bM("recibir", "g-mas", "Recibir grúa", 1) + bM("catalogo", "i-carpeta", "Catálogo en PDF", 0, "x") + bM("exportar", "i-recibo", "Excel", 0, "inventario"),
+    l: "Valor a la venta", n: val ? mxnCorto(val) : pl(v.length, "grúa"), em: `${pl(v.length, "grúa")}${prom != null ? `, ${pl(prom, "día")} en promedio` : ""}`,
+    der: `<div>${kpS("", "Valor por tipo de grúa")}${Object.keys(fam).length ? kpF(Object.entries(fam).sort((a, b) => b[1] - a[1]), mxnCorto) : `<p class="kp-n">Sin grúas a la venta.</p>`}</div>
+      <div>${kpS("", "Interesados por grúa")}${kpF(v.slice().sort((a, b) => (b.interesados || 0) - (a.interesados || 0)).slice(0, 4).map((u) => [esc(String(u.nombre).replace(/\s+(19|20)\d{2}$/, "")), u.interesados || 0, `data-accion="unidad" data-id="${u.id}"`]))}</div>` });
 }
 // ---- Interesados
 const pasoI = (v) => v.ofertas > 0 ? 3 : v.estado === "completed" ? 2 : v.estado === "scheduled" ? 1 : 0;
-const PASOS_I = ["Preguntó", "Visita agendada", "Ya la vio", "Ofertó"];
+const PASOS_I = ["Preguntó", "Visita agendada", "Ya la vio", "Ofertó"], CLASE_I = ["agendar", "agendada", "realizada", "oferta"];
 function panInteresados(d) {
   const v = (d.visitas || []).filter((x) => x.estado_interesado !== "converted" && x.publicacion_estado !== "sold" && !["cancelled", "no_show"].includes(x.estado)), g = {}; v.forEach((x) => { const u = uDe(d, x); if (u.id) g[u.id] = precioU(u); });
-  const val = Object.values(g).reduce((a, b) => a + b, 0), n = (k) => v.filter((x) => pasoI(x) >= k).length, sp = v.filter(sinSiguientePaso).length;
-  return tabM({ ey: "Compradores interesados", ic: "i-persona", acc: bM("contacto", "g-mas", "Registrar contacto", 1) + bM("ia_responder", "i-chispa", "Contestar con IA", 0, "x") + bM("pegar", "i-wa", "Pegar un chat", 0, "x") + bM("exportar", "i-recibo", "Excel", 0, "interesados"),
-    l: val ? "Valor de las grúas que quieren" : "Interesados activos", n: val ? mxnCorto(val) : v.length, em: `${pl(v.length, "interesado")} en ${pl(Object.keys(g).length, "grúa")}`,
-    t: [{ f: ["interesados", "sinpaso"], ic: "i-reloj", l: "Sin siguiente paso", n: sp, toca: sp > 0 }, { f: ["interesados", "agendar"], ic: "b-age", l: "Por agendar", n: v.filter((x) => !["scheduled", "completed"].includes(x.estado)).length },
-      { f: ["interesados", "agendada"], ic: "i-cal", l: "Agendadas", n: v.filter((x) => x.estado === "scheduled").length }, { f: ["interesados", "realizada"], ic: "i-escudo", l: "Ya la vieron", n: v.filter((x) => x.estado === "completed").length }],
-    der: `<div>${kpS("i-grafica", "Hasta dónde han llegado")}${kpF(PASOS_I.map((t, i) => [t, n(i)]))}</div><div class="kp-g">${kpDias((d.visitas || []).map((x) => x.creado), "Interesados nuevos")}</div>` });
+  const val = Object.values(g).reduce((a, b) => a + b, 0), n = (k) => v.filter((x) => pasoI(x) >= k).length;
+  return tabM({ sec: "interesados", acc: bM("contacto", "g-mas", "Registrar", 1) + bM("ia_responder", "i-chispa", "Contestar con IA", 0, "x") + bM("pegar", "i-wa", "Pegar un chat", 0, "x") + bM("exportar", "i-recibo", "Excel", 0, "interesados"),
+    l: val ? "Grúas que quieren" : "Interesados activos", n: val ? mxnCorto(val) : v.length, em: `${pl(v.length, "interesado")} en ${pl(Object.keys(g).length, "grúa")}`,
+    der: `<div>${kpS("", "Hasta dónde han llegado")}${kpF(PASOS_I.map((t, i) => [t, n(i)]))}</div><div>${kpDias((d.visitas || []).map((x) => x.creado), "Interesados nuevos")}</div>` });
 }
 // ---- Ofertas
 const vsLista = (o) => o.precio_lista ? Math.round(o.monto / o.precio_lista * 100) : 0;
 function panOfertas(d) {
   const o = d.ofertas || [], ab = o.filter((x) => ["received", "countered"].includes(x.estado)), m = ab.reduce((a, x) => a + (+x.monto || 0), 0), con = o.filter((x) => x.precio_lista), pr = con.length ? Math.round(con.reduce((a, x) => a + vsLista(x), 0) / con.length) : null;
   const ve = (ab.length ? ab : o).slice(0, 4);
-  return tabM({ ey: "Ofertas", ic: "b-ven", acc: `<button type="button" class="btn btn-vi btn-sm" data-tab="interesados">Registrar desde un interesado</button>`,
-    l: "Sobre la mesa", n: m ? mxnCorto(m) : "$0", em: ab.length ? `${pl(ab.length, "oferta")} por responder` : "Ninguna por responder",
-    t: [{ f: ["ofertas", "abiertas"], ic: "i-reloj", l: "Por responder", n: ab.length, toca: ab.length > 0 }, { f: ["ofertas", "acep"], ic: "i-escudo", l: "Aceptadas", n: o.filter((x) => x.estado === "accepted").length },
-      { f: ["ofertas", "rech"], ic: "i-cerrar", l: "Rechazadas", n: o.filter((x) => x.estado === "rejected").length }, { ic: "i-etiqueta", l: "Contra el precio", n: pr == null ? "—" : pr + " %", s: pr == null ? "" : "en promedio" }],
-    der: `<div>${kpS("i-grafica", ab.length ? "Lo que ofrecen contra el precio" : "Las últimas, contra el precio")}${ve.length ? `<div class="kp-f an">${ve.map((x) => `<div><span>${esc(x.nombre_unidad)}</span><i><em style="width:${Math.min(100, vsLista(x))}%"></em></i><b>${x.precio_lista ? vsLista(x) + " %" : mxnCorto(x.monto)}</b></div>`).join("")}</div>` : `<p class="kp-n">Cuando llegue una oferta, aquí la comparas con el precio de la grúa.</p>`}</div>` });
+  return tabM({ sec: "ofertas", acc: `<button type="button" class="btn btn-vi btn-sm" data-tab="interesados"><svg><use href="#i-persona"/></svg>Registrar oferta</button>`,
+    l: "Sobre la mesa", n: m ? mxnCorto(m) : "$0", em: `${ab.length ? `${ab.length} por responder` : "Ninguna por responder"}${pr == null ? "" : `, al ${pr} % del precio en promedio`}`,
+    der: `<div>${kpS("", ab.length ? "Lo que ofrecen contra el precio" : "Las últimas, contra el precio")}${ve.length ? `<div class="kp-f an">${ve.map((x) => `<div><span>${esc(x.nombre_unidad)}</span><i><em style="width:${Math.min(100, vsLista(x))}%"></em></i><b>${x.precio_lista ? vsLista(x) + " %" : mxnCorto(x.monto)}</b></div>`).join("")}</div>` : `<p class="kp-n">Cuando llegue una oferta, aquí la comparas con el precio de la grúa.</p>`}</div>` });
 }
 // ---- Operaciones
 function panOperaciones(d) {
   const o = d.operaciones || [], viva = o.filter((x) => !["post_sale", "cancelled", "lost"].includes(x.estado)), s = (xs, f) => xs.reduce((a, x) => a + (+f(x) || 0), 0), pc = s(viva, (x) => Math.max(0, (+x.monto || 0) - (+x.recibido || 0)));
-  const pld = viva.filter(pldFaltan).length, cu = (...e) => viva.filter((x) => e.includes(x.estado)).length;
-  return tabM({ ey: "Ventas en curso", ic: "i-carpeta", acc: `<button type="button" class="btn btn-vi btn-sm" data-tab="dinero"><svg><use href="#b-din"/></svg>Ver el dinero</button>` + bM("exportar", "i-recibo", "Excel", 0, "operaciones"),
-    l: "Por cobrar", n: mxnCorto(pc), em: `${pl(viva.length, "operación activa", "operaciones activas")} · ${mxnCorto(s(viva, (x) => x.margen_esperado))} por ganar`,
-    t: [{ f: ["operaciones", "activas"], ic: "i-reloj", l: "Activas", n: viva.length }, { ic: "b-din", l: "Cobrado", n: mxnCorto(s(viva, (x) => x.recibido)) }, { f: ["operaciones", "pld"], ic: "i-escudo", l: "Falta antilavado", n: pld, toca: pld > 0 },
-      { f: ["operaciones", "vend"], ic: "b-ven", l: "Vendidas", n: o.filter((x) => x.estado === "post_sale").length }],
-    der: `<div>${kpS("i-grafica", "En qué paso van")}${kpF([["Apartada", cu("opened", "negotiation", "reserved")], ["Papeles", cu("due_diligence")], ["Pago", cu("funding")], ["Cierre", cu("closing")], ["Entrega", cu("delivery")]])}</div>` });
+  const cu = (...e) => viva.filter((x) => e.includes(x.estado)).length;
+  return tabM({ sec: "operaciones", acc: `<button type="button" class="btn btn-vi btn-sm" data-tab="dinero"><svg><use href="#b-din"/></svg>Ver el dinero</button>` + bM("exportar", "i-recibo", "Excel", 0, "operaciones"),
+    l: "Por cobrar", n: mxnCorto(pc), em: `${pl(viva.length, "venta")} en curso`, t: [{ l: "Cobrado", n: mxnCorto(s(viva, (x) => x.recibido)) }, { l: "Por ganar", n: mxnCorto(s(viva, (x) => x.margen_esperado)) }],
+    der: `<div>${kpS("", "En qué paso van")}${kpF([["Apartada", cu("opened", "negotiation", "reserved")], ["Papeles", cu("due_diligence")], ["Pago", cu("funding")], ["Cierre", cu("closing")], ["Entrega", cu("delivery")]])}</div>` });
 }
 const barraPago = (o) => { const p = o.monto ? Math.min(100, Math.round((+o.recibido || 0) / o.monto * 100)) : 0;
   return `<div class="pago"><div><small>Precio</small><b>${mxn(o.monto)}</b></div><div class="r"><small>Cobrado</small><b>${mxn(o.recibido || 0)}</b></div><i><em style="width:${p}%"></em></i><span>${p} % cobrado</span><span class="r">${o.margen != null ? `Ganancia ${mxn(o.margen)}` : o.margen_esperado != null ? `Por ganar ${mxn(o.margen_esperado)}` : ""}</span></div>`; };
@@ -3618,18 +3649,21 @@ const rutaN = (ts, i, si) => `<div class="ruta-n" role="img" aria-label="${esc(t
 const rutaOp = (e) => { const i = PASOS_O.findIndex((x) => x[1].includes(e)); return i < 0 ? "" : rutaN(PASOS_O.map((x) => x[0]), i); };
 
 // ---- Recepción: la revisión previa se abre punto por punto cuando se va a hacer
-document.addEventListener("click", (e) => { const b = e.target.closest("[data-verp]"); if (!b) return; const S = (vista.rcVer = vista.rcVer || {}), id = b.dataset.verp; S[id] = !S[id]; const a = b.closest(".rc"); a.classList.toggle("ver", S[id]); b.textContent = S[id] ? "Cerrar la revisión" : "Hacer la revisión previa"; });
+document.addEventListener("click", (e) => { const b = e.target.closest("[data-verp]"); if (!b) return; const S = (vista.rcVer = vista.rcVer || {}), id = b.dataset.verp; S[id] = !S[id]; const a = b.closest(".rc"); a.classList.toggle("ver", S[id]); b.textContent = S[id] ? "Cerrar la revisión" : "Hacer la revisión"; });
 
 // ---- Tableros sobre cada lista y su orden
 const ORDEN = { bandeja: [["", "Más recientes"], ["viejas", "Más antiguas"]], unidades: [["", "Como entraron"], ["-precio", "Mayor precio"], ["precio", "Menor precio"], ["-dias", "Más días a la venta"], ["-int", "Más interesados"]], interesados: [["", "Más recientes"], ["-precio", "Grúa más cara"], ["-paso", "Más avanzados"]] };
-const selOrden = (s) => ORDEN[s] ? `<label class="orden"><span>Ordenar</span><select data-orden="${s}" aria-label="Ordenar">${ORDEN[s].map(([v, t]) => `<option value="${v}"${((vista.orden || {})[s] || "") === v ? " selected" : ""}>${t}</option>`).join("")}</select></label>` : "";
+const selOrden = (s) => ORDEN[s] ? `<label class="orden${(vista.orden || {})[s] ? " con" : ""}"><span>Ordenar</span><svg><use href="#g-orden"/></svg><select data-orden="${s}" aria-label="Ordenar">${ORDEN[s].map(([v, t]) => `<option value="${v}"${((vista.orden || {})[s] || "") === v ? " selected" : ""}>${t}</option>`).join("")}</select></label>` : "";
+const cabL = (s, extra) => `<div class="filtros-l"><h3 class="gr" data-lh></h3>${extra || ""}${selOrden(s)}</div>`;
+const vistaInv = (k) => `<div class="vseg" role="group" aria-label="Cómo ver el inventario">${[["unidades", "Lista"], ["tablero", "Tablero"]].map(([x, t]) => `<button type="button" data-tab="${x}" aria-pressed="${x === k}">${t}</button>`).join("")}</div>`;
+// Primero por grupo; dentro de cada grupo, el orden que se eligió
 function aplicarOrden() {
-  Object.keys(ORDEN).forEach((s) => { const v = (vista.orden || {})[s], rej = document.querySelector(`[data-panel="${s}"] .rejilla`); if (!rej) return;
+  Object.keys(GRUPOS_L).forEach((s) => { const v = (vista.orden || {})[s], rej = document.querySelector(`[data-panel="${s}"] .rejilla`); if (!rej) return;
     const xs = [...rej.querySelectorAll(":scope > article")]; xs.forEach((x, i) => { if (x.dataset.o0 == null) x.dataset.o0 = i; });
     const n = (x, k) => +x.dataset["o" + k] || 0, c = String(v || "").replace("-", "");
-    xs.sort((a, b) => !v ? a.dataset.o0 - b.dataset.o0 : v === "viejas" ? b.dataset.o0 - a.dataset.o0 : v[0] === "-" ? n(b, c) - n(a, c) : n(a, c) - n(b, c) || a.dataset.o0 - b.dataset.o0).forEach((x) => rej.appendChild(x)); });
+    xs.sort((a, b) => grupoL(s, a) - grupoL(s, b) || (!v ? a.dataset.o0 - b.dataset.o0 : v === "viejas" ? b.dataset.o0 - a.dataset.o0 : v[0] === "-" ? n(b, c) - n(a, c) : n(a, c) - n(b, c)) || a.dataset.o0 - b.dataset.o0).forEach((x) => rej.appendChild(x)); });
 }
-document.addEventListener("change", (e) => { const s = e.target.closest("[data-orden]"); if (!s) return; (vista.orden = vista.orden || {})[s.dataset.orden] = s.value; aplicarOrden(); aplicarFiltros(); s.blur(); });
+document.addEventListener("change", (e) => { const s = e.target.closest("[data-orden]"); if (!s) return; (vista.orden = vista.orden || {})[s.dataset.orden] = s.value; s.closest(".orden").classList.toggle("con", !!s.value); aplicarOrden(); aplicarFiltros(); s.blur(); });
 const PANELES = { bandeja: panBandeja, recepcion: panRecepcion, unidades: panUnidades, interesados: panInteresados, ofertas: panOfertas, operaciones: panOperaciones };
 ganchosH.push((h, d) => { if (vista.expediente || vista.revision) return h; Object.entries(PANELES).forEach(([k, f]) => { h = h.replace(new RegExp(`(<section class="sec[^"]*" data-panel="${k}">)`), (m) => m + f(d)); }); return h; });
 
@@ -3647,10 +3681,9 @@ function seccionAlertas(d, oc, al) {
   const cx = Object.entries(cz).sort((a, b) => b[1] - a[1]), G = new Map();
   al.filter((a) => (f === "*" || a.n === f) && (!ca || a.k === ca)).forEach((a) => { const k = a.k || "Para tu información"; G.has(k) || G.set(k, []); G.get(k).push(a); });
   const gs = [...G.entries()].sort((a, b) => (b[1].some((x) => x.n === "c") - a[1].some((x) => x.n === "c")) || b[1].length - a[1].length);
-  return `<section class="sec${oc}" data-panel="alertas">${tabM({ ey: "Lo que se está atrasando", ic: "b-ale", acc: vivas.length ? bM("al_ruta", "i-escudo", "Resolver una por una", 1) : "",
-      l: "Necesitan atención", n: vivas.length, em: vivas.length ? `${u ? pl(u, "urgente") : "Nada urgente"}${al.posp ? ` · ${al.posp} para mañana` : ""}` : `Todo va a tiempo${al.posp ? ` · ${al.posp} para mañana` : ""}`,
-      t: [{ a: 'data-accion="al_filtro" data-id="*"', on: f === "*" && !ca, ic: "b-ale", l: "Todas", n: al.length }, { a: 'data-accion="al_filtro" data-id="c"', on: f === "c", ic: "i-alerta", l: "Urgentes", n: u, toca: u > 0 },
-        { a: 'data-accion="al_filtro" data-id="a"', on: f === "a", ic: "i-reloj", l: "Por revisar", n: vivas.length - u }, { a: 'data-accion="al_filtro" data-id="i"', on: f === "i", ic: "i-info", l: "Para saber", n: inf }],
+  return `<section class="sec${oc}" data-panel="alertas">${tabM({ id: "alertas", acc: vivas.length ? bM("al_ruta", "i-escudo", "Resolver", 1) : "",
+      l: "Necesitan atención", n: vivas.length, em: vivas.length ? `${u ? pl(u, "urgente") : "Nada urgente"}${al.posp ? `, ${al.posp} para mañana` : ""}` : `Todo va a tiempo${al.posp ? `, ${al.posp} para mañana` : ""}`,
+      fil: [["*", "Todas", al.length], ["c", "Urgentes", u], ["a", "Por revisar", vivas.length - u], ["i", "Para saber", inf]].filter((x) => x[2] || x[0] === "*").map(([k, t, q]) => filT(t, q, f === k && !(k === "*" && ca), `data-accion="al_filtro" data-id="${k}"`)).join("") + (ca ? filT(esc(ca), null, 1, 'data-accion="al_causa" data-id=""') : ""),
       der: `<div>${kpS("i-grafica", "De dónde vienen", ca ? `<button type="button" class="kp-x" data-accion="al_causa" data-id="">Quitar filtro</button>` : "")}${cx.length ? kpF(cx.slice(0, 6).map(([k, n]) => [esc(k), n, `data-accion="al_causa" data-id="${esc(k)}"${ca === k ? ' aria-pressed="true"' : ""}`])).replace('class="kp-f', 'class="kp-f lg') : `<p class="kp-n">Nada atrasado.</p>`}</div>` })}
     ${gs.length ? `<div class="al-g">${gs.map(([k, xs]) => `<div class="caja al-c"><div class="al-h"><h3>${esc(k)}</h3><span class="${xs.some((x) => x.n === "c") ? "c" : ""}">${xs.length}</span></div>${xs.map((a) => `<div class="al-f">${icAl(a)}<div class="t"><b>${nomG(tAl(a))}</b>${a.s ? `<small>${esc(a.s)}</small>` : ""}</div>
         <div class="b">${a.r || ""}${a.n === "i" || NO_POSP.has(a.k) ? "" : `<button type="button" class="btn btn-cl btn-sm cua" data-accion="al_man" data-id="${esc(idAl(a))}" title="Dejar para mañana" aria-label="Dejar para mañana"><svg><use href="#i-reloj"/></svg></button>`}</div></div>`).join("")}</div>`).join("")}</div>`
@@ -3688,11 +3721,10 @@ function seccionAgenda(d, oc) {
   const off = vista.agendaOff || 0, hoy = hoyLocal(), desde = hoyLocal(off * 7), dias = agendaDe(d, desde, 7), E = eventosDe(d), atr = E.filter((e) => e.atr), sel = dias.some((x) => x.k === vista.agDia) ? vista.agDia : "";
   const f1 = (x) => x.toLocaleDateString("es-MX", { day: "numeric", month: "short" }).replace(".", ""), tot = dias.reduce((a, x) => a + x.ev.length, 0), ult = dias[6].k, luego = E.filter((e) => e.dia > ult && e.cl === "ven").slice(0, 6), conC = E.filter((e) => e.cl === "vis" && !e.atr).length;
   const ver = dias.filter((x) => sel ? x.k === sel : x.ev.length), lib = dias.filter((x) => !x.ev.length);
-  return `<section class="sec${oc}" data-panel="agenda"><div class="kp sx uno"><div class="kp-h"><p class="kp-e"><svg><use href="#b-age"/></svg>${off === 0 ? "Próximos 7 días" : off === 1 ? "La semana que sigue" : off < 0 ? "Semana pasada" : "En " + off + " semanas"}</p>
-        <div class="kp-ac">${bM("ag_nuevo", "g-mas", "Agendar", 1, sel)}<span class="kp-nav"><button type="button" data-accion="agenda_mover" data-id="-1" aria-label="Semana anterior"><svg class="iz"><use href="#i-chev"/></svg></button>${off ? `<button type="button" data-accion="agenda_mover" data-id="0">Hoy</button>` : ""}<button type="button" data-accion="agenda_mover" data-id="1" aria-label="Semana siguiente"><svg><use href="#i-chev"/></svg></button></span></div></div>
-      <div class="kp-z"><div class="kp-m"><div><small>${f1(dias[0].f)} al ${f1(dias[6].f)}</small><b>${tot ? pl(tot, "pendiente") : "Semana libre"}</b><em>${[conC ? pl(conC, "visita") + " por venir" : "", atr.length ? pl(atr.length, "atrasado") : ""].filter(Boolean).join(" · ") || "Nada atrasado"}</em></div></div>
-        <div class="kd">${dias.map((x) => `<button type="button" data-accion="ag_dia" data-id="${x.k}" aria-pressed="${x.k === sel}" class="${x.k === hoy ? "hoyd" : ""}"><small>${x.k === hoy ? "Hoy" : x.f.toLocaleDateString("es-MX", { weekday: "short" }).replace(".", "")}</small><b>${x.f.getDate()}</b><i>${x.ev.slice(0, 3).map((e) => `<em class="${e.cl}"></em>`).join("")}</i></button>`).join("")}</div></div></div>
-    <div class="filtro3"><button type="button" data-accion="ag_mios" data-id="0" aria-pressed="${!vista.agMios}">De todos</button><button type="button" data-accion="ag_mios" data-id="1" aria-pressed="${!!vista.agMios}">De ${esc(firma())}</button>${sel ? `<button type="button" data-accion="ag_dia" data-id="${sel}">Ver toda la semana</button>` : ""}</div>
+  return `<section class="sec${oc}" data-panel="agenda">${tabM({ id: "agenda", l: `${off === 0 ? "Próximos 7 días" : `${f1(dias[0].f)} al ${f1(dias[6].f)}`}`, n: tot ? pl(tot, "pendiente") : "Semana libre", em: [conC ? pl(conC, "visita") + " por venir" : "", atr.length ? pl(atr.length, "atrasado") : ""].filter(Boolean).join(", ") || "Nada atrasado", acc: bM("ag_nuevo", "g-mas", "Agendar", 1, sel),
+        nav: `<span class="kp-nav"><button type="button" data-accion="agenda_mover" data-id="-1" aria-label="Semana anterior"><svg class="iz"><use href="#i-chev"/></svg></button>${off ? `<button type="button" data-accion="agenda_mover" data-id="0">Hoy</button>` : ""}<button type="button" data-accion="agenda_mover" data-id="1" aria-label="Semana siguiente"><svg><use href="#i-chev"/></svg></button></span>`,
+        pie: `<div class="kd">${dias.map((x) => `<button type="button" data-accion="ag_dia" data-id="${x.k}" aria-pressed="${x.k === sel}" class="${x.k === hoy ? "hoyd" : ""}"><small>${x.k === hoy ? "Hoy" : x.f.toLocaleDateString("es-MX", { weekday: "short" }).replace(".", "")}</small><b>${x.f.getDate()}</b><i>${x.ev.slice(0, 3).map((e) => `<em class="${e.cl}"></em>`).join("")}</i></button>`).join("")}</div>` })}
+    <div class="fls cl">${filT("De todos", null, !vista.agMios, 'data-accion="ag_mios" data-id="0"')}${filT("De " + esc(firma()), null, vista.agMios, 'data-accion="ag_mios" data-id="1"')}${sel ? filT("Ver toda la semana", null, 0, `data-accion="ag_dia" data-id="${sel}"`) : ""}</div>
     <div class="ag-g"><div class="ag-l">${atr.length && off === 0 && !sel ? `<div class="ag-d atr"><h3>Atrasado</h3>${atr.map((e) => evF(e, 1)).join("")}</div>` : ""}
         ${ver.map((x) => `<div class="ag-d"><h3>${x.k === hoy ? "Hoy, " : ""}${x.f.toLocaleDateString("es-MX", { weekday: "long", day: "numeric", month: "long" })}</h3>${x.ev.length ? x.ev.map((e) => evF(e)).join("") : `<button type="button" class="ag-v" data-accion="ag_nuevo" data-id="${x.k}"><svg><use href="#g-mas"/></svg>Día libre. Agendar algo</button>`}</div>`).join("")}
         ${!sel && !tot ? `<div class="al-dia"><b>${atr.length && off === 0 ? "Nada nuevo en la semana" : "Nada agendado"}</b>Las visitas, los seguimientos y los vencimientos aparecen aquí solos.</div>` : !sel && lib.length ? `<p class="ag-lib">Días libres: ${lib.map((x) => x.k === hoy ? "hoy" : x.f.toLocaleDateString("es-MX", { weekday: "long", day: "numeric" })).join(", ")}.</p>` : ""}</div>
@@ -3726,6 +3758,7 @@ function agRevision() {
   ventanaAcciones("¿Qué grúa se revisa?", `<div class="accs-l">${us.map((u) => `<button type="button" data-va="programar" data-dia="${u.id}">${gi(u.familia)}${esc(u.nombre)}<span>${esc(u.ciudad || "")}</span></button>`).join("")}</div>`);
 }
 Object.assign(ACCIONES, { al_causa: (k) => { vista.alCausa = vista.alCausa === k ? "" : k; vista.alFiltro = "*"; document.body.classList.add("navegando"); pintar(ultimo); }, al_man: (id) => { posponer(id); document.body.classList.add("navegando"); pintar(ultimo); avisar("Vuelve mañana a las 6."); }, al_ruta: () => rutaAlertas(),
+  hoy_area: (id) => { vista.hoyArea = id; vista.hoyTodo = false; document.body.classList.add("navegando"); pintar(ultimo); },
   al_filtro: (id) => { vista.alFiltro = id; vista.alCausa = ""; document.body.classList.add("navegando"); pintar(ultimo); }, ag_dia: (k) => { vista.agDia = vista.agDia === k ? "" : k; document.body.classList.add("navegando"); pintar(ultimo); },
   ag_nuevo: (dia) => hojaAgendar(dia), ag_visita: (dia) => agVisita(dia), ag_pend: (dia) => agPendiente(dia), ag_rev: () => agRevision() });
 ACC_PALETA.push(["Agendar visita, pendiente o revisión", "ag_nuevo"], ["Resolver alertas una por una", "al_ruta"]);
@@ -3735,7 +3768,7 @@ function seccionTablero(d, oc) {
   const cols = colsTablero(d), sig = (x) => { const u = (d.unidades || []).find((y) => y.id === x.id), r = rcDe(x.id), sp = siguientePaso(u, r.asset_id ? r : null); return sp && !["A la venta", "Apartada", "Vendida"].includes(sp[0]) ? sp[0] : ""; };
   const dato = (x) => { const u = (d.unidades || []).find((y) => y.id === x.id) || {}, r = rcDe(x.id); return { fam: u.familia || r.familia, p: precioU(u) || +((r.precio || {}).sugerido) || 0, dias: diasEnteros(u.publicada_desde || r.recibida) }; };
   const tot = cols.slice(0, 5).reduce((a, [, xs]) => a + xs.length, 0);
-  return `<section class="sec${oc}" data-panel="tablero"><div class="tb-r">${cols.map(([t, xs], i) => `<button type="button" data-tbcol="${i}"><b>${xs.length}</b><span>${t}</span></button>`).join("")}</div>
+  return `<section class="sec${oc}" data-panel="tablero"><div class="filtros-l"><h3 class="gr">Por paso<span>${cols.reduce((a, [, xs]) => a + xs.length, 0)}</span></h3>${vistaInv("tablero")}</div><div class="tb-r">${cols.map(([t, xs], i) => `<button type="button" data-tbcol="${i}"><b>${xs.length}</b><span>${t}</span></button>`).join("")}</div>
     <div class="tablero">${cols.map(([t, xs]) => { const v = xs.reduce((a, x) => a + dato(x).p, 0);
       return `<div class="col-t"><h4>${t}<span>${xs.length}</span></h4><p class="col-v">${v ? mxnCorto(v) : "—"}</p>${xs.map((x) => { const k = dato(x), s = sig(x);
         return `<button type="button" class="t-card" data-accion="unidad" data-id="${x.id}"><span class="tc-a">${gi(k.fam)}<span><b>${nomG(x.n)}</b><small>${esc(x.s)}</small></span></span><span class="tc-p"><span class="m">${k.p ? mxn(k.p) : "Sin precio"}</span>${k.dias != null ? `<small>${pl(k.dias, "día")}</small>` : ""}</span>${s ? `<span class="tc-s">${esc(s)}</span>` : ""}</button>`; }).join("") || `<p class="nada">Ninguna aquí.</p>`}</div>`; }).join("")}</div>${tot ? "" : `<div class="al-dia" style="margin-top:14px"><b>Sin grúas en proceso</b>Recibe una y aquí ves en qué paso va.</div>`}</section>`;
@@ -3746,11 +3779,12 @@ document.addEventListener("click", (e) => { const b = e.target.closest("[data-tb
 function directorioWa(d, on) {
   const P = Object.values(personas(d)).map((p) => { const fs = p.sol.map((x) => x.recibida).concat(p.vis.map((v) => v.creado)).filter(Boolean).sort(), u = p.vis.map((v) => v.nombre_unidad).filter(Boolean)[0], s = p.sol.slice().sort((a, b) => a.recibida < b.recibida ? 1 : -1)[0];
     const rg = s ? deRegistro(s.mensaje) : {}; return { tel: p.tel, n: [...p.nombres][0] || p.tel, u: u || rg.g || (s ? TIPO[s.tipo] : "Cliente"), f: fs[fs.length - 1], pend: p.sol.some((x) => !x.atendida), tag: p.op.length ? "Compró o aparta" : p.of.length ? "Ofertó" : p.vis.length ? "Interesado" : s && s.tipo === "sell_crane" ? "Vende" : "Escribió" }; }).sort((a, b) => a.f < b.f ? 1 : -1);
-  return `<div class="wd-g"><div class="caja wd-l"><div class="caja-cab"><div><h3>Clientes y vendedores</h3><p class="sub3">Todos los que han escrito, el más reciente arriba.</p></div></div>
+  const np = P.filter((p) => p.pend).length;
+  return `${tabM({ id: "wa", l: "Han escrito", n: P.length, em: np ? `${pl(np, "persona")} sin contestar` : "Estás al corriente", acc: bM("ia_responder", "i-chispa", "Contestar con IA", 1, "x") + bM("pegar", "i-wa", "Pegar un chat", 0, "x") + bM("contacto", "i-persona", "Registrar") })}<div class="wd-g${on ? " sola" : ""}"><div class="caja wd-l">
       <div class="buscador wd-b"><svg><use href="#i-lupa"/></svg><input type="search" data-wdbusca placeholder="Nombre, teléfono o grúa" aria-label="Buscar en clientes"></div>
       ${P.length ? P.map((p) => `<div class="wd-f${p.pend ? " pd" : ""}" data-wd="${esc(normal(p.n + " " + p.tel + " " + p.u))}"><span class="ini">${esc(p.n.charAt(0).toUpperCase())}</span><div class="t" data-cliente="${p.tel}"><b>${esc(p.n)}</b><small>${esc(p.u)} · ${hace(p.f)}</small></div><span class="chip${p.pend ? " yl" : ""}">${p.pend ? "Sin contestar" : p.tag}</span>
         <div class="b"><button type="button" class="btn btn-cl btn-sm" data-cliente="${p.tel}">Ficha</button><a class="btn btn-wa btn-sm" href="${esc(wa(p.tel, ""))}" target="_blank" rel="noopener"><svg><use href="#i-wa"/></svg><span>Escribir</span></a></div></div>`).join("") : `<div class="al-dia"><b>Sin clientes todavía</b>Quien escriba por el sitio o registres por WhatsApp aparece aquí.</div>`}</div>
-    <div class="wd-c"><div class="kp uno wd-k"><p class="kp-e"><svg><use href="#i-wa"/></svg>Atajos para contestar</p><div class="wd-a">${bM("ia_responder", "i-chispa", "Contestar con IA", 1, "x")}${bM("pegar", "i-wa", "Pegar un chat", 0, "x")}${bM("contacto", "i-persona", "Registrar")}</div></div>
+    <div class="wd-c">
       ${on ? "" : `<div class="caja"><h3>Conversaciones dentro del panel</h3><p class="sub3">Cuando se conecte el número, cada mensaje entra aquí, se liga solo a su cliente y contestas desde el panel. Tu teléfono sigue igual.</p>
         <ol class="wd-p"><li class="si"><i></i>Pantalla y respuestas con IA</li><li class="si"><i></i>Liga automática con el cliente y su grúa</li><li><i></i>Conectar el número de GrúaXpert en 360dialog</li></ol></div>`}</div></div>`;
 }
@@ -3777,21 +3811,20 @@ function indiceExp(c) {
 // ---- Venta en curso: lo que falta por cobrar y lo que toca, arriba
 function cabezaVenta(e, pasos, i) {
   const co = +((e.libro || {}).cobrado) || 0, f = Math.max(0, (+e.precio || 0) - co), p = e.precio ? Math.min(100, Math.round(co / e.precio * 100)) : 0, ok = pasos.filter((x) => x.listo).length, a = pasos[i];
-  return tabM({ ey: `${esc(e.comprador.razon_social || "Comprador")}${e.comprador.rfc ? " · " + esc(e.comprador.rfc) : ""}`, ic: "i-persona", acc: `<button type="button" class="btn btn-vi btn-sm" id="volver"><svg class="iz"><use href="#i-chev"/></svg>Operaciones</button>`,
-    l: f ? "Falta por cobrar" : "Cobrado completo", n: mxn(f || co), em: `${esc(estadoOp(e.estado))} · ${p} % cobrado de ${mxn(e.precio)}`, lado: `<span class="gi gr">${silueta(famUnidad(e.unidad))}</span>`,
-    t: [{ ic: "b-din", l: "Cobrado", n: mxnCorto(co) }, { ic: "i-etiqueta", l: e.libro.apartado_devuelto ? "Apartado devuelto" : "Apartado", n: mxnCorto(e.libro.apartado_devuelto || e.libro.apartado || 0) }]
-      .concat(e.neto_vendedor != null ? [{ ic: "i-persona", l: "Va al vendedor", n: mxnCorto(e.neto_vendedor) }] : [], e.libro.en_resguardo ? [{ ic: "i-escudo", l: "En resguardo", n: mxnCorto(e.libro.en_resguardo) }] : []),
-    der: `<div>${kpS("i-grafica", "Avance de la venta", `${ok} de ${pasos.length} pasos`)}<div class="kp-f una"><div><i><em style="width:${pasos.length ? ok / pasos.length * 100 : 0}%"></em></i></div></div></div>${a ? `<div class="kp-g ahora-v"><small>Ahora toca</small><b>${esc(a.titulo)}</b>${a.detalle ? `<p>${esc(a.detalle)}</p>` : ""}${e.viva && PASO_FORM[a.comando] ? `<button type="button" class="btn btn-yl" data-paso="${i}">Registrar</button>` : a.quien ? `<p>Le toca a ${esc(a.quien)}.</p>` : ""}</div>` : ""}` }).replace("kp sx", "kp sx venta");
+  return tabM({ id: "venta", cl: "venta", fijo: 1, acc: `<button type="button" class="btn btn-vi btn-sm" id="volver"><svg class="iz"><use href="#i-chev"/></svg>Operaciones</button>`,
+    l: `${esc(e.comprador.razon_social || "Comprador")}, ${f ? "falta por cobrar" : "cobrado completo"}`, n: mxn(f || co), em: `${esc(estadoOp(e.estado))}, ${p} % cobrado de ${mxn(e.precio)}`, lado: `<span class="gi">${silueta(famUnidad(e.unidad))}</span>`,
+    t: [{ l: "Cobrado", n: mxnCorto(co) }, { l: e.libro.apartado_devuelto ? "Apartado devuelto" : "Apartado", n: mxnCorto(e.libro.apartado_devuelto || e.libro.apartado || 0) }]
+      .concat(e.neto_vendedor != null ? [{ l: "Va al vendedor", n: mxnCorto(e.neto_vendedor) }] : [], e.libro.en_resguardo ? [{ l: "En resguardo", n: mxnCorto(e.libro.en_resguardo) }] : []),
+    der: `<div>${kpS("i-grafica", "Avance de la venta", `${ok} de ${pasos.length} pasos`)}<div class="kp-f una"><div><i><em style="width:${pasos.length ? ok / pasos.length * 100 : 0}%"></em></i></div></div></div>${a ? `<div class="kp-g ahora-v"><small>Ahora toca</small><b>${esc(a.titulo)}</b>${a.detalle ? `<p>${esc(a.detalle)}</p>` : ""}${e.viva && PASO_FORM[a.comando] ? `<button type="button" class="btn btn-yl" data-paso="${i}">Registrar</button>` : a.quien ? `<p>Le toca a ${esc(a.quien)}.</p>` : ""}</div>` : ""}` });
 }
 
-const botGraf = () => `<button type="button" class="kp-ab" data-kpab aria-expanded="${!!vista.kpAb}"><span>${vista.kpAb ? "Ocultar gráficas" : "Ver gráficas"}</span><svg><use href="#i-chev"/></svg></button>`;
 // ---- Resultados: lo que dejó el trabajo de 90 días y dónde se atora
 function panResultados(d, pasos) {
   const v = (d.operaciones || []).filter((o) => o.estado === "post_sale" && en90(o.cerrada)), gan = v.reduce((a, o) => a + (+o.margen || 0), 0), mon = v.reduce((a, o) => a + (+o.monto || 0), 0), q = Object.fromEntries(pasos), pc = (a, b) => b ? Math.round(a / b * 100) + " %" : "—", tv = tiempoVenta(d);
   const cx = [["Contestar las solicitudes", q.Contestadas, q.Solicitudes, "bandeja"], ["Pasar de interesado a visita", q["Visitas agendadas"], q.Interesados, "interesados"], ["Pasar de visita a oferta", q.Ofertas, q["Visitas realizadas"], "interesados"], ["Pasar de oferta a venta", q.Vendidas, q.Ofertas, "ofertas"]].filter((x) => x[2] >= 5 && x[1] < x[2]).sort((a, b) => a[1] / a[2] - b[1] / b[2])[0];
-  return tabM({ ey: "Últimos 90 días", ic: "b-res", acc: `<button type="button" class="btn btn-vi btn-sm" data-tab="dinero"><svg><use href="#b-din"/></svg>Ver el dinero</button>`, l: "Ganancia de lo vendido", n: gan ? mxnCorto(gan) : "$0", em: v.length ? `${pl(v.length, "grúa vendida", "grúas vendidas")} por ${mxnCorto(mon)}` : "Todavía sin ventas cerradas",
-    t: [{ a: 'data-tab="bandeja"', ic: "b-ent", l: "Contestadas", n: pc(q.Contestadas, q.Solicitudes), s: `de ${pl(q.Solicitudes, "solicitud", "solicitudes")}` }, { a: 'data-tab="interesados"', ic: "b-age", l: "Llegan a visita", n: pc(q["Visitas agendadas"], q.Interesados), s: `de ${pl(q.Interesados, "interesado")}` },
-      { a: 'data-tab="ofertas"', ic: "b-ven", l: "Ofertas", n: q.Ofertas, s: "recibidas" }, { ic: "i-reloj", l: "Se venden en", n: tv == null ? "—" : tv, s: tv == null ? "con 3 ventas se calcula" : "días en promedio" }],
+  return tabM({ id: "resultados", acc: `<button type="button" class="btn btn-vi btn-sm" data-tab="dinero"><svg><use href="#b-din"/></svg>Ver el dinero</button>`, l: "Ganancia de 90 días", n: gan ? mxnCorto(gan) : "$0", em: v.length ? `${pl(v.length, "grúa vendida", "grúas vendidas")} por ${mxnCorto(mon)}` : "Todavía sin ventas cerradas",
+    t: [{ a: 'data-tab="bandeja"', l: "Contestadas", n: pc(q.Contestadas, q.Solicitudes), s: `de ${pl(q.Solicitudes, "solicitud", "solicitudes")}` }, { a: 'data-tab="interesados"', l: "Llegan a visita", n: pc(q["Visitas agendadas"], q.Interesados), s: `de ${pl(q.Interesados, "interesado")}` },
+      { a: 'data-tab="ofertas"', l: "Ofertas", n: q.Ofertas, s: "recibidas" }, { l: "Días en venderse", n: tv == null ? "—" : tv, s: tv == null ? "con 3 ventas se calcula" : "días en promedio" }],
     der: `<div>${kpS("i-grafica", "Del primer mensaje a la venta")}${kpF(pasos)}</div>${cx ? `<div class="kp-g ahora-v"><small>Donde más se pierde</small><b>${cx[0]}</b><p>${cx[1]} de ${cx[2]} (${pc(cx[1], cx[2])}).</p><button type="button" class="btn btn-yl" data-tab="${cx[3]}">Ir a ${esc(SECCIONES[cx[3]].t)}</button></div>` : ""}` });
 }
 const filaInv = (x, mx, d) => { const u = (d.unidades || []).find((y) => y.id === x.id) || {}; return `<button type="button" class="inv-f" data-accion="unidad" data-id="${x.id}">${gi(u.familia)}<span class="t"><b>${esc(x.n)}</b><small>${pl(x.i, "interesado")} · ${pl(x.o, "oferta")}${precioU(u) ? " · " + mxn(precioU(u)) : ""}</small></span><i><em style="width:${x.dias ? Math.max(4, Math.round(x.dias / mx * 100)) : 0}%"${x.dias > 60 ? ' class="v"' : ""}></em></i><span class="n">${x.dias == null ? "—" : pl(x.dias, "día")}</span></button>`; };
@@ -3820,7 +3853,7 @@ ganchosH.push((h, d) => {
 function tras109() {
   const d = datosP(); if (!d.unidades) return;
   const din = document.querySelector('[data-panel="dinero"]');
-  if (din && !din.querySelector("[data-cobrar]")) { const k = din.querySelector(".kpi3"); (k || din.firstChild) && (k ? k.insertAdjacentHTML("afterend", cajaCobrar(d)) : din.insertAdjacentHTML("afterbegin", cajaCobrar(d))); }
+  if (din && !din.querySelector("[data-cobrar]")) { const k = din.querySelector(".kp"); (k || din.firstChild) && (k ? k.insertAdjacentHTML("afterend", cajaCobrar(d)) : din.insertAdjacentHTML("afterbegin", cajaCobrar(d))); }
   const res = document.querySelector('[data-panel="resultados"]');
   if (res && !res.querySelector("[data-atr]")) { (res.querySelector(".kp") || res.firstElementChild).insertAdjacentHTML("afterend", cajaAtr(d)); if (vista.pestana === "resultados") cargarAtr(); }
   if (vista.pestana === "conversaciones" && document.getElementById("wa3") && !document.getElementById("wa3").firstChild) { waPintar(); }
@@ -4172,21 +4205,10 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
     const dias = [...Array(14)].map((_, i) => sumaDias(i - 13)), porDia = dias.map((f) => L.filter((c) => String(c.creada || "").slice(0, 10) === f).length);
     const mx = Math.max(1, ...porDia), semana = porDia.slice(-7).reduce((a, b) => a + b, 0);
     const emb = [["Mandadas", vivas.length], ["La abrieron", abiertas.length], ["Eligieron grúa", eleg.length], ["Aceptadas", acept.length]];
-    const tile = (i, t, n, s) => `<div class="ct-tile">${ic(i)}<small>${t}</small><b>${n}</b><span>${s}</span></div>`;
     return `<section class="sec${oc}" data-panel="cotizaciones">
-      <div class="ct-dash aparece${vista.kpAb ? " abre" : ""}">
-        <div class="ct-d-top"><p class="ct-d-k">${ic("gauge")}Actividad comercial</p>
-          <button type="button" class="btn btn-yl" data-accion="cotizar" data-id="">${ic("mas", "ct-i")}Nueva cotización</button></div>
-        <div class="ct-d-main"><div><small>Cotizado vigente, antes de IVA</small><b>${mxnCorto(monto)}</b>
-            <span>${vig.length} ${vig.length === 1 ? "cotización vigente" : "cotizaciones vigentes"} · ${L.length} en total</span></div>
-          <div class="ct-ring" role="img" aria-label="${pa} % ya la abrió"><svg viewBox="0 0 72 72"><circle cx="36" cy="36" r="${R}"/><circle class="ct-ring-v" cx="36" cy="36" r="${R}"
-            stroke-dasharray="${(C * pa / 100).toFixed(1)} ${C.toFixed(1)}"/></svg><div><b>${pa} %</b><small>la abrió</small></div></div></div>
-        <div class="ct-tiles">${tile("ojo", "La abrieron", abiertas.length, `de ${vivas.length} mandadas`)}${tile("ok", "Eligieron grúa", eleg.length, eleg.length ? "ve a darles seguimiento" : "aún ninguna")}
-          ${tile("reloj", "Por vencer", pronto.length, pronto.length ? "en 3 días o menos" : "ninguna esta semana")}</div>
-        ${botGraf()}<div class="ct-d-bot"><div class="ct-emb"><p class="ct-d-s">${ic("lista")}Embudo <span>de mandada a aceptada</span></p>
-            ${emb.map(([t, n], i) => `<div class="ct-e"><span>${t}</span><i><em style="width:${pct(n, vivas.length)}%"></em></i><b>${n}</b><small>${i ? pct(n, vivas.length) + " %" : ""}</small></div>`).join("")}</div>
-          <div class="ct-dias"><p class="ct-d-s">${ic("cal")}Cotizaciones · 14 días <span>${semana} esta semana</span></p>
-            <div class="ct-barras">${porDia.map((n, i) => `<i class="${i === 13 ? "hoy" : ""}" style="height:${n ? Math.max(14, n / mx * 100) : 6}%" title="${esc(G.fechaCorta(dias[i]))}: ${n}"></i>`).join("")}</div></div></div></div>
+      ${tabM({ id: "cotizaciones", acc: bM("cotizar", "g-mas", "Nueva cotización", 1), l: "Cotizado, sin IVA", n: mxnCorto(monto), em: `${pl(vig.length, "vigente")}, ${L.length} en total`,
+        t: L.length ? [{ l: "La abrieron", n: abiertas.length, s: `De ${vivas.length} mandadas` }, { l: "Eligieron grúa", n: eleg.length, toca: eleg.length > 0 }, { l: "Por vencer", n: pronto.length, s: "En 3 días o menos", toca: pronto.length > 0 }] : null,
+        der: L.length ? `<div>${kpS("", "De mandada a aceptada")}${kpF(emb)}</div><div>${kpS("", "Cotizaciones", `${semana} esta semana`)}<div class="kp-b">${porDia.map((n, i) => `<i class="${i === 13 ? "h" : ""}${n ? "" : " z"}" style="height:${n ? Math.max(14, n / mx * 100) : 6}%" title="${esc(G.fechaCorta(dias[i]))}: ${n}"></i>`).join("")}</div></div>` : "" })}
       ${L.length ? `<div class="ct-lista-t aparece"><h3>Tus cotizaciones<i>.</i></h3><span>${L.length}</span></div><div class="rejilla r2">${L.map(tarjeta).join("")}</div>`
         : `<div class="ct-vacio"><span class="ct-vacio-i">${ic("recibo")}</span><b>Aún no hay cotizaciones</b><p>Elige una grúa del inventario, escribe para quién es y en un minuto tienes la cotización lista para mandar por WhatsApp.</p>
             <button type="button" class="btn btn-yl" data-accion="cotizar" data-id="">Hacer la primera</button></div>`}
@@ -4660,27 +4682,15 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
     const sem = L.filter((r) => diasDesde(r.creado) <= 7).length;
     const emb = [["Invitaciones", I.length], ["Abrieron la liga", usos], ["Empezaron", L.length], ["Enviaron", env.length], ["Recibidas", rec.length]];
     const mx = Math.max(1, ...emb.map((x) => x[1]));
-    const tile = (i, t, n, s) => `<div class="rg-tile">${ri(i)}<small>${t}</small><b>${n}</b><span>${s}</span></div>`;
     if (FILTRO.nRev != null && porRev.length > FILTRO.nRev) FILTRO.f = null;
     FILTRO.nRev = porRev.length;
     if (!["revisar", "medias", "recibida", "todas", "invitaciones"].includes(FILTRO.f)) FILTRO.f = porRev.length ? "revisar" : med.length ? "medias" : L.length ? "todas" : "invitaciones";
     const filtros = [["revisar", "Por revisar", porRev.length], ["medias", "A medias", med.length], ["recibida", "Recibidas", rec.length], ["todas", "Todas", L.length], ["invitaciones", "Invitaciones", I.length]];
     const vis = FILTRO.f === "todas" ? L : L.filter((r) => estadoReg(r) === FILTRO.f);
     return `<section class="sec${oc}" data-panel="registros">
-      <div class="rg-dash aparece${vista.kpAb ? " abre" : ""}">
-        <div class="rg-d-top"><p class="rg-d-k">${ri("camara")}Registro en línea<span class="solo-g">· ${LIGA_REG}</span></p>
-          <div class="rg-d-bt"><button type="button" class="btn btn-yl" data-accion="rg_invitar" data-id="">${ri("invitar")}Invitar a un aliado</button>
-            <button type="button" class="btn rg-bt-cl" data-accion="rg_liga" data-id="">${ri("liga")}Copiar liga abierta</button></div></div>
-        <div class="rg-d-main"><div><small>Por revisar, en lo que piden</small><b>${pedido ? mxnCorto(pedido) : "—"}</b>
-            <span>${porRev.length} ${porRev.length === 1 ? "grúa por revisar" : "grúas por revisar"} · ${sem} ${sem === 1 ? "registro" : "registros"} esta semana</span></div>
-          <div class="rg-big">${ri("estrella")}<b>${env.length}</b><small>${env.length === 1 ? "enviado" : "enviados"}</small></div></div>
-        <div class="rg-tiles">${tile("okc", "Por revisar", porRev.length, porRev.length ? "mándales su neto en 24 h" : "al día")}
-          ${tile("reloj2", "A medias", med.length, med.length ? "escríbeles para terminar" : "ninguno")}
-          ${tile("invitar", "Invitaciones activas", activas.length, `${deInv} ${deInv === 1 ? "registro llegó" : "registros llegaron"} por invitación`)}</div>
-        ${botGraf()}<div class="rg-emb"><p class="rg-d-s">${ri("barras")}De la invitación a la recepción</p>
-          ${emb.map(([t, n]) => `<div class="rg-e"><span>${t}</span><i><em style="width:${Math.round(n / mx * 100)}%"></em></i><b>${n}</b></div>`).join("")}</div>
-      </div>
-      <nav class="rg-filtros" aria-label="Filtrar registros">${filtros.map(([k, t, n]) => `<button type="button" data-rg-f="${k}" aria-pressed="${FILTRO.f === k}">${t}<span>${n}</span></button>`).join("")}</nav>
+      ${tabM({ id: "registros", acc: bM("rg_invitar", "i-persona", "Invitar aliado", 1) + bM("rg_liga", "i-externo", "Copiar liga abierta"), l: "Piden en total", n: pedido ? mxnCorto(pedido) : pl(porRev.length, "grúa"), em: `${pl(porRev.length, "grúa")} por revisar, ${pl(sem, "registro")} esta semana`,
+        fil: filtros.filter((x) => x[2] || x[0] === FILTRO.f).map(([k, t, n]) => filT(t, n, FILTRO.f === k, `data-rg-f="${k}"`)).join(""),
+        der: `<div>${kpS("", "De la invitación a la recepción")}${kpF(emb)}</div><div>${kpS("", "Invitaciones")}<p class="kp-n">${pl(activas.length, "invitación activa", "invitaciones activas")}. ${deInv} ${deInv === 1 ? "registro llegó" : "registros llegaron"} por invitación. La liga abierta es ${LIGA_REG}.</p></div>` })}
       ${FILTRO.f === "invitaciones" ? listaInv(I) : vis.length ? `<div class="rejilla r2 rg-lista">${vis.map(tarjeta).join("")}</div>`
         : `<div class="rg-vacio">${ri("camara", "rg-vacio-i")}<b>${FILTRO.f === "revisar" ? "No hay registros por revisar" : FILTRO.f === "medias" ? "Nadie dejó su registro a medias" : "Aún no hay registros"}</b>
             <p>${FILTRO.f === "revisar" ? "Cuando un dueño envíe su registro aparece aquí, con sus fotos y su precio, listo para recibirlo." : "Manda la liga de registro a tus aliados: cada uno la llena desde su celular en unos minutos."}</p>
@@ -4704,12 +4714,10 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
         <div class="rg-cab"><p class="ct-folio"><b><small>Folio</small>${esc(r.folio)}</b>${r.invitacion ? `<span>Invitación ${esc(r.invitacion)}</span>` : ""}</p>
           <span class="rg-ch ${ec}">${et}</span></div>
         <h4>${esc(nombreGrua(r))}</h4><p class="sub">${esc(datos || "Aún sin datos de la grúa")}</p>
-        <div class="rg-chips">${esViejo(r) ? `<span class="rg-tag rg-tag-op">Oportunidades</span>` : ""}${(r.aliado_inv || r.programa === "aliado") ? `<span class="rg-tag rg-tag-re">Programa Renueva</span>` : r.estado === "enviado" ? `<span class="rg-tag">Mercado abierto</span>` : ""}${r.compromiso ? `<span class="rg-tag">Mantenimiento antes de vender</span>` : ""}</div>
-        <div class="rg-num"><div><small>Quiere recibir</small><b>${r.monto ? G.mxn(+r.monto) : "—"}</b>${r.monto ? `<span>${r.negociable ? "abierto a negociar" : "firme"}</span>` : ""}</div>
-          <div><small>${r.horas ? "Horómetro" : "Kilometraje"}</small><b>${r.horas ? miles(r.horas) + " h" : r.km ? miles(r.km) + " km" : "—"}</b></div></div>
-        <p class="rg-quien">${ri("invitar")}<span>${esc(quien)}${r.relacion ? `<small>${esc(r.relacion)}</small>` : ""}</span></p>
-        ${r.estado !== "enviado" ? `<div class="rg-avance"><div><span>Se quedó en <b>${esc(PASO[r.paso] || "los primeros pasos")}</b></span><small>${hace(r.actualizado)}</small></div><i><em style="width:${pct}%"></em></i></div>`
-          : `<p class="rg-cuando">${ri("reloj2")}Enviado ${hace(r.enviado)}${rc ? ` · recibido como ${esc(rc.folio)}` : ""}</p>`}
+        <div class="rg-chips">${esViejo(r) ? `<span class="rg-tag rg-tag-op">Oportunidades</span>` : ""}${(r.aliado_inv || r.programa === "aliado") ? `<span class="rg-tag rg-tag-re">Programa Renueva</span>` : ""}${r.compromiso ? `<span class="rg-tag">Mantenimiento previo</span>` : ""}</div>
+        <p class="rg-p"><b>${r.monto ? G.mxn(+r.monto) : "Sin precio"}</b>${r.monto ? (r.negociable ? " negociable" : " firme") : ""}${r.horas ? ` · ${miles(r.horas)} h` : r.km ? ` · ${miles(r.km)} km` : ""}</p>
+        <p class="rg-p">${esc(quien)}${r.relacion ? " · " + esc(r.relacion) : ""}${r.estado === "enviado" ? ` · enviado ${hace(r.enviado)}${rc ? `, recibido como ${esc(rc.folio)}` : ""}` : ""}</p>
+        ${r.estado !== "enviado" ? `<div class="rg-avance"><div><span>Se quedó en <b>${esc(PASO[r.paso] || "los primeros pasos")}</b></span><small>${hace(r.actualizado)}</small></div><i><em style="width:${pct}%"></em></i></div>` : ""}
         <div class="acciones rg-acc">${acc.join("")}</div></div></article>`;
   }
   function listaInv(I) {
@@ -5379,35 +5387,22 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
     }).join("");
     const fuente = (f) => `<li><b>${esc(f.nombre)}</b><span>${f.ultima_lectura ? "Leída " + esc(hace(f.ultima_lectura)) : "Aún no se lee"}${f.ultimo_estado ? " · " + esc(f.ultimo_estado) : ""}</span><em>${f.nuevos_total || 0} ${f.nuevos_total === 1 ? "anuncio" : "anuncios"}</em></li>`;
     return `<section class="sec${oc}" data-panel="mercado">
-      <div class="rg-dash mk-dash aparece">
-        <div class="rg-d-top"><p class="rg-d-k">${ri("radar")}Base de mercado del Radar</p>
-          <div class="rg-d-bt"><button type="button" class="btn btn-yl" data-accion="mk_agregar" data-id="">${ri("liga")}Agregar un anuncio</button>
-            <button type="button" class="btn rg-bt-cl" data-accion="mk_vuelta" data-id="">${ri("rayo")}Buscar ahora</button></div></div>
-        <div class="rg-d-main"><div><small>Anuncios vigentes</small><b>${vig.length}</b>
-            <span>${mx} de México · ${ext} del extranjero · ${semana} ${semana === 1 ? "nuevo" : "nuevos"} esta semana</span></div>
-          <div class="rg-big">${ri("estrella")}<b>${N.length}</b><small>${N.length === 1 ? "precio de nueva" : "precios de nueva"}</small></div></div>
-        <div class="rg-tiles">
-          <div class="rg-tile">${ri("rayo")}<small>Búsqueda automática</small><b>${solas}</b><span>${cola.pendientes ? `${cola.pendientes} por leer, una cada 10 minutos` : "al día"}</span></div>
-          <div class="rg-tile">${ri("avion")}<small>Traerla a México</small><b>${Math.round((im.arancel + im.dta + im.agente) * 10) / 10} %</b><span>arancel ${im.arancel} % · DTA ${im.dta} % · agente ${im.agente} % + flete</span></div>
-          <div class="rg-tile">${ri("balanza")}<small>Tipo de cambio</small><b>${(+aj.tipo_cambio || 0).toFixed(4)}</b><span>${esc(String(aj.tipo_cambio_fecha || "").replace(/^(\d{4})-(\d{2})-(\d{2})/, "$3/$2/$1"))}</span></div></div>
-        ${porTipo ? `<div class="mk-tipos">${porTipo}</div>` : ""}
-      </div>
-      <div class="mk-barra">
-        <nav class="rg-filtros" aria-label="Qué ver"><button type="button" data-mk-v="anuncios" aria-pressed="${MK.ver === "anuncios"}">Usadas a la venta<span>${A.length}</span></button><button type="button" data-mk-v="nuevas" aria-pressed="${MK.ver === "nuevas"}">Precio de nueva<span>${N.length}</span></button></nav>
-        <nav class="rg-filtros" aria-label="Tipo de grúa">${filtros.map(([k, t, n]) => `<button type="button" data-mk-f="${k}" aria-pressed="${MK.f === k}">${t}<span>${n}</span></button>`).join("")}</nav>
-      </div>
+      ${tabM({ id: "mercado", acc: bM("mk_agregar", "g-mas", "Agregar", 1) + bM("mk_vuelta", "i-lupa", "Buscar ahora"), l: "Anuncios vigentes", n: vig.length, em: `${mx} de México, ${ext} del extranjero, ${semana} ${semana === 1 ? "nuevo" : "nuevos"} esta semana`,
+        t: [{ l: "Traerla a México", n: `${Math.round((im.arancel + im.dta + im.agente) * 10) / 10} %`, s: `Arancel ${im.arancel} %, DTA ${im.dta} % y agente ${im.agente} %, más el flete` }, { l: "Tipo de cambio", n: (+aj.tipo_cambio || 0).toFixed(2), s: esc(String(aj.tipo_cambio_fecha || "").replace(/^(\d{4})-(\d{2})-(\d{2})/, "$3/$2/$1")) }, { l: "Por leer", n: solas, s: cola.pendientes ? `${cola.pendientes} por leer, una cada 10 minutos` : "Al día" }],
+        fil: filT("Usadas a la venta", A.length, MK.ver === "anuncios", 'data-mk-v="anuncios"') + filT("Precio de nueva", N.length, MK.ver === "nuevas", 'data-mk-v="nuevas"') + (filtros.length > 2 ? `<i class="fl-s"></i>` + filtros.map(([k, t, n]) => filT(t, n, MK.f === k, `data-mk-f="${k}"`)).join("") : ""),
+        der: porTipo ? `<div class="ancho">${kpS("", "Precio por tonelada, puesta en México")}<div class="mk-tipos">${porTipo}</div></div>` : "" })}
       ${lista.length ? `<div class="mk-lista">${lista.slice(0, MK.n).map(filaMk).join("")}</div>${lista.length > MK.n ? `<button type="button" class="btn btn-cl mk-mas" data-mk-mas="1">Ver ${Math.min(30, lista.length - MK.n)} más de ${lista.length - MK.n}</button>` : ""}`
         : `<div class="rg-vacio">${ri("radar", "rg-vacio-i")}<b>${MK.ver === "nuevas" ? "Aún no hay precios de nueva" : "Aún no hay anuncios de este tipo"}</b>
             <p>${MK.ver === "nuevas" ? "Pega la cotización o la lista de precios de un distribuidor: el Radar te dice en qué porcentaje de nueva queda cada grúa." : "Pega la liga de un anuncio o su texto. La búsqueda automática también agrega los que encuentra."}</p>
             <button type="button" class="btn btn-yl" data-accion="mk_agregar" data-id="">Agregar un anuncio</button></div>`}
-      <div class="mk-pie">
+      <details class="reglas mk-pie-d"><summary>Cómo busca y cómo calcula</summary><div class="mk-pie">
         <div class="mk-fuentes"><h4>${ri("rayo")}Búsqueda automática</h4><p>Lee una página cada 10 minutos, se presenta con su nombre y no fuerza a ninguna fuente: si una pide verificación, lo deja para más tarde. Cada 10 días revisa que los anuncios guardados sigan publicados y si cambió su precio.</p>
           <ul>${F.map(fuente).join("")}</ul></div>
         <div class="mk-param"><h4>${ri("avion")}Cómo se calcula «puesta en México»</h4>
           <p>Precio en dólares × tipo de cambio FIX de Banxico (se actualiza solo cada día hábil), más arancel (0 % con certificado de origen T-MEC; 5 % sin él), DTA de 0.8 % y agente aduanal, más el flete según el tipo de grúa. El IVA de importación no se suma porque se acredita.</p>
           <div class="mk-fletes">${FAM_OPC.map(([k, t]) => `<span>${t}<b>${mxnCorto(+(im.flete[k] || 0))}</b></span>`).join("")}</div>
           <button type="button" class="btn btn-cl btn-sm" data-accion="mk_param" data-id="">Cambiar parámetros</button></div>
-      </div>
+      </div></details>
     </section>`;
   }
   ganchosH.push((h, d) => h + seccionMercado(d, vista.pestana === "mercado" ? "" : " oculto"));
@@ -5655,6 +5650,13 @@ async function repasarPush() {
 }
 
 // ---- Sección «App» ----
+// 30 dic 2026: el menú se clasifica por tema. Clientes: con quién hablas. Grúas: lo que tienes o te ofrecen. Ventas: lo que se está cerrando.
+Object.assign(SECCIONES.bandeja, { t: "Solicitudes", d: "Lo que escriben compradores y vendedores, por tipo." }); Object.assign(SECCIONES.unidades, { t: "Inventario", d: "Cada grúa, clasificada por en qué va." });
+MENU.splice(0, 9, ["Hoy", [["hoy", "b-hoy"], ["alertas", "b-ale"], ["agenda", "b-age"]]], ["Clientes", [["bandeja", "b-ent"], ["interesados", "i-persona"], ["conversaciones", "i-wa"]]],
+  ["Grúas", [["unidades", "b-inv"], ["recepcion", "i-escudo"], ["registros", "i-camara"], ["mercado", "i-tendencia"]]], ["Ventas", [["cotizaciones", "i-recibo"], ["ofertas", "b-ven"], ["operaciones", "i-carpeta"]]],
+  ["Dinero", [["dinero", "b-din"], ["resultados", "b-res"]]], ["Sistema", [["ajustes", "b-aju"], ["app", "i-app"]]]);
+const TEMAS = [["entradas", "Clientes", "b-ent", ["bandeja", "interesados", "conversaciones"], ["atender"]], ["inventario", "Grúas", "b-inv", ["unidades", "recepcion", "registros", "mercado"], ["tablero"]], ["ventas", "Ventas", "b-ven", ["cotizaciones", "ofertas", "operaciones"]]];
+[RIEL, GRUPOS_M].forEach((L) => TEMAS.forEach((t) => { const i = L.findIndex((x) => x[0] === t[0]); L[i] = t.map((x) => Array.isArray(x) ? x.slice() : x); }));
 SECCIONES.app = { g: "mas", t: "App", d: "GrúaXpert en tu teléfono y en tu computadora, y lo que te avisa en cada uno.", ic: "i-app" };
 [RIEL.find((x) => x[0] === "ajustes"), GRUPOS_M.find((x) => x[0] === "mas")].forEach((x) => { if (!x[3].includes("app")) x[3].push("app"); });
 const TIPOS_AV = [["solicitudes", "Solicitudes nuevas", "Alguien quiere comprar, vender o visitar."], ["clientes", "Avisos de clientes", "Subió un documento, reportó un pago o una falla."],
@@ -5677,7 +5679,7 @@ function cajaAvisosApp() {
   else {
     cab = `<div class="aj-f"><div class="t"><b>Recibir avisos en ${APP.este}</b><small>${m ? "Prendidos. Llegan aunque la app esté cerrada." : p && p.error ? esc(p.error) : "Te llega al momento, aunque la app esté cerrada."}</small></div>${sw(m, 'data-app="avisos"', "Recibir avisos en este equipo", !p)}</div>`;
     if (m) cuerpo = TIPOS_AV.map(([k, t, d]) => `<div class="aj-f ga-sub"><div class="t"><b>${t}</b><small>${d}</small></div>${sw((m.prefs || {})[k] !== false, `data-app="pref" data-k="${k}"`, t)}</div>`).join("")
-      + `<div class="aj-f ga-sub"><div class="t"><b>De noche, no avisar</b><small>De 10 de la noche a 7 de la mañana. Lo que llegue queda en la Bandeja.</small></div>${sw(m.noche, 'data-app="noche"', "De noche, no avisar")}</div>
+      + `<div class="aj-f ga-sub"><div class="t"><b>De noche, no avisar</b><small>De 10 de la noche a 7 de la mañana. Lo que llegue queda en Solicitudes.</small></div>${sw(m.noche, 'data-app="noche"', "De noche, no avisar")}</div>
         <div class="acciones" style="margin-top:14px"><button type="button" class="btn btn-cl btn-sm" data-app="prueba">Mandarme uno de prueba</button></div>`;
   }
   return `<div class="caja"><h3>Avisos</h3>${cab}${cuerpo}</div>`;

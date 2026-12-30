@@ -2088,3 +2088,24 @@ body.app-interno .ga-hero{flex-direction:row;align-items:center;gap:14px;padding
 body.app-interno .ga-hero h2{font-size:17px}body.app-interno .ga-hero p{margin-top:3px;font-size:13px}body.app-interno .ga-hero .btn{margin-top:10px}
 body.app-interno .ga-qr{gap:14px}body.app-interno .ga-q{width:104px;padding:8px;border-radius:var(--r3)}
 @media (max-width:719px){.tablero .col-t,.tablero .col-t:has(.nada){flex:0 0 78%!important}}
+/* Ajustes y App viven al pie del menú; en pantallas bajas todo cabe sin deslizar */
+.rs2{display:none}
+@media (min-width:1080px){
+  .rs2{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:6px 12px}
+  body.app-interno .riel .rs2 button{display:flex;align-items:center;gap:8px;height:32px;min-height:32px;margin:0;padding:0 8px;border:0;border-radius:9px;background:rgba(255,255,255,.08);font-size:13px;font-weight:600;color:#fff}
+  body.app-interno .riel .rs2 button:hover{background:rgba(255,255,255,.16)}body.app-interno .riel .rs2 button[aria-current="true"]{background:#fff;color:var(--azul);font-weight:800}
+  .rs2 svg{width:15px;height:15px;color:var(--amarillo);--icd:rgba(255,255,255,.8)}.rs2 [aria-current="true"] svg{color:var(--azul);--icd:#E0AE00}
+  body.app-interno .riel .yo3{padding-block:8px}
+}
+@media (min-width:1080px) and (max-height:760px){
+  body.app-interno .riel .logo3{padding-block:9px 5px}body.app-interno .riel .logo3 img{width:104px;height:auto}
+  body.app-interno .riel .rs{padding-top:0;padding-bottom:2px}body.app-interno .riel .rs>p{margin:1px 0 0;line-height:1.35}
+  body.app-interno .riel .rs button{height:26px;min-height:26px;font-size:13px}body.app-interno .riel .rs .tile{width:20px;height:20px}
+  body.app-interno .riel .rs2{padding-block:4px}body.app-interno .riel .rs2 button{height:28px;min-height:28px}
+  body.app-interno .riel .yo3{padding-block:5px}body.app-interno .riel .yo3 small{display:none}body.app-interno .riel .yo3 i{width:30px;height:30px;font-size:13px;border-radius:8px}
+  body.app-interno .os-des{display:none}body.app-interno .tope{padding-top:9px}
+}
+body.app-interno .tira-app{gap:11px;margin:0 0 10px;padding:8px 10px;border-radius:var(--r4)}body.app-interno .tira-app img{width:34px;height:34px;border-radius:9px}body.app-interno .tira-app .t b{font-size:13.5px}body.app-interno .tira-app .t small{font-size:12.5px}
+body.app-interno .tira-x{width:32px;height:32px}
+.lienzo .pend-i .t small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.lienzo .pend-i .b:not(.corto) .wa-i{width:36px;padding:0;justify-content:center}.lienzo .pend-i .b:not(.corto) .wa-i span{display:none}

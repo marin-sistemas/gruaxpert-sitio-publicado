@@ -940,7 +940,7 @@ function tarjetaRecepcion(r, puntos) {
     <div class="rc-cab">${r.familia ? `${gi(r.familia)}` : ""}<div><h4>${nomG(r.nombre)}</h4>
       <p class="sub">${[esc(FAMILIA[r.familia] || ""), r.capacidad_t ? esc(String(+r.capacidad_t)) + " t" : "", r.horometro ? esc(new Intl.NumberFormat("es-MX").format(r.horometro)) + " h" : "", esc(r.ciudad || "")].filter(Boolean).join(" · ")}</p></div>
       <span class="chip ${eCls}">${eTxt}</span></div>
-    <p class="rc-de"><b>${esc(r.vendedor)}${r.empresa ? " · " + esc(r.empresa) : ""}</b>${r.telefono ? " · " + esc(r.telefono) : ""} · ${hace(r.recibida)}${r.recibio ? ", la recibió " + esc(primerNombre(r.recibio)) : ""}<small>${fol(r.folio)} · ${r.origen === "renueva" ? "Programa Renueva" : "Mercado abierto"} · ${esc(CANAL_RC[r.canal] || r.canal)}${r.en_sitio ? ` · <a href="${esc(r.en_sitio.ruta)}" target="_blank" rel="noopener">En el sitio, ${mxn(r.en_sitio.precio)}</a>` : ""}</small></p>
+    <p class="rc-de"><b>${sinVendedor(r) ? "Vendedor por registrar" : esc(r.vendedor)}${r.empresa ? " · " + esc(r.empresa) : ""}</b>${r.telefono ? " · " + esc(r.telefono) : ""} · ${hace(r.recibida)}${r.recibio ? ", la recibió " + esc(primerNombre(r.recibio)) : ""}<small>${fol(r.folio)} · ${r.origen === "renueva" ? "Programa Renueva" : "Mercado abierto"} · ${esc(CANAL_RC[r.canal] || r.canal)}${r.en_sitio ? ` · <a href="${esc(r.en_sitio.ruta)}" target="_blank" rel="noopener">En el sitio, ${mxn(r.en_sitio.precio)}</a>` : ""}</small></p>
     ${pr && r.estado !== "rechazada" ? `<details class="rc-pre"><summary><span><small>${r.neto_acordado ? "Neto acordado" : "Neto que pide"}</small><b>${mxn(pr.neto)}</b></span><span><small>Mínimo</small><b>${mxn(pr.minimo)}</b></span><span class="fuerte"><small>Sugerido</small><b>${mxn(pr.sugerido)}</b></span><svg><use href="#i-chev"/></svg></summary>
       <p class="rc-nota">Sugerido con ${pr.margen_ref_pct} % de margen de referencia. El mínimo cubre ${mxn(r.costos)} de costos, ${esc(String(+r.cargo_pct))} % de ${r.origen === "renueva" ? "reserva" : "reserva y captación"} y el piso de 10 % y $150,000.</p></details>` :
       r.estado === "rechazada" ? "" : `<p class="rc-nota">Falta el neto del vendedor; con él salen el mínimo y el precio sugerido.</p>`}
@@ -952,7 +952,7 @@ function tarjetaRecepcion(r, puntos) {
     ${r.origen === "renueva" ? (r.historial ? `<div class="rc-hist"><b>Historial de trabajo:</b> ${esc(r.historial.servicios)} servicios en ${esc(r.historial.periodo)} · desde ${esc(r.historial.desde)} · último mantenimiento ${esc(r.historial.ultimo_mant)}${(r.historial.registro || []).length ? ` · ${(r.historial.registro || []).length} registro${(r.historial.registro || []).length > 1 ? "s" : ""} de mantenimiento` : ""}.</div>`
       : `<div class="rc-hist">Falta el <b>historial de trabajo</b>: se muestra en su ficha. Pídelo a la operación de Marín Grúas, sin datos de clientes.</div>`) : ""}
     ${r.estado === "rechazada" && r.motivo ? `<div class="rc-motivo"><b>No entró:</b> ${esc(r.motivo)}${r.decidido_por ? ` · ${esc(primerNombre(r.decidido_por))}, ${hace(r.decidido)}` : ""}</div>` : ""}
-    ${r.estado === "aceptada" ? `<p class="rc-nota">Aceptada${r.decidido_por ? " por " + esc(primerNombre(r.decidido_por)) : ""}${r.decidido ? " " + hace(r.decidido) : ""}. Sigue en Inventario: precio, revisión en sitio y publicación.</p>` : ""}
+    ${r.estado === "aceptada" && r.decidido_por && r.decidido ? `<p class="rc-nota">La aceptó ${esc(primerNombre(r.decidido_por))} ${hace(r.decidido)}.</p>` : ""}
     ${notaLinea(r.asset_id)}
     <div class="acciones">${acc.filter(Boolean).join("")}</div></article>`;
 }
@@ -2325,7 +2325,8 @@ function armarApp(h, n0) {
   const tot = (ks) => ks.reduce((a, kk) => a + (URG[kk] ? (n[kk] || 0) : 0), 0);
   const enMenu = MENU.some((g) => g[1].some((x) => x[0] === k)) ? k : rl[3][0], kTab = k === "tablero" ? "unidades" : k, area = (MENU.find((g) => g[1].some((x) => x[0] === enMenu)) || MENU[0])[0];
   const cuantos = (kk) => kk === "alertas" ? n.alertas : kk === "agenda" ? n.agenda : kk === "hoy" ? 0 : n[kk] || 0;
-  const riel = MENU.map(([g, ks]) => `<p>${g}</p>${ks.filter(([kk]) => SECCIONES[kk]).map(([kk, ic]) => { const x = cuantos(kk);
+  const rs2 = MENU[MENU.length - 1][1].map(([kk, ic]) => `<button type="button" data-tab="${kk}"${kk === enMenu ? ' aria-current="true"' : ""}><svg><use href="#${ic}"/></svg>${esc(SECCIONES[kk].t)}</button>`).join("");
+  const riel = MENU.slice(0, -1).map(([g, ks]) => `<p>${g}</p>${ks.filter(([kk]) => SECCIONES[kk]).map(([kk, ic]) => { const x = cuantos(kk);
     return `<button type="button" data-tab="${kk}"${kk === enMenu ? ' aria-current="true"' : ""}><span class="tile"><svg><use href="#${ic}"/></svg></span>${esc(SECCIONES[kk].t)}${x ? `<span class="n${URG[kk] || kk === "alertas" ? " u" : ""}">${x > 99 ? "99+" : x}</span>` : ""}</button>`; }).join("")}`).join("");
   const inf0 = GRUPOS_M.filter((x) => x[0] !== "mas").map(([gg, t, ic, ks]) => { const x = gg === "hoy" ? 0 : tot(ks);
     return `<button type="button" data-grupo3="${gg}" aria-current="${gg === gm[0]}"><span class="tile"><svg><use href="#${ic}"/></svg></span>${t}${x ? `<span class="pt">${x > 99 ? "99+" : x}</span>` : ""}</button>`; }); inf0.splice(2, 0, `<button type="button" class="fab" data-accion="nuevo" data-id="" aria-label="Nuevo"><svg><use href="#g-mas"/></svg></button>`); const inf = inf0.join("");
@@ -2335,7 +2336,7 @@ function armarApp(h, n0) {
   const esHoy = k === "hoy";
   document.title = (n.alertasC ? `(${n.alertasC}) ` : "") + "GrúaXpert";
   return `<div class="ap3"><aside class="riel" aria-label="Secciones"><div class="logo3"><img src="/assets/img/logo-blanco-480.webp" alt="GrúaXpert" width="126" height="48"></div>
-      <nav class="rs">${riel}</nav>
+      <nav class="rs">${riel}</nav><div class="rs2">${rs2}</div>
       <button type="button" class="yo3" data-accion="firma" data-id="x"><i>${esc(firma().charAt(0).toUpperCase())}</i><span><b>${esc(firma())}</b><small>Atiende ahora</small></span><svg><use href="#i-chev"/></svg></button></aside>
     <div class="lienzo"><div class="tope"><div class="tit"><small>${esc(esHoy ? fechaHoyLarga() : area)}</small><h1>${esHoy ? `${saludoHora()}, ${esc(firma())}` : esc(s.t)}</h1></div>
       <div class="buscador"><svg><use href="#i-lupa"/></svg><input type="search" id="busca-global" placeholder="Buscar o hacer algo" autocomplete="off" aria-label="Buscar en el panel o elegir una acción"><kbd>⌘K</kbd><div class="busca-res oculto" id="busca-res"></div></div>
@@ -3532,7 +3533,7 @@ async function ligarRefPendiente() {
 // ===== Secciones: una sola banda, filtros y listas clasificadas (30 dic 2026) =====
 // Banda: la cifra que importa, su acción y el resto en «Más»; abajo, los filtros. Las gráficas se abren con su botón.
 const anchoM = matchMedia("(min-width:1080px)");
-const grafAb = (id) => { if (!vista.graf) { try { vista.graf = JSON.parse(localStorage.getItem("gx_graf") || "{}"); } catch (e) { vista.graf = {}; } } const v = vista.graf[id]; return v == null ? id === "resultados" || (id === "hoy" && anchoM.matches) : !!v; };
+const grafAb = (id) => { if (!vista.graf) { try { vista.graf = JSON.parse(localStorage.getItem("gx_graf") || "{}"); } catch (e) { vista.graf = {}; } } const v = vista.graf[id]; return v == null ? id === "resultados" : !!v; };
 const mos = (x) => { const t = x.a ? "button" : "div"; return `<${t}${x.a ? ` type="button" ${x.a}` : ""} class="bd-m${x.toca ? " toca" : ""}"${x.s ? ` title="${esc(x.s)}"` : ""}><b>${x.n}</b><span>${x.l}</span></${t}>`; };
 const filT = (t, n, on, attr, av) => `<button type="button" class="fl${av ? " av" : ""}" aria-pressed="${!!on}" ${attr}>${t}${n == null ? "" : `<span class="n">${n}</span>`}</button>`;
 const menuM = (bs, cl) => `<details class="mas-acc${cl || ""}"><summary class="btn btn-ic ${/bd-mas/.test(cl || "") ? "btn-vi" : "btn-cl"}" aria-label="Más acciones" title="Más acciones"><svg><use href="#g-pts"/></svg></summary><div class="acciones">${bs.join("")}</div></details>`;
@@ -3600,7 +3601,7 @@ function panRecepcion(d) {
   const r = d.recepcion || [], p = r.filter((x) => ["recibida", "en_revision"].includes(x.estado)), ac = r.filter((x) => x.estado === "aceptada"), un = d.unidades || [];
   const pide = p.reduce((a, x) => a + (+x.neto_acordado || +x.neto_pedido || 0), 0), pts = (d.puntos_recepcion || []).filter((x) => x.o).length || 1;
   return tabM({ sec: "recepcion", acc: bM("recibir", "g-mas", "Recibir grúa", 1) + bM("rg_invitar", "i-persona", "Invitar a un aliado"),
-    l: "Por revisar", n: pl(p.length, "grúa"), em: p.length ? (pide ? `Piden ${mxnCorto(pide)}` : "Falta el neto que piden") : "Nada por revisar",
+    l: "Por revisar", n: pl(p.length, "grúa"), em: p.length ? (pide ? `Piden ${mxnCorto(pide)}` : "Falta el neto que piden") : "Estás al corriente",
     der: `<div>${kpS("", "De la recepción a la venta")}${kpF([["Recibidas", r.length], ["Aceptadas", ac.length], ["A la venta", un.filter((u) => u.publicacion === "published" || (rcDe(u.id).en_sitio && !u.publicacion)).length], ["Vendidas", un.filter((u) => u.publicacion === "sold").length]])}</div>
       ${p.length ? `<div>${kpS("", "Avance de la revisión previa")}<div class="kp-f an">${p.slice(0, 4).map((x) => { const ok = Math.max(0, pts - (x.faltan || []).length);
         return `<button type="button" data-accion="unidad" data-id="${x.asset_id}"><span>${esc(x.nombre)}</span><i><em style="width:${Math.max(4, ok / pts * 100)}%"></em></i><b>${ok} de ${pts}</b></button>`; }).join("")}</div></div>` : ""}` });

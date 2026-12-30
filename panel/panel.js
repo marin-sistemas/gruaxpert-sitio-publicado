@@ -451,7 +451,7 @@ function vInterno(d, p) {
 }
 // Detalle de la unidad en el expediente: precio, documentos, revisión, publicación y todas sus acciones.
 function detalleUnidad(u, d) {
-  return `    <article class="tarjeta det">${datosX([["Estado", `${esc(estadoPub(u))}${["published", "reserved"].includes(u.publicacion) && u.nivel ? `, ficha ${u.nivel === "revisada" ? "revisada en sitio" : "en vitrina"}` : ""}`], ["Documentos", u.documentos_pendientes ? est(`Faltan ${u.documentos_pendientes}`, "r") : "Completos"],
+  return `    <article class="tarjeta det">${datosX([["Estado", `${esc(estadoU(u, rcDe(u.id)))}${["published", "reserved"].includes(u.publicacion) && u.nivel ? `, ficha ${u.nivel === "revisada" ? "revisada en sitio" : "en vitrina"}` : ""}`], ["Documentos", u.documentos_pendientes ? est(`Faltan ${u.documentos_pendientes}`, "r") : "Completos"],
         ["Revisión en sitio", u.inspeccion_vigente_hasta ? "Vigente al " + fecha(u.inspeccion_vigente_hasta) : u.revision ? `${fol(u.revision.folio)}, ${esc(estadoRevision(u.revision))}` : "Sin hacer"], ["Hallazgos", u.revision && u.revision.bloqueantes ? est(`${u.revision.bloqueantes} bloquean la venta`, "r") : u.hallazgos_abiertos ? pl(u.hallazgos_abiertos, "observación", "observaciones") : ""],
         ["El vendedor confirmó", u.publicacion === "published" ? (u.confirmacion ? `${u.confirmacion.estado === "disponible" ? "Sigue disponible" : "Avisó cambios"}, ${hace(u.confirmacion.fecha)}` : est("Todavía no", "a")) : ""], ["Se muestra en", u.visitas_lugar ? `${esc(u.visitas_lugar.lugar)}${u.visitas_lugar.telefono ? ", " + esc(u.visitas_lugar.telefono) : ""}` : ""],
         ["Excepción al mínimo", u.excepcion ? `${mxn(u.excepcion.minimo)}: ${esc(u.excepcion.motivo)}` : ""], ["Publicación pedida", u.solicitud ? `${esc(u.solicitud.por || "El equipo")}. ${u.solicitud.falta ? "Falta: " + esc(u.solicitud.falta) : "Todo listo"}` : ""], ["Pidió pasar a revisada", u.revisada_pedida ? `${esc(u.revisada_pedida.por || "El equipo")}${u.revisada_pedida.puedo_aprobar ? "" : "; la aprueba otra persona de Dirección"}` : ""]])}
@@ -755,7 +755,7 @@ function tarjetaRecepcion(r, puntos) {
   } else if (r.estado === "aceptada") {
     const u = ((ultimo.datos || {}).unidades || []).find((x) => x.id === r.asset_id) || {};
     if (!u.precio_lista && !sinVendedor(r)) acc.push(`<button class="btn btn-yl btn-sm" data-accion="rc_precio" data-id="${r.asset_id}">Autorizar precio</button>`);
-    if (sinVendedor(r) || r.telefono) acc.push(`<button class="btn btn-cl btn-sm" data-accion="vendedor" data-id="${r.asset_id}">${sinVendedor(r) ? "Registrar vendedor" : "Editar vendedor"}</button>`);
+    if (!sinVendedor(r) && r.telefono) acc.push(`<button class="btn btn-cl btn-sm" data-accion="vendedor" data-id="${r.asset_id}">Editar vendedor</button>`);
     if (u.puede_programar) acc.push(`<button class="btn ${u.precio_lista ? "btn-yl" : "btn-cl"} btn-sm" data-accion="programar" data-id="${r.asset_id}">Programar revisión en sitio</button>`);
     if (r.origen === "renueva") acc.push(`<button class="btn btn-cl btn-sm" data-accion="rc_historial" data-id="${r.asset_id}">${r.historial ? "Editar historial" : "Historial de trabajo"}</button>`);
     acc.push(`<button class="btn btn-cl btn-sm" data-accion="rc_fotos" data-id="${r.asset_id}">Subir fotos</button>`);
@@ -773,7 +773,7 @@ function tarjetaRecepcion(r, puntos) {
     ${datosX([["Vendedor", sinVendedor(r) ? est("Por registrar", "a") : esc(r.vendedor)], ["WhatsApp", tel2(r.telefono)], ["Empresa", esc(r.empresa || "")], ["Llegó", `${hace(r.recibida)}${r.recibio ? ", la recibió " + esc(primerNombre(r.recibio)) : ""}`], ["Origen", `${r.origen === "renueva" ? "Programa Renueva" : "Mercado abierto"}, ${esc(CANAL_RC[r.canal] || r.canal)}`], [abierta ? "" : "La aceptó", r.estado === "aceptada" && r.decidido_por && r.decidido ? `${esc(primerNombre(r.decidido_por))}, ${hace(r.decidido)}` : ""]])}
     ${pr && r.estado !== "rechazada" ? `<details class="rc-pre"><summary><span><small>${r.neto_acordado ? "Neto acordado" : "Neto que pide"}</small><b>${mxn(pr.neto)}</b></span><span><small>Mínimo</small><b>${mxn(pr.minimo)}</b></span><span class="fuerte"><small>Sugerido</small><b>${mxn(pr.sugerido)}</b></span><svg><use href="#i-chev"/></svg></summary>
       <p class="rc-nota">Sugerido con ${pr.margen_ref_pct} % de margen de referencia. El mínimo cubre ${mxn(r.costos)} de costos, ${esc(String(+r.cargo_pct))} % de ${r.origen === "renueva" ? "reserva" : "reserva y captación"} y el piso de 10 % y $150,000.</p></details>` :
-      r.estado === "rechazada" ? "" : `<p class="rc-nota">Falta el neto del vendedor; con él salen el mínimo y el precio sugerido.</p>`}
+      r.estado === "rechazada" || sinVendedor(r) ? "" : `<p class="rc-nota">Falta el neto del vendedor; con él salen el mínimo y el precio sugerido.</p>`}
     ${r.nota ? `<p class="msg">${esc(r.nota)}</p>` : ""}
     ${abierta ? `<div class="rc-prog"><div class="t"><span>Revisión previa</span><b>${ok} de ${ob.length}</b></div><div class="rc-barra${ok === ob.length ? " listo" : ""}"><i style="width:${ob.length ? Math.round(ok / ob.length * 100) : 0}%"></i></div></div>
       <div class="rc-puntos">${puntos.map(fila).join("")}</div>
@@ -1230,8 +1230,8 @@ function abrirUnidad(id) {
   const nombre = (u && u.nombre) || r.nombre, folio = (u && u.folio) || r.folio, fam = (u && u.familia) || r.familia, ciudad = (u && u.ciudad) || r.ciudad;
   const sp = siguientePaso(u, rr), et = etapaUnidad(u, rr), pub = u && u.publicacion;
   // Cada etapa se marca por lo que de verdad pasó: una grúa en vitrina puede estar a la venta sin su revisión en sitio.
-  const hechas = [true, !rr || !["recibida", "en_revision"].includes(rr.estado), !rr || rr.estado === "aceptada", !!(u && u.precio_lista),
-    !!(u && (u.inspeccion_vigente_hasta || (u.revision && u.revision.estado === "approved"))), ["published", "reserved", "sold"].includes(pub), ["reserved", "sold"].includes(pub), pub === "sold"];
+  const hechas = [true, !rr || !["recibida", "en_revision"].includes(rr.estado), !rr || rr.estado === "aceptada", !!(u && precioU(u)),
+    !!(u && (u.inspeccion_vigente_hasta || (u.revision && u.revision.estado === "approved"))), ["published", "reserved", "sold"].includes(pub) || !!(rr && rr.en_sitio), ["reserved", "sold"].includes(pub), pub === "sold"];
   const mismo = (x) => x.unidad === folio || (!x.unidad && x.nombre_unidad === nombre);
   const vis = (D.visitas || []).filter(mismo), ofs = (D.ofertas || []).filter(mismo), ops = (D.operaciones || []).filter(mismo), ns = notasDe(id);
   let h = `<div class="cajon-cab">${fam ? `${gi(fam)}` : ""}<div class="t"><h3>${esc(nombre)}</h3>
@@ -1307,7 +1307,7 @@ function alertasDe(d) {
   // Clientes
   (d.por_atender || []).forEach((a) => add("Avisos desde su panel", a.urgente, { id: a.id, ic: "i-campana", t: TIPO_AVISO[a.tipo] || "Aviso de un cliente", s: [a.quien, a.nombre_unidad].filter(Boolean).join(", "), v: hace(a.creado), ir: irK("bandeja", a.id), r: IR3("bandeja", "Atender", a.id, true) }));
   (d.bandeja || []).filter((x) => !x.atendida && !x.spam && !(regSubs.has(x.id) && !rcSubs.has(x.id))).forEach((x) => { const rg = deRegistro(x.mensaje), rec = x.tipo === "sell_crane" && !rcSubs.has(x.id), u = un.find((y) => x.unidad && String(y.folio || "").endsWith(x.unidad));
-    add("Solicitudes por contestar", ahora - new Date(x.recibida) > 4 * 36e5, { id: x.id, ic: "i-bandeja", fam: rg.fam || (u || {}).familia, t: x.nombre || "Sin nombre", s: `${{ sell_crane: "Vende", looking_for: "Busca", configuration: "Busca" }[x.tipo] || "Pregunta por"} ${sinTipo(rg.g) || (u || {}).nombre || (x.busca || {}).capacidad && `una de ${String(x.busca.capacidad).replace(/\s*t$/i, "")} t` || "una grúa"}`,
+    add("Solicitudes por contestar", ahora - new Date(x.recibida) > 4 * 36e5, { id: x.id, ic: "i-bandeja", fam: rg.fam || (u || {}).familia, t: x.nombre || "Sin nombre", s: !rg.g && !u && !(x.busca || {}).capacidad && x.mensaje ? String(x.mensaje).replace(/\s+/g, " ").slice(0, 90) : `${{ sell_crane: "Vende", looking_for: "Busca", configuration: "Busca" }[x.tipo] || "Pregunta por"} ${sinTipo(rg.g) || (u || {}).nombre || (x.busca || {}).capacidad && `una de ${String(x.busca.capacidad).replace(/\s*t$/i, "")} t` || "una grúa"}`,
       v: rg.p || (u && precioU(u) ? mxn(precioU(u)) : hace(x.recibida)), vs: rg.p || (u && precioU(u)) ? hace(x.recibida) : "", ir: irK("bandeja", x.id), r: B3("escribir", x.id, "Contestar", !rec, ` data-ctx="solicitud"`) + (rec ? B3("recibir", x.id, "Recibir grúa", true) : "") }); });
   (d.notas || []).filter((n) => n.seguimiento && !n.hecho && n.seguimiento <= hoy).forEach((n) => add("Seguimientos", n.seguimiento < hoy, { id: n.id, ic: "i-reloj", t: n.texto.length > 90 ? n.texto.slice(0, 90) + "…" : n.texto, s: nombreEntidad(n),
     v: n.seguimiento < hoy ? "Era el " + fecha(n.seguimiento) : "Hoy", vs: n.responsable || n.firma || "", ir: irEnt(n), r: B3("seg_hecho", n.id, "Hecho", true) }));
@@ -3079,7 +3079,7 @@ async function waCargar() {
 function waPintar() {
   const c = document.getElementById("wa3"); if (!c) return;
   const d = datosP(), P = personas(d), on = ESTADO_FN["gx-whatsapp"];
-  if (on == null) { estadoFn("gx-whatsapp").then(waPintar); c.innerHTML = `<div class="ia-carga"><i></i><i></i><i></i></div>`; return; }
+  if (on == null) estadoFn("gx-whatsapp").then(waPintar); // el directorio no espera a saber si el número está conectado
   const hs = WA3.hilos || [];
   if (!on && !hs.length) {
     const q = c.querySelector("[data-wdbusca]"), v = q && q.value; c.innerHTML = directorioWa(d, on); activarAcciones();
@@ -3336,7 +3336,7 @@ const secCuentas = () => `<div class="ctas">${HERRAMIENTAS.map(([t, fs]) => `<di
 // ---- Contactos: todos los que han escrito, con su ficha y su chat
 function directorioWa(d, on) {
   const P = Object.values(personas(d)).map((p) => { const fs = p.sol.map((x) => x.recibida).concat(p.vis.map((v) => v.creado)).filter(Boolean).sort(), u = p.vis.map((v) => v.nombre_unidad).filter(Boolean)[0], s = p.sol.slice().sort((a, b) => a.recibida < b.recibida ? 1 : -1)[0], rg = s ? deRegistro(s.mensaje) : {}, ux = uDe(d, { nombre_unidad: u });
-    return { tel: p.tel, n: [...p.nombres][0] || tel2(p.tel), u: u || sinTipo(rg.g) || (s ? TIPO[s.tipo] : "—"), fam: ux.familia || rg.fam, f: fs[fs.length - 1], q: p.sol.length + p.vis.length, pend: p.sol.some((x) => !x.atendida), g: p.op.length ? "co" : p.of.length || p.vis.length ? "in" : s && s.tipo === "sell_crane" ? "ve" : "es", of: p.of.length }; }).sort((a, b) => a.f < b.f ? 1 : -1);
+    return { tel: p.tel, n: [...p.nombres][0] || tel2(p.tel), u: u || sinTipo(rg.g) || (s ? (s.tipo === "sell_crane" && s.mensaje ? String(s.mensaje).replace(/\s+/g, " ").slice(0, 70) : TIPO[s.tipo]) : "—"), fam: ux.familia || rg.fam, f: fs[fs.length - 1], q: p.sol.length + p.vis.length, pend: p.sol.some((x) => !x.atendida), g: p.op.length ? "co" : p.of.length || p.vis.length ? "in" : s && s.tipo === "sell_crane" ? "ve" : "es", of: p.of.length }; }).sort((a, b) => a.f < b.f ? 1 : -1);
   const GR = [["co", "Compraron o apartaron"], ["in", "Interesados en una grúa"], ["ve", "Quieren vender"], ["es", "Sólo han escrito"]], fl = vista.coF && P.some((p) => p.g === vista.coF) ? vista.coF : "*", np = P.filter((p) => p.pend).length;
   return `${tabM({ id: "wa", l: "Contactos", n: P.length, em: np ? `${np} sin contestar` : "Todos contestados", acc: bM("contacto", "g-mas", "Registrar", 1) + bM("ia_responder", "i-chispa", "Contestar con IA", 0, "x") + bM("pegar", "i-wa", "Pegar un chat", 0, "x"),
       fil: GR.filter(([k]) => P.some((p) => p.g === k)).length > 1 ? filT("Todos", P.length, fl === "*", 'data-cof="*"') + GR.map(([k, t]) => [k, t, P.filter((p) => p.g === k).length]).filter((x) => x[2]).map(([k, t, q]) => filT(t, q, fl === k, `data-cof="${k}"`)).join("") : "", vis: P.length > 4 ? `<label class="busq"><svg><use href="#i-lupa"/></svg><input type="search" data-wdbusca placeholder="Nombre, teléfono o grúa" aria-label="Buscar en contactos"></label>` : "" })}
@@ -4918,7 +4918,7 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
     const pm = puestoMx(r), orig = r.moneda === "USD" && r.precio_original ? `US$${miles(r.precio_original)}` : G.mxn(+r.precio);
     const nombre = nombreRef(r);
     return renglon({ k: r.id, off: r.vigente === false, g: gi(r.familia), t: esc(nombre), s: lin([r.marca && !nombre.includes(r.marca) ? esc(r.marca) : "", r.modelo && !nombre.includes(r.modelo) ? esc(r.modelo) : "", r.anio && !nombre.includes(String(r.anio)) ? r.anio : "", r.capacidad_t ? r.capacidad_t + " t" : "", r.horometro ? miles(r.horometro) + " h" : ""]),
-      c: [cel("", r.origen === "ext" ? esc(r.pais || "Extranjero") : "México", esc(r.ciudad || "")), cel("", esc(r.fuente || "—"), r.vigente === false ? "ya no está publicada" : r.revisado_en ? "revisada " + hace(r.revisado_en) : "vista el " + fecha(r.fecha), "c-l"), cel("", esc(orig), r.tipo === "nueva" ? "nueva" : esSubasta(r) ? "sale en" : "piden", "c-l"), cel("", pm ? G.mxn(Math.round(pm.v / 1000) * 1000) : G.mxn(+r.precio), r.moneda === "USD" && !pm ? "en pesos" : "", "c-p")],
+      c: [cel("", r.origen === "ext" ? esc(r.pais || "Extranjero") : "México", esc(r.ciudad || "")), cel("", esc(r.fuente || "—"), r.vigente === false ? "ya no está publicada" : r.revisado_en ? "revisada " + hace(r.revisado_en) : "vista el " + fecha(r.fecha), "c-l"), cel("", pm ? esc(orig) : "En pesos", r.tipo === "nueva" ? "de nueva" : esSubasta(r) ? "sale en" : "piden", "c-l"), cel("", pm ? G.mxn(Math.round(pm.v / 1000) * 1000) : G.mxn(+r.precio), r.moneda === "USD" && !pm ? "en pesos" : "", "c-p")],
       acc: `${r.liga ? `<a class="btn btn-cl btn-sm" href="${esc(r.liga)}" target="_blank" rel="noopener">Ver el anuncio</a>` : ""}<button class="btn btn-cl btn-sm" data-accion="mk_baja" data-id="${r.id}" data-v="${r.vigente === false ? "1" : "0"}">${r.vigente === false ? "Sigue a la venta" : "Ya no está"}</button><button class="btn btn-cl btn-sm" data-accion="ref_quitar" data-id="${r.id}">Quitar</button>`,
       x: `${r.notas && !/^\s*subasta\s*\.?\s*$/i.test(r.notas) ? `<p class="tx">${esc(r.notas)}</p>` : ""}<div class="datos">${chipsRef(r)}</div>` });
   }
@@ -4927,7 +4927,7 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
     const T = (d.referencias || []).filter((r) => r.familia), A = T.filter((r) => r.tipo !== "nueva" && !esRepetida(r)), N = T.filter((r) => r.tipo === "nueva");
     const vig = A.filter((r) => r.vigente !== false), mx = vig.filter((r) => r.origen !== "ext").length, ext = vig.length - mx;
     const aj = d.ajustes || {}, im = IMP(), cola = d.mercado_cola || {}, F = d.mercado_fuentes || [];
-    const semana = A.filter((r) => diasDesde(r.created_at || r.fecha) <= 7).length, solas = A.filter((r) => r.capturado_por === "barrido").length;
+    const solas = A.filter((r) => r.capturado_por === "barrido").length;
     const cuenta = (k) => (MK.ver === "nuevas" ? N : A).filter((r) => k === "todas" || r.familia === k).length;
     const filtros = [["todas", "Todas"], ...FAM_OPC].map(([k, t]) => [k, t, cuenta(k)]).filter(([k, , n]) => k === "todas" || n);
     if (!filtros.some(([k]) => k === MK.f)) MK.f = "todas";
@@ -4940,8 +4940,8 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
     }).join("");
     const fuente = (f) => `<li><b>${esc(f.nombre)}</b><span>${f.ultima_lectura ? "Leída " + esc(hace(f.ultima_lectura)) : "Aún no se lee"}${f.ultimo_estado ? " · " + esc(f.ultimo_estado) : ""}</span><em>${f.nuevos_total || 0} ${f.nuevos_total === 1 ? "anuncio" : "anuncios"}</em></li>`;
     return `<section class="sec${oc}" data-panel="mercado">
-      ${tabM({ id: "mercado", acc: bM("mk_agregar", "g-mas", "Agregar", 1) + bM("mk_vuelta", "i-lupa", "Buscar ahora"), l: "Anuncios vigentes", n: vig.length, em: `${mx} de México y ${ext} de fuera${semana ? `; ${semana} de esta semana` : ""}`,
-        t: [{ l: "Traerla a México", n: `${Math.round((im.arancel + im.dta + im.agente) * 10) / 10} %`, s: `Arancel ${im.arancel} %, DTA ${im.dta} % y agente ${im.agente} %, más el flete` }, { l: "Tipo de cambio", n: (+aj.tipo_cambio || 0).toFixed(2), s: esc(String(aj.tipo_cambio_fecha || "").replace(/^(\d{4})-(\d{2})-(\d{2})/, "$3/$2/$1")) }, { l: "Por leer", n: solas, s: cola.pendientes ? `${cola.pendientes} por leer, una cada 10 minutos` : "Al día" }],
+      ${tabM({ id: "mercado", acc: bM("mk_agregar", "g-mas", "Agregar", 1) + bM("mk_vuelta", "i-lupa", "Buscar ahora"), l: "Anuncios vigentes", n: vig.length, em: `${mx} de México y ${ext} de fuera`,
+        t: [{ l: "Importarla", n: `${Math.round((im.arancel + im.dta + im.agente) * 10) / 10} %`, s: `Arancel ${im.arancel} %, DTA ${im.dta} % y agente ${im.agente} %, más el flete` }, { l: "Dólar", n: (+aj.tipo_cambio || 0).toFixed(2), s: esc(String(aj.tipo_cambio_fecha || "").replace(/^(\d{4})-(\d{2})-(\d{2})/, "$3/$2/$1")) }, { l: "Por leer", n: solas, s: cola.pendientes ? `${cola.pendientes} por leer, una cada 10 minutos` : "Al día" }],
         fil: filT("Usadas a la venta", A.length, MK.ver === "anuncios", 'data-mk-v="anuncios"') + filT("Precio de nueva", N.length, MK.ver === "nuevas", 'data-mk-v="nuevas"') + (filtros.length > 2 ? `<i class="fl-s"></i>` + filtros.map(([k, t, n]) => filT(t, n, MK.f === k, `data-mk-f="${k}"`)).join("") : ""),
         der: porTipo ? `<div class="ancho">${kpS("", "Precio por tonelada, puesta en México")}<div class="mk-tipos">${porTipo}</div></div>` : "" })}
       ${lista.length ? `<div class="tabla l-mer">${cabC(["Grúa", "Dónde", "-Anuncio", "-Precio", ">Puesta en México"])}${((gs) => gs.map(([k, t, xs]) => (gs.length > 1 ? `<h3 class="gr">${t}<span>${lista.filter((r) => r.familia === k).length}</span></h3>` : "") + xs.map(filaMk).join("")).join(""))(FAM_OPC.map(([k, t]) => [k, t, lista.slice(0, MK.n).filter((r) => r.familia === k)]).filter((x) => x[2].length))}${lista.length > MK.n ? `<button type="button" class="ver-t" data-mk-mas="1">Ver ${Math.min(30, lista.length - MK.n)} más de ${lista.length - MK.n}<svg><use href="#i-chev"/></svg></button>` : ""}</div>`

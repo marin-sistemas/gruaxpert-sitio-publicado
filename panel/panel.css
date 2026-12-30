@@ -1272,3 +1272,71 @@ body.app-interno .graf .col i.cero{display:none}
   body.app-interno .barra-inf button[aria-current="true"]{min-width:0;padding:0 12px;gap:6px;white-space:nowrap}}
 @media(max-width:380px){body.app-interno .barra-inf{gap:4px}body.app-interno .barra-inf button{width:46px;height:46px}
   body.app-interno .barra-inf button[aria-current="true"]{padding:0 10px;font-size:13px}}
+/* GX_APP · App GrúaXpert (30 dic 2026) */
+#arranque{position:fixed;inset:0;z-index:200;display:grid;place-content:center;justify-items:center;gap:26px;background:#04356D;transition:opacity .25s}
+#arranque.ya{opacity:0;pointer-events:none}
+#arranque img{width:180px;height:auto}
+#arranque i{width:120px;height:4px;border-radius:2px;overflow:hidden;background:rgba(255,255,255,.16)}
+#arranque i::after{content:"";display:block;width:44%;height:100%;border-radius:2px;background:var(--amarillo);animation:arranca 1.1s var(--suave) infinite alternate}
+#arranque i[hidden]{display:none}
+#arranque p{color:rgba(255,255,255,.82);font-size:15px;text-align:center}
+#arranque button{display:block;margin:12px auto 0;border:0;border-radius:14px;padding:11px 18px;background:var(--amarillo);color:var(--tinta);font:700 15px 'PJS',sans-serif}
+@keyframes arranca{from{transform:translateX(-30%)}to{transform:translateX(160%)}}
+/* En la app: lugar para la barra del sistema, sin selección ni rebote raro */
+.en-app body{-webkit-touch-callout:none;overscroll-behavior-y:none}
+.en-app .barra{margin-top:env(safe-area-inset-top)}
+.en-app .riel,.en-app .barra-inf,.en-app .subt,.en-app .barra{-webkit-user-select:none;user-select:none}
+/* Sin señal y versión nueva */
+#sin-senal,#version-nueva{position:fixed;left:50%;transform:translateX(-50%);z-index:48;display:flex;align-items:center;gap:10px;width:max-content;max-width:calc(100vw - 24px);padding:11px 16px;border-radius:14px;background:#0C1626;color:#fff;font-size:14px;line-height:1.35;box-shadow:var(--s-2)}
+#sin-senal{top:max(12px,env(safe-area-inset-top))}
+@media (max-width:899px){body.sin-senal{padding-top:52px}}
+#sin-senal b{color:var(--amarillo);white-space:nowrap}
+#version-nueva{bottom:max(24px,env(safe-area-inset-bottom));padding:10px 10px 10px 16px;gap:16px}
+@media (max-width:899px){#version-nueva{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 82px)}}
+.jalar{position:fixed;top:env(safe-area-inset-top);left:50%;z-index:35;display:grid;place-items:center;width:42px;height:42px;margin-top:-50px;border-radius:50%;background:#fff;color:var(--azul);box-shadow:var(--s-2);opacity:0}
+.jalar svg{width:20px;height:20px}
+.jalar.gira svg{animation:gira .7s linear infinite}
+@keyframes gira{to{transform:rotate(360deg)}}
+/* Invitación en Hoy */
+.tira-app{display:flex;align-items:center;gap:14px;margin:0 0 16px;padding:12px 12px 12px 14px;border-radius:20px;background:#fff;box-shadow:var(--s-1)}
+.tira-app img{flex:none;width:44px;height:44px;border-radius:12px}
+.tira-app .t{flex:1;min-width:0}
+.tira-app .t b{display:block;font-size:15px;line-height:1.3}
+.tira-app .t small{display:block;margin-top:1px;font-size:13px;line-height:1.35;color:var(--tinta-3)}
+.tira-app .btn{flex:none}
+.tira-x{flex:none;display:grid;place-items:center;width:36px;height:36px;margin-left:-6px;border:0;border-radius:12px;background:none;color:var(--tinta-3)}
+.tira-x:hover{background:var(--lienzo)}
+.tira-x svg{width:18px;height:18px}
+@media (max-width:480px){.tira-app{gap:12px;padding:12px 8px 12px 12px}.tira-app .t small{display:none}}
+/* Sección App */
+.ga-hero{display:flex;align-items:center;gap:22px;padding:26px;border-radius:28px;color:#fff;background:linear-gradient(155deg,#0A4A90 0%,#04356D 52%,#022650 100%);box-shadow:0 22px 44px -28px rgba(2,38,77,.8)}
+.ga-hero img{flex:none;width:84px;height:84px;border-radius:21px;box-shadow:0 0 0 1px rgba(255,255,255,.18),0 16px 30px -14px rgba(0,0,0,.6)}
+.ga-ht{min-width:0}
+.ga-hero h2{color:#fff;font-size:clamp(21px,2.1vw,26px);line-height:1.15;letter-spacing:-.02em;text-wrap:balance}
+.ga-hero p{margin-top:7px;font-size:14.5px;line-height:1.5;color:rgba(255,255,255,.8)}
+.ga-hero .btn{margin-top:16px}
+.ga-qr{display:flex;align-items:center;gap:22px}
+.ga-q{flex:none;width:128px;padding:12px;border-radius:18px;background:var(--lienzo)}
+.ga-q svg{display:block;width:100%;height:auto}
+.ga-sub .t b{font-weight:600}
+.ga-eq .sub3{margin-bottom:8px}
+.ga-eq .fila3{flex-wrap:nowrap}.ga-eq .fila3 .r{flex:none;width:auto;margin:0;padding:0}
+@media (max-width:560px){.ga-hero{flex-direction:column;align-items:flex-start;gap:16px;padding:22px 20px}.ga-hero img{width:64px;height:64px;border-radius:16px}}
+.guia-app{text-align:center}
+.guia-app .ga-dib{display:grid;place-items:center;height:168px;margin-bottom:18px;border-radius:20px;background:var(--lienzo)}
+.guia-app .ga-dib svg{width:200px;height:160px}
+.guia-app .ga-dib img{border-radius:23px;box-shadow:var(--s-2)}
+.ga-dib .l{fill:#fff;stroke:#B9C6DA;stroke-width:5}
+.ga-dib path.l{fill:none}
+.ga-dib .a{fill:none;stroke:var(--azul);stroke-width:8;stroke-linecap:round;stroke-linejoin:round}
+.ga-dib rect.a{stroke-width:5}.ga-dib rect.a+path.a{stroke-width:4}
+.ga-dib .f{fill:var(--azul)}
+.ga-n{font-size:13px;font-weight:700;color:var(--tinta-3)}
+.guia-app h3{margin-top:4px;text-wrap:balance}
+.guia-app .nota{max-width:38ch;margin-inline:auto;text-wrap:balance}
+@media (prefers-reduced-motion:reduce){#arranque i::after,.jalar.gira svg{animation:none}}
+/* Ventana angosta de la app en la computadora: nada se encima ni se sale */
+@media (min-width:761px) and (max-width:1019px){.rejilla.r2.rg-lista{grid-template-columns:1fr}}
+.aj-f{flex-wrap:wrap}.aj-f .t{flex:1 1 190px}
+.aj-f .v{min-width:0;white-space:normal;text-align:right;overflow-wrap:anywhere}
+body.app-interno .btn-yl svg:has(use[href="#i-chispa"]){--icd:var(--azul)}

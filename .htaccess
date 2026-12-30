@@ -53,6 +53,10 @@ ErrorDocument 404 /404.html
   <FilesMatch "\.(html|xml|txt|json)$">
     Header set Cache-Control "no-cache"
   </FilesMatch>
+  # El proceso de fondo de las apps (panel e inspeccion) y su manifiesto siempre se piden de nuevo
+  <FilesMatch "(^sw\.js|\.webmanifest)$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
 
   # Imágenes de los anuncios (assets/anuncios): el panel de Google Ads las
   # baja desde ads.google.com, por eso se pueden leer desde otro origen.

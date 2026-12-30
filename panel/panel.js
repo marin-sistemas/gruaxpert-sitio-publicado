@@ -44,30 +44,51 @@ $("#ayuda-wa").href = `https://wa.me/${WA}?text=${encodeURIComponent("Hola, nece
 // ---- Sesión --------------------------------------------------------
 let sesion = null;
 try { sesion = JSON.parse(localStorage.getItem(SESION) || "null"); } catch (e) { sesion = null; }
-const guardar = (s) => { sesion = s; try { s ? localStorage.setItem(SESION, JSON.stringify(s)) : localStorage.removeItem(SESION); } catch (e) {} };
+const guardar = (s) => { sesion = s; try { s ? localStorage.setItem(SESION, JSON.stringify(s)) : localStorage.removeItem(SESION); } catch (e) {} if (!s) copiaBorrar(); };
 
+// Toda llamada al servidor pasa por aquí: si no hay red se dice claro y se enseña «Sin señal».
+async function pedir(url, o) {
+  let r;
+  try { r = await fetch(url, o); }
+  catch (e) { marcaSenal(false); const x = new Error("Sin señal: no se guardó nada. Vuelve a intentarlo cuando tengas internet."); x.red = true; throw x; }
+  if (APP.sinSenal) marcaSenal(true);
+  return r;
+}
 async function auth(grant, body) {
-  const r = await fetch(`${SB}/auth/v1/token?grant_type=${grant}`, {
+  const r = await pedir(`${SB}/auth/v1/token?grant_type=${grant}`, {
     method: "POST", headers: { apikey: PUB, "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error_code === "invalid_credentials" || j.error === "invalid_grant"
+  if (!r.ok) { const e = new Error(j.error_code === "invalid_credentials" || j.error === "invalid_grant"
     ? "Correo o contraseña incorrectos." : (j.msg || j.error_description || "No pudimos entrar. Intenta de nuevo."));
+    e.fatal = r.status >= 400 && r.status < 500 && r.status !== 429; throw e; }
   return { access: j.access_token, refresh: j.refresh_token, vence: Date.now() + (j.expires_in - 60) * 1000 };
 }
 async function token() {
   if (!sesion) throw new Error("sin sesión");
-  if (Date.now() > sesion.vence) guardar(await auth("refresh_token", { refresh_token: sesion.refresh }));
-  return sesion.access;
+  if (Date.now() <= sesion.vence) return sesion.access;
+  // 30 dic 2026: con la app y una pestaña abiertas a la vez, las dos renovaban con la misma
+  // llave y Supabase cerraba la sesión en ambas. Ahora renueva una y la otra toma la nueva.
+  const renovar = async () => {
+    let g = null; try { g = JSON.parse(localStorage.getItem(SESION) || "null"); } catch (e) { g = null; }
+    if (g) sesion = g;
+    if (!sesion) throw new Error("Tu sesión terminó. Vuelve a entrar.");
+    if (Date.now() <= sesion.vence) return sesion.access;
+    try { guardar(await auth("refresh_token", { refresh_token: sesion.refresh })); }
+    catch (e) { if (e.fatal) { guardar(null); throw new Error("Tu sesión terminó. Vuelve a entrar."); } throw e; }
+    return sesion.access;
+  };
+  return navigator.locks ? navigator.locks.request("gx_sesion", renovar) : renovar();
 }
 async function comando(command, args, llave) {
   if (demo && !esSitio && window.GX_DEMO) return demoComando(command, args);
-  const r = await fetch(`${SB}/functions/v1/gx-command`, {
+  const r = await pedir(`${SB}/functions/v1/gx-command`, {
     method: "POST",
     headers: { Authorization: "Bearer " + await token(), "Content-Type": "application/json" },
     body: JSON.stringify(llave ? { command, args: args || {}, idempotency_key: llave } : { command, args: args || {} }) });
   const j = await r.json().catch(() => ({}));
   if (r.status === 401) { guardar(null); throw new Error("Tu sesión terminó. Vuelve a entrar."); }
   if (!r.ok) throw new Error(j.error || "No pudimos cargar tu panel.");
+  if (command === "mi_panel" && j.result && j.result.perfil === "interno") copiaGuardar(j.result);
   return j.result;
 }
 
@@ -93,6 +114,8 @@ function mostrarEntrada(msg) {
 async function cargar() {
   if (demo && !esSitio && window.GX_DEMO && window.GX_DEMO[demo]) { ultimo = window.GX_DEMO[demo]; return pintar(ultimo); }
   if (!sesion) return mostrarEntrada();
+  // Abre con lo último que se cargó en este equipo y se pone al día solo.
+  if (!ultimo) { const g = await copiaLeer(); if (g && g.p && g.p.perfil === "interno" && sesion && !ultimo) { APP.hora = g.t; ultimo = g.p; pintar(ultimo); } }
   // 28 dic 2026: tras una acción (marcar un punto, guardar una nota) la página
   // se quedaba en «Cargando…» y volvía hasta arriba. Si ya hay panel pintado
   // se conserva mientras llega el nuevo, y si sigue en la misma pestaña se
@@ -100,11 +123,19 @@ async function cargar() {
   const pintada = ultimo && !$("#panel").classList.contains("oculto") ? vistaPintada : null, y = window.scrollY;
   if (!pintada) $("#contenido").innerHTML = `<div class="vacio" style="margin-top:20px">Cargando tu panel…</div>`;
   $("#entrada").classList.add("oculto"); $("#panel").classList.remove("oculto");
-  try { ultimo = await comando("mi_panel");
+  try { const nuevo = await comando("mi_panel");
+    if (pintada && ocupado() && !vista.expediente && !vista.revision && !document.querySelector(".cajon-fondo")) { ultimo = nuevo; return; }
+    ultimo = nuevo;
     if (vista.expediente) await abrirExpediente(vista.expediente);
     else if (vista.revision) await abrirRevision(vista.revision);
     else { pintar(ultimo); if (pintada && pintada === vistaPintada) window.scrollTo(0, y); } }
-  catch (err) { if (!sesion) mostrarEntrada(err.message); else $("#contenido").innerHTML = `<div class="vacio" style="margin-top:20px">${esc(err.message)}</div>`; }
+  catch (err) {
+    if (!sesion) return mostrarEntrada(err.message);
+    if (pintada && ultimo) { if (!err.red) avisar(err.message); return; }
+    quitaArranque();
+    $("#contenido").innerHTML = `<div class="vacio" style="margin-top:20px">${esc(err.red ? "No hay señal y todavía no hay nada guardado en este equipo." : err.message)}<br><button type="button" class="btn btn-yl btn-sm" id="reintentar" style="margin-top:14px">Volver a intentar</button></div>`;
+    $("#reintentar").addEventListener("click", cargar);
+  }
 }
 $("#form-entrar").addEventListener("submit", async (ev) => {
   ev.preventDefault();
@@ -113,7 +144,7 @@ $("#form-entrar").addEventListener("submit", async (ev) => {
   catch (err) { mostrarEntrada(err.message); }
   finally { b.disabled = false; b.textContent = "Entrar"; }
 });
-$("#btn-salir").addEventListener("click", () => { guardar(null); if (demo) location.search = ""; else mostrarEntrada(); });
+$("#btn-salir").addEventListener("click", async () => { if (demo) { location.search = ""; return; } await salir(); mostrarEntrada(); });
 $("#btn-recargar").addEventListener("click", cargar);
 
 // ---- Pintado común -------------------------------------------------
@@ -2129,7 +2160,7 @@ function seccionAjustes(d, oc) {
       ${reg("Cuentas y apps", "Métricas, Google Ads, Search Console, base de datos, hospedaje, correos y GitHub.", `<button class="btn btn-cl btn-sm" data-tab="herramientas">Ver</button>`)}
       ${reg("Meta del mes", "Grúas vendidas y ganancia; se ve en Hoy.", `<button class="btn btn-cl btn-sm" data-accion="metas" data-id="x">${+aj.meta_ventas || +aj.meta_ganancia ? "Cambiar" : "Poner"}</button>`)}
       ${reg("Exportar a Excel", "Para la contadora o para revisar fuera del panel.", ["inventario", "interesados", "operaciones", "solicitudes"].map((q) => `<button class="btn btn-cl btn-sm" data-accion="exportar" data-id="${q}">${mayus(q)}</button>`).join(" "))}
-      ${reg("Panel en el teléfono", "Ábrelo en el navegador del teléfono y elige «Agregar a pantalla de inicio»: queda como app con el ícono de GrúaXpert.", "")}</div>
+      ${reg("App y avisos", "Instálala en tu teléfono y en tu computadora, y elige qué te avisa en cada uno.", `<button class="btn btn-cl btn-sm" data-tab="app">Abrir</button>`)}</div>
     <div class="caja act3"><div class="caja-cab"><div><h3>Actividad reciente</h3><p class="sub3">Lo último que se hizo en el panel con esta cuenta.</p></div></div>
       ${act.length ? `<div class="lista3">${act.map((a) => fila3({ ic: "i-reloj", t: COMANDO[a.comando] || ("Hizo: " + a.comando.replace(/_/g, " ")), s: `${a.quien || "Equipo"} · ${hace(a.fecha)}`, r: "" })).join("")}</div>`
         : `<div class="al-dia"><b>Sin actividad</b>Cada cambio que se haga aparece aquí.</div>`}</div></div></div></section>`;
@@ -3067,6 +3098,9 @@ function exportar(que) {
       .concat((d.bandeja || []).filter((x) => !x.spam).map((x) => [x.nombre, x.telefono, TIPO[x.tipo] || x.tipo, x.mensaje, fecha(x.recibida, true), x.atendida ? "Sí" : "No"]))],
   };
   const [nombre, filas] = T[que], b = new Blob([csv(filas)], { type: "text/csv;charset=utf-8" }), a = document.createElement("a");
+  // En la app del teléfono no hay carpeta de descargas a la vista: se comparte (Archivos, correo, WhatsApp).
+  if (APP.movil && APP.dentro() && navigator.canShare) { const f = new File([b], `gruaxpert-${nombre}-${hoyLocal()}.csv`, { type: "text/csv" });
+    if (navigator.canShare({ files: [f] })) return void navigator.share({ files: [f], title: "GrúaXpert · " + nombre }).catch(() => {}); }
   a.href = URL.createObjectURL(b); a.download = `gruaxpert-${nombre}-${hoyLocal()}.csv`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   avisar(`Listo: ${filas.length - 1} renglones. Se abre en Excel.`);
 }
@@ -3114,7 +3148,7 @@ const diasDesdeF = (f) => f ? (Date.now() - new Date(f)) / 864e5 : 999;
 const demoP = () => demo && !esSitio && window.GX_DEMO;
 async function llamarFn(nombre, body) {
   if (demoP()) return demoFn(nombre, body || {});
-  const r = await fetch(`${SB}/functions/v1/${nombre}`, { method: "POST",
+  const r = await pedir(`${SB}/functions/v1/${nombre}`, { method: "POST",
     headers: { Authorization: "Bearer " + await token(), "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
   const j = await r.json().catch(() => ({}));
   if (r.status === 401) { guardar(null); throw new Error("Tu sesión terminó. Vuelve a entrar."); }
@@ -5194,6 +5228,297 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
   window.GXRadar = { calcular, netoQueCabe, etiquetaDe, puestoMx, nuevaDe };
 })();
 // GX_REG_FIN
+
+// GX_APP_INICIO · App GrúaXpert (30 dic 2026) ==============================
+// El panel se instala como app en iPhone, Android, Mac y Windows: abre al
+// instante con lo último que se cargó, se puede mirar sin señal, avisa cuando
+// llega algo y conserva la sesión aunque haya varias ventanas abiertas.
+const APP = (() => {
+  const ua = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const ipad = ios && !/iPhone|iPod/.test(ua), android = /Android/.test(ua), mac = !ios && /Macintosh/.test(ua), win = /Windows/.test(ua);
+  const safari = /^((?!chrome|chromium|android|crios|fxios|edg).)*safari/i.test(ua), firefox = /Firefox\//.test(ua);
+  const dentro = () => matchMedia("(display-mode: standalone)").matches || matchMedia("(display-mode: minimal-ui)").matches || navigator.standalone === true;
+  const que = ipad ? "iPad" : ios ? "iPhone" : android ? "teléfono" : mac ? "Mac" : win ? "PC" : "computadora";
+  const este = ipad || ios || android ? "este " + que : "esta " + que;
+  return { ios, ipad, android, mac, win, safari, firefox, movil: ios || android, dentro, que, este, instalar: null, reg: null, push: null, version: false };
+})();
+const lsLee = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const lsPon = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) { /* sin lugar */ } };
+if (APP.dentro()) document.documentElement.classList.add("en-app");
+
+// ---- Copia de lo último que se cargó (sólo en este equipo; se borra al salir) ----
+const COPIA = "gx-app-datos";
+async function copiaLeer() { try { const r = await (await caches.open(COPIA)).match("/panel/ultimo"); return r ? await r.json() : null; } catch (e) { return null; } }
+async function copiaGuardar(p) { try { APP.hora = Date.now(); await (await caches.open(COPIA)).put("/panel/ultimo", new Response(JSON.stringify({ t: APP.hora, p }), { headers: { "Content-Type": "application/json" } })); } catch (e) { /* sin lugar o sin caché */ } }
+async function copiaBorrar() { try { await caches.delete(COPIA); await caches.delete("gx-app-estado"); if (navigator.clearAppBadge) await navigator.clearAppBadge(); } catch (e) { /* nada que borrar */ } }
+
+// ---- Arranque ----
+function quitaArranque() { const a = document.getElementById("arranque"); if (!a) return; a.classList.add("ya"); setTimeout(() => a.remove(), 260); }
+
+// ---- Señal ----
+function marcaSenal(hay) {
+  const antes = APP.sinSenal; APP.sinSenal = !hay;
+  let b = document.getElementById("sin-senal");
+  if (hay) { if (b) b.remove(); document.body.classList.remove("sin-senal"); if (antes) { refrescoSilencioso(); avisar("Ya hay señal."); } return; }
+  if (!sesion) return;
+  if (!b) { b = document.createElement("div"); b.id = "sin-senal"; b.setAttribute("role", "status"); document.body.appendChild(b); }
+  const h = APP.hora ? new Date(APP.hora) : null, hoyEs = h && h.toDateString() === new Date().toDateString();
+  b.innerHTML = `<b>Sin señal</b><span>${h ? `Ves lo que se cargó ${hoyEs ? "a las " + h.toLocaleTimeString("es-MX", { hour: "numeric", minute: "2-digit" }) : "el " + fecha(h.toISOString(), true)}.`.replace("..", ".") : "Vuelve a intentar en un momento."}</span>`;
+  document.body.classList.add("sin-senal");
+}
+addEventListener("offline", () => marcaSenal(false));
+addEventListener("online", () => { if (APP.sinSenal) marcaSenal(true); });
+
+// ---- Ir a una sección desde un aviso, un acceso directo o una liga ----
+const ACC_LIGA = { recibir: "recibir", contacto: "contacto", busqueda: "busqueda", cotizar: "cotizar", calculadora: "calculadora" };
+const leerLiga = (h) => { const m = /^#([a-z_]+)(?:\/([\w-]{1,60}))?$/.exec(h || ""); return m && (SECCIONES[m[1]] || (m[1] === "accion" && ACC_LIGA[m[2]])) ? { k: m[1], id: m[2] } : null; };
+function cierraCapas() { let f, n = 0; while ((f = capaDeArriba()) && n++ < 8) cierraCapa(f); }
+const capaDeArriba = () => [...document.querySelectorAll(".hoja-fondo,.doc-fondo,.ce-fondo,.rg-fondo,.cajon-fondo")].pop() || null;
+function cierraCapa(f) {
+  if (f.classList.contains("cajon-fondo")) return cerrarUnidad();
+  const b = [...f.querySelectorAll("[data-cerrar],[data-x],[aria-label^='Cerrar']")].find((x) => x.offsetParent || x.getClientRects().length);
+  if (b) b.click(); if (f.isConnected && !f.classList.contains("ce-fondo")) f.remove();
+}
+function irLiga(h) {
+  const x = leerLiga(h); if (!x || !ultimo || ultimo.perfil !== "interno") return;
+  if (x.k === "accion") { const f = ACCIONES[ACC_LIGA[x.id]]; if (f && !capaDeArriba()) f(""); return; }
+  // Lo que se está escribiendo no se cierra: se avisa y ya.
+  const f = capaDeArriba(); if (f && !f.classList.contains("cajon-fondo") && f.querySelector("form,textarea,input")) { avisar("Hay algo nuevo en " + SECCIONES[x.k].t + "."); return; }
+  cierraCapas(); irA(x.k); if (x.k === "unidades" && x.id) abrirUnidad(x.id);
+}
+addEventListener("hashchange", () => { const h = location.hash; if (leerLiga(h)) { history.replaceState({ gx: vista.pestana }, "", location.pathname); irLiga(h); } });
+if ("launchQueue" in window) launchQueue.setConsumer((l) => { if (l.targetURL && ultimo) irLiga(new URL(l.targetURL).hash); });
+
+// ---- El botón «atrás» del teléfono cierra lo abierto o regresa de sección ----
+let sinHist = false, histLista = false;
+const irA0 = irA;
+irA = function (k, key) {
+  const antes = vista.pestana; irA0(k, key);
+  if (histLista && !sinHist && vista.pestana !== antes) history.pushState({ gx: vista.pestana }, "", location.pathname);
+};
+addEventListener("popstate", (e) => {
+  if (location.hash || !histLista || !ultimo || ultimo.perfil !== "interno") return;
+  const otra = (k) => history.pushState({ gx: k }, "", location.pathname), f = capaDeArriba();
+  if (f) { otra(vista.pestana); cierraCapa(f); return; }
+  if (vista.expediente || vista.revision) { otra(vista.pestana); const v = document.getElementById("volver"); if (v) v.click(); return; }
+  const k = e.state && e.state.gx;
+  if (k && SECCIONES[k]) { sinHist = true; try { irA(k); } finally { sinHist = false; } return; }
+  if (vista.pestana !== "hoy") { otra("hoy"); sinHist = true; try { irA("hoy"); } finally { sinHist = false; } return; }
+  history.back();
+});
+
+// ---- Jalar hacia abajo para actualizar (en la app del iPhone no hay otro modo) ----
+if (APP.ios && APP.dentro()) {
+  let y0 = null, d = 0, el = null;
+  addEventListener("touchstart", (e) => { y0 = window.scrollY <= 0 && !capaDeArriba() && e.touches.length === 1 && !e.target.closest(".hx-ats,.subt,.tb3,input,textarea") ? e.touches[0].clientY : null; d = 0; }, { passive: true });
+  addEventListener("touchmove", (e) => { if (y0 == null) return; d = e.touches[0].clientY - y0; if (d < 12) return;
+    if (!el) { el = document.createElement("div"); el.className = "jalar"; el.innerHTML = `<svg><use href="#i-recargar"/></svg>`; document.body.appendChild(el); }
+    const p = Math.min(1, d / 110); el.style.transform = `translate(-50%, ${p * 64}px) rotate(${p * 280}deg)`; el.style.opacity = p; }, { passive: true });
+  addEventListener("touchend", async () => { const x = el; el = null; const va = y0 != null && d > 110; y0 = null; if (!x) return;
+    if (va) { x.classList.add("gira"); await cargar(); } x.remove(); }, { passive: true });
+}
+
+// ---- Service worker y versión nueva ----
+if ("serviceWorker" in navigator && !demo) {
+  const habia = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register("/panel/sw.js", { scope: "/panel/", updateViaCache: "none" }).then((r) => {
+    APP.reg = r; const busca = () => { if (navigator.onLine) r.update().catch(() => {}); };
+    setInterval(busca, 36e5); document.addEventListener("visibilitychange", () => { if (!document.hidden) busca(); });
+  }).catch(() => {});
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (habia || APP.version) versionNueva(); APP.version = true; });
+  navigator.serviceWorker.addEventListener("message", (e) => {
+    const m = e.data || {}; if (m.gx === "llego") { APP.pendienteLiga = null; refrescoSilencioso(); }
+    if (m.gx === "ir") { if (ultimo) { refrescoSilencioso().then(() => irLiga(m.h)); } else APP.pendienteLiga = m.h; }
+  });
+}
+async function versionNueva() {
+  // Si esta ventana ya bajó lo nuevo, no hay nada que avisar.
+  try { const t = await (await fetch("/panel/", { cache: "no-store" })).text();
+    if ([...document.querySelectorAll('script[src*="?v="],link[rel="stylesheet"][href*="?v="]')].every((x) => t.includes(x.getAttribute("src") || x.getAttribute("href")))) return; } catch (e) { return; }
+  const libre = () => !ocupado() && !capaDeArriba();
+  if (document.hidden && libre()) return location.reload();
+  document.addEventListener("visibilitychange", () => { if (document.hidden && libre()) location.reload(); });
+  if (document.getElementById("version-nueva")) return;
+  const b = document.createElement("div"); b.id = "version-nueva"; b.setAttribute("role", "status");
+  b.innerHTML = `<span><b>Hay una versión nueva</b> de la app.</span><button type="button" class="btn btn-yl btn-sm">Actualizar</button>`;
+  b.querySelector("button").addEventListener("click", () => location.reload()); document.body.appendChild(b);
+}
+
+// ---- Instalar ----
+addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); APP.instalar = e; repintaApp(); });
+addEventListener("appinstalled", () => { APP.instalar = null; APP.recien = true; lsPon("gx_app_puesta", "1"); avisar(`GrúaXpert ya está en ${APP.este}.`); repintaApp(); });
+const GUIA = () => APP.ios ? [
+    ["Toca Compartir", `Es el cuadro con la flecha hacia arriba${APP.ipad ? ", junto a la dirección" : ", abajo en Safari. Si no lo ves, está dentro de los tres puntos"}.`, "compartir"],
+    ["Elige «Agregar a Inicio»", "Baja un poco en la lista. Si sale «Abrir como app web», déjalo prendido.", "agregar"],
+    ["Toca «Agregar» y ábrela desde tu inicio", "La primera vez entra con tu correo y tu contraseña. Después ya no te los pide.", "icono"]]
+  : APP.mac && APP.safari ? [
+    ["Abre el menú Archivo", "Arriba a la izquierda, en la barra de Safari.", "archivo"],
+    ["Elige «Agregar al Dock»", "Deja el nombre GrúaXpert y toca «Agregar».", "agregar"],
+    ["Ábrela desde el Dock", "Queda como cualquier app de tu Mac, con su propia ventana y sus avisos.", "icono"]]
+  : APP.firefox ? [["Ábrela en Chrome, Edge o Safari", "Firefox no instala apps web. Entra a gruaxpert.com.mx/panel desde otro navegador.", "archivo"]]
+  : APP.android ? [
+    ["Toca los tres puntos de Chrome", "Arriba a la derecha.", "puntos"],
+    ["Elige «Agregar a la pantalla principal»", "Después toca «Instalar».", "agregar"],
+    ["Ábrela desde tu pantalla", "La primera vez entra con tu correo y tu contraseña.", "icono"]]
+  : [["Toca el ícono de instalar", "Está al final de la barra de direcciones: una pantalla con una flecha.", "barra"],
+    ["Toca «Instalar»", `GrúaXpert se abre en su propia ventana y queda en ${APP.mac ? "Launchpad y en el Dock" : "el menú Inicio"}.`, "icono"]];
+const DIB = {
+  compartir: `<rect x="70" y="58" width="60" height="64" rx="12" class="l"/><path d="M100 88V34M84 48l16-16 16 16" class="a"/>`,
+  agregar: `<rect x="60" y="46" width="80" height="80" rx="20" class="l"/><path d="M100 66v40M80 86h40" class="a"/>`,
+  puntos: `<circle cx="100" cy="48" r="8" class="f"/><circle cx="100" cy="80" r="8" class="f"/><circle cx="100" cy="112" r="8" class="f"/>`,
+  archivo: `<rect x="34" y="44" width="132" height="84" rx="12" class="l"/><path d="M34 66h132" class="l"/><rect x="46" y="51" width="40" height="8" rx="4" class="f"/>`,
+  barra: `<rect x="24" y="62" width="152" height="40" rx="14" class="l"/><rect x="132" y="70" width="28" height="19" rx="4" class="a"/><path d="M146 74v9m-4-4 4 4 4-4M140 94h12" class="a"/>`,
+};
+function guiaInstalar() {
+  const pasos = GUIA(); let i = 0;
+  const f = document.createElement("div"); f.className = "hoja-fondo";
+  const pinta = () => { const [t, d, k] = pasos[i], fin = i === pasos.length - 1;
+    f.innerHTML = `<div class="hoja guia-app aparece"><div class="ga-dib">${k === "icono" ? `<img src="/assets/img/icono-192.png?v=4" alt="" width="96" height="96">` : `<svg viewBox="0 0 200 160" aria-hidden="true">${DIB[k]}</svg>`}</div>
+      <p class="ga-n">Paso ${i + 1} de ${pasos.length}</p><h3>${t}</h3><p class="nota">${d}</p>
+      <div class="pie"><button type="button" class="btn btn-cl" ${i ? "data-atras" : "data-cerrar"}>${i ? "Atrás" : "Ahora no"}</button><button type="button" class="btn btn-yl" ${fin ? "data-cerrar" : "data-sig"}>${fin ? "Entendido" : "Siguiente"}</button></div></div>`; };
+  f.addEventListener("click", (e) => { if (e.target === f || e.target.closest("[data-cerrar]")) return f.remove();
+    if (e.target.closest("[data-sig]")) { i++; pinta(); } if (e.target.closest("[data-atras]")) { i--; pinta(); } });
+  pinta(); document.body.appendChild(f);
+}
+async function instalar() {
+  if (!APP.instalar) return guiaInstalar();
+  const p = APP.instalar; APP.instalar = null; p.prompt();
+  const r = await p.userChoice.catch(() => ({})); if (r.outcome !== "accepted") repintaApp();
+}
+
+// ---- Avisos en este equipo ----
+const pushHay = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const deB64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
+const huella = async (t) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))].map((x) => x.toString(16).padStart(2, "0")).join("").slice(0, 16);
+const nombreEquipo = () => `${APP.ipad ? "iPad" : APP.ios ? "iPhone" : APP.android ? "Teléfono" : APP.mac ? "Mac" : APP.win ? "PC" : "Computadora"} de ${firma()}`;
+async function subActual() { const r = APP.reg || await navigator.serviceWorker.getRegistration("/panel/"); return r ? r.pushManager.getSubscription() : null; }
+async function cargarPush() {
+  try { const e = await llamarFn("gx-push", { accion: "estado" }), s = pushHay() ? await subActual() : null, h = s ? await huella(s.endpoint) : null;
+    APP.push = { llave: e.llave, equipos: e.equipos || [], mio: h && (e.equipos || []).find((x) => x.huella === h) || null }; }
+  catch (e) { APP.push = { error: e.message, equipos: [] }; }
+  repintaApp(); return APP.push;
+}
+async function altaPush(s, anterior) { const r = await llamarFn("gx-push", { accion: "alta", suscripcion: s.toJSON(), nombre: nombreEquipo(), anterior: anterior || null }); lsPon("gx_push", s.endpoint); return r; }
+async function prenderAvisos() {
+  // El permiso se pide aquí, con el toque de la persona, antes de cualquier espera.
+  const p = await Notification.requestPermission();
+  if (p !== "granted") { repintaApp(); return avisar(p === "denied" ? "Los avisos quedaron bloqueados en este equipo." : "Quedó sin prender. Puedes hacerlo cuando quieras."); }
+  try {
+    const e = APP.push && APP.push.llave ? APP.push : await cargarPush(); if (!e.llave) throw new Error(e.error || "Intenta de nuevo.");
+    const r = await navigator.serviceWorker.ready; let s = await r.pushManager.getSubscription();
+    if (!s) s = await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: deB64(e.llave) });
+    const x = await altaPush(s); await cargarPush(); await llamarFn("gx-push", { accion: "prueba", id: x.id });
+    avisar("Avisos prendidos. Te mandé uno de prueba.");
+  } catch (e) { avisar("No se pudieron prender: " + e.message); repintaApp(); }
+}
+async function apagarAvisos() {
+  try { const s = await subActual(); if (APP.push && APP.push.mio) await llamarFn("gx-push", { accion: "baja", id: APP.push.mio.id }); if (s) await s.unsubscribe(); lsPon("gx_push", null); }
+  catch (e) { avisar(e.message); } await cargarPush();
+}
+// El navegador puede cambiar la dirección del equipo sin avisar: al abrir se pone al día.
+async function repasarPush() {
+  const ant = lsLee("gx_push"); if (!ant || !pushHay() || Notification.permission !== "granted") return;
+  const hoy = hoyLocal(); if (lsLee("gx_push_dia") === hoy) return;
+  try { const e = await cargarPush(); if (!e.llave) return; const r = await navigator.serviceWorker.ready;
+    let s = await r.pushManager.getSubscription(); if (!s) s = await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: deB64(e.llave) });
+    if (s.endpoint !== ant || !e.mio) await altaPush(s, ant); lsPon("gx_push_dia", hoy); } catch (e) { /* mañana se vuelve a intentar */ }
+}
+
+// ---- Sección «App» ----
+SECCIONES.app = { g: "mas", t: "App", d: "GrúaXpert en tu teléfono y en tu computadora, y lo que te avisa en cada uno.", ic: "i-app" };
+[RIEL.find((x) => x[0] === "ajustes"), GRUPOS_M.find((x) => x[0] === "mas")].forEach((x) => { if (!x[3].includes("app")) x[3].push("app"); });
+const TIPOS_AV = [["solicitudes", "Solicitudes nuevas", "Alguien quiere comprar, vender o visitar."], ["clientes", "Avisos de clientes", "Subió un documento, reportó un pago o una falla."],
+  ["cotizaciones", "Cotización o valuación abierta", "El cliente la acaba de abrir: buen momento para escribirle."], ["revisiones", "Revisión en sitio", "El inspector mandó su revisión."],
+  ["resumen", "Resumen de la mañana", "A las 8, sólo cuando hay pendientes."]];
+const sw = (on, attr, lbl, dis) => `<button class="switch" type="button" role="switch" aria-checked="${!!on}" aria-label="${lbl}" ${attr}${dis ? " disabled" : ""}></button>`;
+function cajaEquipoApp() {
+  const d = APP.dentro(), puesta = d || APP.recien;
+  const t = puesta ? `GrúaXpert ya está en ${APP.este}` : `Pon GrúaXpert en ${APP.este}`;
+  const s = d ? `Abre al instante, guarda lo último para cuando no hay señal y se actualiza sola.${APP.hora ? ` Datos de ${hace(APP.hora)}.` : ""}`
+    : APP.recien ? "Ábrela desde su ícono; esta pestaña ya la puedes cerrar." : "Con su ícono y su propia ventana. Abre al instante, se puede consultar sin señal y te avisa cuando llega algo.";
+  return `<div class="ga-hero"><img src="/assets/img/icono-192.png?v=4" alt="" width="84" height="84"><div class="ga-ht"><h2>${t}</h2><p>${s}</p>
+    ${puesta ? "" : `<button type="button" class="btn btn-yl" data-app="instalar">${APP.instalar ? "Instalar" : "Cómo instalarla"}</button>`}</div></div>`;
+}
+function cajaAvisosApp() {
+  const p = APP.push, m = p && p.mio, perm = pushHay() ? Notification.permission : "no";
+  let cab, cuerpo = "";
+  if (perm === "no") cab = `<div class="aj-f"><div class="t"><b>Avisos en ${APP.este}</b><small>${APP.ios && !APP.dentro() ? `En ${APP.que} se prenden desde la app ya puesta en la pantalla de inicio.` : "Este navegador no recibe avisos. Usa Chrome, Edge o Safari al día."}</small></div>${sw(false, "", "Avisos", true)}</div>`;
+  else if (perm === "denied") cab = `<div class="aj-f"><div class="t"><b>Avisos en ${APP.este}</b><small>Están bloqueados. ${APP.ios ? "Préndelos en Configuración › Notificaciones › GrúaXpert." : APP.android ? "Deja oprimido el ícono de GrúaXpert, toca la «i» y prende Notificaciones." : "Toca el ícono a la izquierda de la dirección, permite las notificaciones y vuelve a abrir."}</small></div>${sw(false, "", "Avisos", true)}</div>`;
+  else {
+    cab = `<div class="aj-f"><div class="t"><b>Recibir avisos en ${APP.este}</b><small>${m ? "Prendidos. Llegan aunque la app esté cerrada." : p && p.error ? esc(p.error) : "Te llega al momento, aunque la app esté cerrada."}</small></div>${sw(m, 'data-app="avisos"', "Recibir avisos en este equipo", !p)}</div>`;
+    if (m) cuerpo = TIPOS_AV.map(([k, t, d]) => `<div class="aj-f ga-sub"><div class="t"><b>${t}</b><small>${d}</small></div>${sw((m.prefs || {})[k] !== false, `data-app="pref" data-k="${k}"`, t)}</div>`).join("")
+      + `<div class="aj-f ga-sub"><div class="t"><b>De noche, no avisar</b><small>De 10 de la noche a 7 de la mañana. Lo que llegue queda en la Bandeja.</small></div>${sw(m.noche, 'data-app="noche"', "De noche, no avisar")}</div>
+        <div class="acciones" style="margin-top:14px"><button type="button" class="btn btn-cl btn-sm" data-app="prueba">Mandarme uno de prueba</button></div>`;
+  }
+  return `<div class="caja"><h3>Avisos</h3>${cab}${cuerpo}</div>`;
+}
+function cajaEquiposApp() {
+  const p = APP.push, eq = (p && p.equipos) || []; if (!eq.length) return "";
+  return `<div class="caja ga-eq"><h3>Equipos con avisos</h3><p class="sub3">Quita el que ya no uses.</p><div class="lista3">${eq.map((x) => `<div class="fila3"><span class="tl i"><svg><use href="#i-campana"/></svg></span>
+    <div class="t"><b>${esc(x.nombre)}${p.mio && p.mio.id === x.id ? " · este" : ""}</b><small>${x.ultimo ? "Último aviso " + hace(x.ultimo) : "Dado de alta " + hace(x.desde)}</small></div>
+    <div class="r"><button type="button" class="btn btn-cl btn-sm" data-app="quitar" data-id="${x.id}">Quitar</button></div></div>`).join("")}</div></div>`;
+}
+const cajaQR = () => APP.movil ? "" : `<div class="caja ga-qr"><div class="ga-q"><svg viewBox="0 0 29 29" role="img" aria-label="Código para abrir el panel en el teléfono" shape-rendering="crispEdges"><path fill="#04356D" d="M0 0h1v1h-1zM1 0h1v1h-1zM2 0h1v1h-1zM3 0h1v1h-1zM4 0h1v1h-1zM5 0h1v1h-1zM6 0h1v1h-1zM10 0h1v1h-1zM14 0h1v1h-1zM17 0h1v1h-1zM18 0h1v1h-1zM19 0h1v1h-1zM22 0h1v1h-1zM23 0h1v1h-1zM24 0h1v1h-1zM25 0h1v1h-1zM26 0h1v1h-1zM27 0h1v1h-1zM28 0h1v1h-1zM0 1h1v1h-1zM6 1h1v1h-1zM8 1h1v1h-1zM10 1h1v1h-1zM12 1h1v1h-1zM13 1h1v1h-1zM17 1h1v1h-1zM18 1h1v1h-1zM19 1h1v1h-1zM22 1h1v1h-1zM28 1h1v1h-1zM0 2h1v1h-1zM2 2h1v1h-1zM3 2h1v1h-1zM4 2h1v1h-1zM6 2h1v1h-1zM11 2h1v1h-1zM12 2h1v1h-1zM15 2h1v1h-1zM19 2h1v1h-1zM22 2h1v1h-1zM24 2h1v1h-1zM25 2h1v1h-1zM26 2h1v1h-1zM28 2h1v1h-1zM0 3h1v1h-1zM2 3h1v1h-1zM3 3h1v1h-1zM4 3h1v1h-1zM6 3h1v1h-1zM9 3h1v1h-1zM12 3h1v1h-1zM13 3h1v1h-1zM18 3h1v1h-1zM22 3h1v1h-1zM24 3h1v1h-1zM25 3h1v1h-1zM26 3h1v1h-1zM28 3h1v1h-1zM0 4h1v1h-1zM2 4h1v1h-1zM3 4h1v1h-1zM4 4h1v1h-1zM6 4h1v1h-1zM8 4h1v1h-1zM11 4h1v1h-1zM13 4h1v1h-1zM16 4h1v1h-1zM17 4h1v1h-1zM19 4h1v1h-1zM20 4h1v1h-1zM22 4h1v1h-1zM24 4h1v1h-1zM25 4h1v1h-1zM26 4h1v1h-1zM28 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM10 5h1v1h-1zM11 5h1v1h-1zM14 5h1v1h-1zM15 5h1v1h-1zM17 5h1v1h-1zM19 5h1v1h-1zM20 5h1v1h-1zM22 5h1v1h-1zM28 5h1v1h-1zM0 6h1v1h-1zM1 6h1v1h-1zM2 6h1v1h-1zM3 6h1v1h-1zM4 6h1v1h-1zM5 6h1v1h-1zM6 6h1v1h-1zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM16 6h1v1h-1zM18 6h1v1h-1zM20 6h1v1h-1zM22 6h1v1h-1zM23 6h1v1h-1zM24 6h1v1h-1zM25 6h1v1h-1zM26 6h1v1h-1zM27 6h1v1h-1zM28 6h1v1h-1zM9 7h1v1h-1zM10 7h1v1h-1zM15 7h1v1h-1zM17 7h1v1h-1zM19 7h1v1h-1zM20 7h1v1h-1zM0 8h1v1h-1zM2 8h1v1h-1zM4 8h1v1h-1zM6 8h1v1h-1zM9 8h1v1h-1zM10 8h1v1h-1zM11 8h1v1h-1zM17 8h1v1h-1zM18 8h1v1h-1zM19 8h1v1h-1zM20 8h1v1h-1zM24 8h1v1h-1zM27 8h1v1h-1zM1 9h1v1h-1zM5 9h1v1h-1zM9 9h1v1h-1zM12 9h1v1h-1zM13 9h1v1h-1zM16 9h1v1h-1zM20 9h1v1h-1zM22 9h1v1h-1zM25 9h1v1h-1zM28 9h1v1h-1zM0 10h1v1h-1zM1 10h1v1h-1zM3 10h1v1h-1zM5 10h1v1h-1zM6 10h1v1h-1zM7 10h1v1h-1zM8 10h1v1h-1zM9 10h1v1h-1zM11 10h1v1h-1zM12 10h1v1h-1zM14 10h1v1h-1zM16 10h1v1h-1zM17 10h1v1h-1zM23 10h1v1h-1zM24 10h1v1h-1zM26 10h1v1h-1zM27 10h1v1h-1zM28 10h1v1h-1zM0 11h1v1h-1zM2 11h1v1h-1zM7 11h1v1h-1zM8 11h1v1h-1zM10 11h1v1h-1zM11 11h1v1h-1zM13 11h1v1h-1zM14 11h1v1h-1zM15 11h1v1h-1zM17 11h1v1h-1zM18 11h1v1h-1zM20 11h1v1h-1zM21 11h1v1h-1zM23 11h1v1h-1zM27 11h1v1h-1zM0 12h1v1h-1zM1 12h1v1h-1zM2 12h1v1h-1zM3 12h1v1h-1zM5 12h1v1h-1zM6 12h1v1h-1zM7 12h1v1h-1zM8 12h1v1h-1zM11 12h1v1h-1zM14 12h1v1h-1zM17 12h1v1h-1zM19 12h1v1h-1zM20 12h1v1h-1zM21 12h1v1h-1zM22 12h1v1h-1zM25 12h1v1h-1zM27 12h1v1h-1zM28 12h1v1h-1zM4 13h1v1h-1zM8 13h1v1h-1zM10 13h1v1h-1zM11 13h1v1h-1zM14 13h1v1h-1zM16 13h1v1h-1zM17 13h1v1h-1zM18 13h1v1h-1zM20 13h1v1h-1zM22 13h1v1h-1zM25 13h1v1h-1zM28 13h1v1h-1zM1 14h1v1h-1zM2 14h1v1h-1zM3 14h1v1h-1zM4 14h1v1h-1zM5 14h1v1h-1zM6 14h1v1h-1zM8 14h1v1h-1zM9 14h1v1h-1zM10 14h1v1h-1zM11 14h1v1h-1zM12 14h1v1h-1zM13 14h1v1h-1zM18 14h1v1h-1zM22 14h1v1h-1zM23 14h1v1h-1zM24 14h1v1h-1zM25 14h1v1h-1zM27 14h1v1h-1zM28 14h1v1h-1zM0 15h1v1h-1zM5 15h1v1h-1zM11 15h1v1h-1zM15 15h1v1h-1zM17 15h1v1h-1zM21 15h1v1h-1zM25 15h1v1h-1zM27 15h1v1h-1zM2 16h1v1h-1zM6 16h1v1h-1zM10 16h1v1h-1zM12 16h1v1h-1zM16 16h1v1h-1zM17 16h1v1h-1zM20 16h1v1h-1zM21 16h1v1h-1zM22 16h1v1h-1zM23 16h1v1h-1zM25 16h1v1h-1zM27 16h1v1h-1zM28 16h1v1h-1zM4 17h1v1h-1zM7 17h1v1h-1zM12 17h1v1h-1zM13 17h1v1h-1zM16 17h1v1h-1zM17 17h1v1h-1zM20 17h1v1h-1zM21 17h1v1h-1zM22 17h1v1h-1zM25 17h1v1h-1zM26 17h1v1h-1zM28 17h1v1h-1zM0 18h1v1h-1zM3 18h1v1h-1zM5 18h1v1h-1zM6 18h1v1h-1zM8 18h1v1h-1zM9 18h1v1h-1zM10 18h1v1h-1zM11 18h1v1h-1zM12 18h1v1h-1zM14 18h1v1h-1zM18 18h1v1h-1zM20 18h1v1h-1zM21 18h1v1h-1zM22 18h1v1h-1zM27 18h1v1h-1zM28 18h1v1h-1zM1 19h1v1h-1zM2 19h1v1h-1zM4 19h1v1h-1zM5 19h1v1h-1zM7 19h1v1h-1zM8 19h1v1h-1zM11 19h1v1h-1zM12 19h1v1h-1zM13 19h1v1h-1zM14 19h1v1h-1zM17 19h1v1h-1zM18 19h1v1h-1zM20 19h1v1h-1zM23 19h1v1h-1zM25 19h1v1h-1zM27 19h1v1h-1zM0 20h1v1h-1zM2 20h1v1h-1zM3 20h1v1h-1zM4 20h1v1h-1zM5 20h1v1h-1zM6 20h1v1h-1zM8 20h1v1h-1zM10 20h1v1h-1zM12 20h1v1h-1zM14 20h1v1h-1zM16 20h1v1h-1zM17 20h1v1h-1zM19 20h1v1h-1zM20 20h1v1h-1zM21 20h1v1h-1zM22 20h1v1h-1zM23 20h1v1h-1zM24 20h1v1h-1zM8 21h1v1h-1zM9 21h1v1h-1zM10 21h1v1h-1zM11 21h1v1h-1zM14 21h1v1h-1zM19 21h1v1h-1zM20 21h1v1h-1zM24 21h1v1h-1zM26 21h1v1h-1zM27 21h1v1h-1zM28 21h1v1h-1zM0 22h1v1h-1zM1 22h1v1h-1zM2 22h1v1h-1zM3 22h1v1h-1zM4 22h1v1h-1zM5 22h1v1h-1zM6 22h1v1h-1zM11 22h1v1h-1zM13 22h1v1h-1zM17 22h1v1h-1zM19 22h1v1h-1zM20 22h1v1h-1zM22 22h1v1h-1zM24 22h1v1h-1zM25 22h1v1h-1zM27 22h1v1h-1zM28 22h1v1h-1zM0 23h1v1h-1zM6 23h1v1h-1zM11 23h1v1h-1zM16 23h1v1h-1zM17 23h1v1h-1zM19 23h1v1h-1zM20 23h1v1h-1zM24 23h1v1h-1zM25 23h1v1h-1zM28 23h1v1h-1zM0 24h1v1h-1zM2 24h1v1h-1zM3 24h1v1h-1zM4 24h1v1h-1zM6 24h1v1h-1zM8 24h1v1h-1zM9 24h1v1h-1zM10 24h1v1h-1zM12 24h1v1h-1zM15 24h1v1h-1zM16 24h1v1h-1zM17 24h1v1h-1zM20 24h1v1h-1zM21 24h1v1h-1zM22 24h1v1h-1zM23 24h1v1h-1zM24 24h1v1h-1zM28 24h1v1h-1zM0 25h1v1h-1zM2 25h1v1h-1zM3 25h1v1h-1zM4 25h1v1h-1zM6 25h1v1h-1zM9 25h1v1h-1zM10 25h1v1h-1zM11 25h1v1h-1zM12 25h1v1h-1zM17 25h1v1h-1zM19 25h1v1h-1zM24 25h1v1h-1zM26 25h1v1h-1zM27 25h1v1h-1zM28 25h1v1h-1zM0 26h1v1h-1zM2 26h1v1h-1zM3 26h1v1h-1zM4 26h1v1h-1zM6 26h1v1h-1zM8 26h1v1h-1zM11 26h1v1h-1zM12 26h1v1h-1zM16 26h1v1h-1zM19 26h1v1h-1zM20 26h1v1h-1zM21 26h1v1h-1zM23 26h1v1h-1zM24 26h1v1h-1zM25 26h1v1h-1zM28 26h1v1h-1zM0 27h1v1h-1zM6 27h1v1h-1zM9 27h1v1h-1zM13 27h1v1h-1zM15 27h1v1h-1zM16 27h1v1h-1zM17 27h1v1h-1zM18 27h1v1h-1zM20 27h1v1h-1zM21 27h1v1h-1zM24 27h1v1h-1zM27 27h1v1h-1zM0 28h1v1h-1zM1 28h1v1h-1zM2 28h1v1h-1zM3 28h1v1h-1zM4 28h1v1h-1zM5 28h1v1h-1zM6 28h1v1h-1zM8 28h1v1h-1zM10 28h1v1h-1zM12 28h1v1h-1zM14 28h1v1h-1zM15 28h1v1h-1zM16 28h1v1h-1zM17 28h1v1h-1zM19 28h1v1h-1zM20 28h1v1h-1zM23 28h1v1h-1zM24 28h1v1h-1zM27 28h1v1h-1zM28 28h1v1h-1z"/></svg></div><div><h3>Ponla en tu teléfono</h3><p class="sub3">Apunta la cámara a este código. Se abre el panel y ahí mismo te dice cómo dejarla en la pantalla de inicio.</p>
+  <div class="acciones" style="margin-top:12px"><button type="button" class="btn btn-cl btn-sm" data-app="copiar">Copiar la liga</button></div></div></div>`;
+const interiorApp = () => `<div class="aj3-g"><div class="hoy3-col">${cajaEquipoApp()}${cajaQR()}</div><div class="hoy3-col">${cajaAvisosApp()}${cajaEquiposApp()}</div></div>`;
+function repintaApp() { const c = document.querySelector('[data-panel="app"]'); if (c) c.innerHTML = interiorApp(); const t = document.getElementById("tira-app"); if (t) { const n = tiraApp(); n ? t.outerHTML = n : t.remove(); } }
+// En Hoy, una sola invitación a la vez: primero instalarla, luego los avisos.
+function tiraApp() {
+  const hasta = +lsLee("gx_app_tira") || 0; if (Date.now() < hasta) return "";
+  const d = APP.dentro();
+  if (!d && !APP.recien && !APP.firefox) return tira("instalar", `Pon GrúaXpert en ${APP.este}`, "Abre al instante y te avisa cuando llega una solicitud.", APP.instalar ? "Instalar" : "Ver cómo");
+  if (d && pushHay() && Notification.permission === "default") return tira("avisos", "Prende los avisos", "Te llega cada solicitud al momento, aunque la app esté cerrada.", "Prender");
+  return "";
+}
+const tira = (a, t, s, b) => `<div id="tira-app" class="tira-app"><img src="/assets/img/icono-192.png?v=4" alt="" width="44" height="44"><div class="t"><b>${t}</b><small>${s}</small></div>
+  <button type="button" class="btn btn-yl btn-sm" data-app="${a}">${b}</button><button type="button" class="tira-x" data-app="luego" aria-label="Ahora no"><svg><use href="#i-cerrar"/></svg></button></div>`;
+ganchosH.push((h) => h.replace(/(<section class="sec[^"]*" data-panel="hoy">)/, (m) => m + tiraApp()) + `<section class="sec${vista.pestana === "app" ? "" : " oculto"}" data-panel="app">${interiorApp()}</section>`);
+ACC_PALETA.push(["App y avisos en este equipo", "#app"]);
+$("#contenido").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-app]"); if (!b) return; e.preventDefault(); const a = b.dataset.app, m = APP.push && APP.push.mio;
+  const guarda = async (x) => { try { await llamarFn("gx-push", { accion: "ajustar", id: m.id, ...x }); Object.assign(m, x); } catch (err) { avisar(err.message); } repintaApp(); };
+  if (a === "instalar") return instalar();
+  if (a === "avisos") { b.disabled = true; return m ? apagarAvisos() : prenderAvisos(); }
+  if (a === "luego") { lsPon("gx_app_tira", Date.now() + 14 * 864e5); return repintaApp(); }
+  if (a === "pref") return guarda({ prefs: { ...(m.prefs || {}), [b.dataset.k]: b.getAttribute("aria-checked") !== "true" } });
+  if (a === "noche") return guarda({ noche: !m.noche });
+  if (a === "prueba") { b.disabled = true; try { await llamarFn("gx-push", { accion: "prueba", id: m.id }); avisar("Va en camino."); } catch (err) { avisar(err.message); } b.disabled = false; return; }
+  if (a === "quitar") { if (m && m.id === b.dataset.id) return apagarAvisos(); try { await llamarFn("gx-push", { accion: "baja", id: b.dataset.id }); } catch (err) { avisar(err.message); } return cargarPush(); }
+  if (a === "copiar") { try { await navigator.clipboard.writeText("https://gruaxpert.com.mx/panel/#app"); avisar("Liga copiada."); } catch (err) { avisar("gruaxpert.com.mx/panel"); } }
+});
+
+// ---- Enganche con el pintado del panel ----
+const pintarApp0 = pintar; let primeraApp = true;
+pintar = function (p) {
+  const inter = p && p.perfil === "interno", liga = primeraApp && inter ? leerLiga(APP.pendienteLiga || location.hash) : null;
+  if (liga && liga.k !== "accion") { vista.pestana = liga.k; vista.elegida = true; }
+  const r = pintarApp0(p); quitaArranque();
+  if (!inter) return r;
+  if (primeraApp) {
+    primeraApp = false; if (liga || leerLiga(location.hash)) history.replaceState(null, "", location.pathname);
+    history.replaceState({ gx: "base" }, "", location.pathname); history.pushState({ gx: vista.pestana }, "", location.pathname); histLista = true;
+    if (liga && liga.k === "accion") setTimeout(() => irLiga("#accion/" + liga.id), 60);
+    if (liga && liga.k === "unidades" && liga.id) setTimeout(() => abrirUnidad(liga.id), 60);
+    APP.pendienteLiga = null; setTimeout(repasarPush, 2500);
+  }
+  if (vista.pestana === "app" && !APP.push) cargarPush();
+  const n = conteos3(datosP()).alertasC || 0;
+  try { if (navigator.setAppBadge) (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {}); } catch (e) { /* sin número en el ícono */ }
+  if (navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage({ gx: "pendientes", n });
+  return r;
+};
+const mostrarEntrada0 = mostrarEntrada;
+mostrarEntrada = function (msg) { quitaArranque(); return mostrarEntrada0(msg); };
+// Otra ventana cerró la sesión: ésta también sale.
+addEventListener("storage", (e) => { if (e.key !== SESION || demo) return; if (!e.newValue) { sesion = null; ultimo = null; mostrarEntrada(); } else { try { sesion = JSON.parse(e.newValue); } catch (x) { /* se queda la que hay */ } } });
+// Salir quita los avisos de este equipo y borra la copia guardada.
+async function salir() {
+  const espera = (p) => Promise.race([p, new Promise((ok) => setTimeout(ok, 2500))]);
+  if (lsLee("gx_push") && pushHay()) await espera((async () => { try { const s = await subActual(); if (s) { await llamarFn("gx-push", { accion: "baja", endpoint: s.endpoint }); await s.unsubscribe(); } } catch (e) { /* sin señal: al dar de alta otra cuenta se reasigna */ } })());
+  lsPon("gx_push", null); lsPon("gx_push_dia", null); APP.push = null; await espera(copiaBorrar());
+  guardar(null); ultimo = null; primeraApp = true; histLista = false; document.title = "GrúaXpert";
+}
+// GX_APP_FIN
 
 // Si la liga se abre en una pestaña donde el panel ya estaba abierto, sólo
 // cambia el #: se recarga para leer el código.

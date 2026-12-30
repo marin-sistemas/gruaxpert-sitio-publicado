@@ -247,7 +247,7 @@
 .ce-incl input:checked+span i{background:var(--ct-am);color:var(--ct-az)}
 .ce-incl input:checked+span .ce-incl-ok{opacity:1}
 .ce-incl input:focus-visible+span{outline:2px solid #1656A3;outline-offset:2px}
-.ce-error{background:#FDECEC;color:#A3141C;border-radius:12px;padding:12px 14px;font-weight:700;font-size:14px}
+.ce-error{background:#EEF2F8;color:#A3141C;border-radius:12px;padding:12px 14px;font-weight:700;font-size:14px}
 .ce-corto{display:none}
 @media (max-width:1099px){.ce-meta .ce-mi{display:none}}
 @media (max-width:560px){.ce-top .ce-meta{display:none}}

@@ -1527,7 +1527,7 @@ body.app-interno .rutx-b .btn{width:100%;min-height:50px;font-size:15.5px}
 .kd button{display:grid;justify-items:center;gap:3px;min-width:0;padding:12px 2px 11px;border:1px solid rgba(255,255,255,.12);border-radius:var(--r3);background:rgba(255,255,255,.075);color:#fff}
 .kd small{font-size:12.5px;font-weight:700;color:rgba(255,255,255,.86);text-transform:capitalize}
 .kd b{font-size:24px;font-weight:800;line-height:1.05;letter-spacing:-.04em}
-.kd i{display:flex;gap:4px;height:7px;margin-top:4px}.kd em{width:7px;height:7px;border-radius:2px;background:#9CC4F2}.kd em.vis{background:var(--amarillo)}.kd em.ven{background:#FF9C8A}
+.kd i{display:flex;gap:4px;height:7px;margin-top:4px}.kd em{width:7px;height:7px;border-radius:2px;background:#9CC4F2}.kd em.vis{background:var(--amarillo)}.kd em.ven{background:#fff}
 .kd .hoyd{border-color:var(--amarillo)}
 .kd button[aria-pressed="true"]{border-color:#fff;background:#fff;color:var(--azul)}.kd button[aria-pressed="true"] small{color:var(--azul)}
 @media (max-width:719px){.kd{gap:5px}.kd button{padding:10px 0 9px;border-radius:10px}.kd small{font-size:12px}.kd b{font-size:20px}.kp-ac:has(.kp-nav) .btn-yl{flex:1 1 auto}.kp-ac:has(.kp-nav){flex-wrap:nowrap}}
@@ -1656,6 +1656,7 @@ body.app-interno .kp .btn-vi .iz{width:15px;height:15px;color:#fff}
 .lienzo .res-g>.pieza{grid-column:1/-1}
 @media (min-width:720px) and (max-width:1199px){.al-f{grid-template-columns:auto minmax(0,1fr) auto}.al-f .b{grid-column:auto;flex-wrap:nowrap}.wd-a{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (min-width:1080px){.wd-a{grid-template-columns:minmax(0,1fr)}}
+.kd button[aria-pressed="true"] em.ven{background:#7A5A00}
 
 /* GX_APP · App GrúaXpert (30 dic 2026) */
 #arranque{position:fixed;inset:0;z-index:200;display:grid;place-content:center;justify-items:center;gap:26px;background:#04356D;transition:opacity .25s}

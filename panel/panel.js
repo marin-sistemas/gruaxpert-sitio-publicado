@@ -144,6 +144,7 @@ $("#form-entrar").addEventListener("submit", async (ev) => {
   catch (err) { mostrarEntrada(err.message); }
   finally { b.disabled = false; b.textContent = "Entrar"; }
 });
+$("#btn-campana").addEventListener("click", () => irA("alertas"));
 $("#btn-salir").addEventListener("click", async () => { if (demo) { location.search = ""; return; } await salir(); mostrarEntrada(); });
 $("#btn-recargar").addEventListener("click", cargar);
 
@@ -161,7 +162,7 @@ function pintar(p) {
   $("#contenido").innerHTML = v ? v(p.datos || {}, p) : `<div class="vacio">Tu cuenta no tiene panel asignado.</div>`;
   document.body.classList.toggle("app-interno", p.perfil === "interno");
   $("#btn-firma").classList.toggle("oculto", p.perfil !== "interno");
-  if (p.perfil === "interno") { $("#btn-firma").textContent = "Atiende: " + firma(); activarApp(); }
+  if (p.perfil === "interno") { $("#btn-firma").textContent = "Atiende: " + firma(); $("#btn-firma").dataset.i = firma().charAt(0).toUpperCase(); activarApp(); }
   // 14 nov 2026: este navegador es del equipo; el sitio deja de contar
   // sus clics como conversión de Ads (ver conversion() en site.js).
   if (p.perfil === "interno") { try { localStorage.setItem("gx_interno", "1"); } catch (e) {} }
@@ -1972,6 +1973,11 @@ const RIEL = [["hoy", "Hoy", "b-hoy", ["hoy"]], ["alertas", "Alertas", "b-ale", 
 const GRUPOS_M = [["hoy", "Hoy", "b-hoy", ["hoy", "alertas", "agenda"]], ["entradas", "Entradas", "b-ent", ["bandeja", "recepcion"], ["atender"]],
   ["inventario", "Inventario", "b-inv", ["unidades", "tablero"]], ["ventas", "Ventas", "b-ven", ["interesados", "ofertas", "operaciones"]],
   ["mas", "Más", "b-mas", ["dinero", "resultados", "ajustes"], ["avisos", "herramientas"]]];
+const MENU = [["Operación", [["hoy", "b-hoy"], ["alertas", "b-ale"], ["agenda", "b-age"]]],
+  ["Entradas", [["bandeja", "b-ent"], ["registros", "i-camara"], ["recepcion", "i-escudo"], ["conversaciones", "i-wa"]]],
+  ["Inventario", [["unidades", "b-inv"], ["tablero", "b-mas"], ["mercado", "i-tendencia"]]],
+  ["Ventas", [["interesados", "i-persona"], ["cotizaciones", "i-recibo"], ["ofertas", "b-ven"], ["operaciones", "i-carpeta"]]],
+  ["Finanzas", [["dinero", "b-din"], ["resultados", "b-res"]]], ["Sistema", [["ajustes", "b-aju"], ["app", "i-app"]]]];
 const dentro = (x, k) => x[3].includes(k) || (x[4] || []).includes(k);
 const rielDe = (k) => RIEL.find((x) => dentro(x, k)) || RIEL[0];
 const grupoMDe = (k) => GRUPOS_M.find((x) => dentro(x, k)) || GRUPOS_M[0];
@@ -2208,23 +2214,19 @@ function gruaQueSigue(d) {
   return best ? { u: best.u, r: best.r, id: best.u.id, n: best.u.nombre, fam: best.u.familia, folio: best.u.folio, ciudad: best.u.ciudad } : null;
 }
 // ===== Marina v1 (dic 2026): héroe de Hoy, fotos con vidrio, tarjetas de exhibición =====
-const anilloMx = (p) => { const r = 15, L = 2 * Math.PI * r, v = Math.max(0, Math.min(1, p || 0)); return `<svg class="mx-anillo" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="${r}" class="pista"/><circle cx="20" cy="20" r="${r}" class="va" stroke-dasharray="${(L * v).toFixed(1)} ${L.toFixed(1)}" transform="rotate(-90 20 20)"/></svg>`; };
-const icoT = (id) => `<span class="ico-t"><svg><use href="#${id}"/></svg></span>`;
 function heroeHoy(d, items, c, x) {
   const listas = x.rc.filter((r) => !(r.faltan || []).length).length, venta = x.un.filter((u) => u.publicacion === "published" || (rcDe(u.id).en_sitio && !u.publicacion)).length;
-  const t = (k, lbl, n, dl, urg, vis) => `<button type="button" class="hx-k${urg ? " urg" : ""}" data-tab="${k}"><span class="hx-kc"><small>${lbl}</small><b>${n}</b>${dl ? `<em>${esc(dl)}</em>` : ""}</span>${vis}</button>`;
-  const at = (attr, ic, lbl) => `<button type="button" class="hx-at" ${attr}>${icoT(ic)}<span>${lbl}</span></button>`;
-  return `<div class="hx aparece"><div class="hx-cab"><div><p class="hx-f">${esc(fechaHoyLarga())}</p><h2>${saludoHora()}, <b>${esc(firma())}</b>.</h2>
-      <p class="hx-s">${items.length ? `Tienes ${items.length} pendiente${items.length > 1 ? "s" : ""} para hoy. Empieza por los de arriba.` : "Todo al día."}</p></div>
-      <div class="hx-acc"><button class="hx-b" data-accion="contacto">Registrar contacto</button><button class="hx-b" data-accion="busqueda">Registrar búsqueda</button><button class="hx-b" data-accion="calculadora" data-id="">Calculadora</button></div></div>
-    <div class="hx-kpi">${t("bandeja", "Por contestar", c.bandeja, x.bHoy ? `+${x.bHoy} hoy` : c.bandeja ? x.bAnt : "Al corriente", c.bandeja > 0, icoT("b-ent"))}
-      ${t("recepcion", "Grúas por revisar", x.rc.length, x.rc.length ? `${listas} lista${listas === 1 ? "" : "s"} para aceptar` : "Nada pendiente", false, anilloMx(x.rc.length ? listas / x.rc.length : 0))}
-      ${t("unidades", "En inventario", x.un.length, `${venta} a la venta`, false, anilloMx(x.un.length ? venta / x.un.length : 0))}
-      ${t("agenda", "Visitas en 7 días", x.vis7.length, x.visHoy ? `${x.visHoy} hoy` : "Sin visitas hoy", x.visHoy > 0, icoT("b-age"))}
-      ${t("ofertas", "Ofertas abiertas", x.ofA.length, x.ofA.length ? mxnCorto(x.ofA.reduce((a, o) => a + (+o.monto || 0), 0)) : "Sin ofertas", x.ofA.length > 0, icoT("b-ven"))}
-      ${t("operaciones", "Operaciones activas", x.ops.length, x.ops.length ? `${mxnCorto(x.ops.reduce((a, o) => a + (+o.margen_esperado || 0), 0))} esperados` : "Sin operaciones", false, icoT("b-din"))}</div>
-    <div class="hx-at-c"><div class="hx-at-t"><b>Ir directo</b><span>Lo que más usas</span></div><div class="hx-ats">
-      ${at('data-accion="recibir"', "i-mas", "Recibir grúa")}${at('data-tab="registros"', "b-ent", "Registros")}${at('data-tab="unidades"', "b-inv", "Unidades")}${at('data-tab="ofertas"', "b-ven", "Ofertas")}${at('data-tab="agenda"', "b-age", "Agenda")}${at('data-tab="mercado"', "i-grafica", "Mercado")}${at('data-tab="dinero"', "b-din", "Dinero")}<span class="hx-sep solo-m"></span>${at('data-accion="contacto"', "i-persona", "Registrar contacto")}${at('data-accion="busqueda"', "i-lupa", "Registrar búsqueda")}${at('data-accion="calculadora" data-id=""', "i-recibo", "Calculadora")}</div></div></div>`;
+  const t = (k, ic, lbl, n, dl, urg) => `<button type="button" class="os-kpi${urg ? " urg" : ""}" data-tab="${k}"><span class="ti"><svg><use href="#${ic}"/></svg></span><b>${n}</b><span>${lbl}</span><small>${esc(dl)}</small></button>`;
+  const ir = (attr, ic, lbl) => `<button type="button" ${attr}><svg><use href="#${ic}"/></svg>${lbl}</button>`;
+  return `<div class="os-sal"><div><h2>${saludoHora()}, ${esc(firma())}.</h2><p>${items.length ? `Tienes ${items.length} pendiente${items.length > 1 ? "s" : ""}. Empieza por los de arriba.` : "Todo al día."}</p></div>
+      <div class="os-acc"><button class="btn btn-cl btn-sm" data-accion="contacto">Registrar contacto</button><button class="btn btn-cl btn-sm" data-accion="busqueda">Registrar búsqueda</button><button class="btn btn-cl btn-sm" data-accion="calculadora" data-id="">Calculadora</button></div></div>
+    <div class="os-kpis">${t("bandeja", "b-ent", "Por contestar", c.bandeja, x.bHoy ? `+${x.bHoy} hoy` : c.bandeja ? x.bAnt : "Al corriente", c.bandeja > 0)}
+      ${t("recepcion", "i-escudo", "Por revisar", x.rc.length, x.rc.length ? `${listas} lista${listas === 1 ? "" : "s"} para aceptar` : "Nada pendiente")}
+      ${t("unidades", "b-inv", "En inventario", x.un.length, `${venta} a la venta`)}
+      ${t("agenda", "b-age", "Visitas en 7 días", x.vis7.length, x.visHoy ? `${x.visHoy} hoy` : "Sin visitas hoy")}
+      ${t("ofertas", "b-ven", "Ofertas abiertas", x.ofA.length, x.ofA.length ? mxnCorto(x.ofA.reduce((a, o) => a + (+o.monto || 0), 0)) : "Sin ofertas", x.ofA.length > 0)}
+      ${t("operaciones", "i-carpeta", "Operaciones", x.ops.length, x.ops.length ? `${mxnCorto(x.ops.reduce((a, o) => a + (+o.margen_esperado || 0), 0))} esperados` : "Sin operaciones")}</div>
+    <div class="os-ir">${ir('data-tab="registros"', "i-camara", "Registros")}${ir('data-tab="mercado"', "i-tendencia", "Mercado")}${ir('data-tab="dinero"', "b-din", "Dinero")}${ir('data-accion="contacto"', "i-persona", "Registrar contacto")}${ir('data-accion="busqueda"', "i-lupa", "Registrar búsqueda")}${ir('data-accion="calculadora" data-id=""', "i-recibo", "Calculadora")}</div>`;
 }
 const fotoU = (u, r) => { const m = /(\d+)$/.exec((u && u.folio) || ""); const pub = u && (["published", "reserved", "sold"].includes(u.publicacion) || (r && r.en_sitio)); return m && pub ? `/assets/fotos/u${+m[1]}-1-w800.webp` : ""; };
 // 28 dic 2026: una grúa que llegó por el registro en línea trae sus fotos en la
@@ -2341,25 +2343,26 @@ function armarApp(h, n0) {
   h += seccionDinero(d, k === "dinero" ? "" : " oculto");
   h += seccionAlertas(d, k === "alertas" ? "" : " oculto", n._al) + seccionAgenda(d, k === "agenda" ? "" : " oculto") + seccionAjustes(d, k === "ajustes" ? "" : " oculto");
   const tot = (ks) => ks.reduce((a, kk) => a + (URG[kk] ? (n[kk] || 0) : 0), 0);
-  const riel = RIEL.map(([rk, t, ic, ks]) => { const x = rk === "alertas" ? n.alertasC : rk === "agenda" ? n.agenda : tot(ks);
-    return `<button type="button" data-riel="${rk}" aria-current="${rk === rl[0]}" title="${esc(t)}"><span class="tile"><svg><use href="#${ic}"/></svg></span>${t}${x ? `<span class="pt${rk === "agenda" ? " gris" : ""}">${x > 99 ? "99+" : x}</span>` : ""}</button>`; }).join("");
-  const inf = GRUPOS_M.map(([gg, t, ic, ks]) => { const x = gg === "hoy" ? n.hoy : tot(ks);
-    return `<button type="button" data-grupo3="${gg}" aria-current="${gg === gm[0]}"><svg><use href="#${ic}"/></svg>${t}${x ? `<span class="pt">${x > 99 ? "99+" : x}</span>` : ""}</button>`; }).join("");
+  const enMenu = MENU.some((g) => g[1].some((x) => x[0] === k)) ? k : rl[3][0], area = (MENU.find((g) => g[1].some((x) => x[0] === enMenu)) || MENU[0])[0];
+  const cuantos = (kk) => kk === "alertas" ? n.alertas : kk === "agenda" ? n.agenda : kk === "hoy" ? 0 : n[kk] || 0;
+  const riel = MENU.map(([g, ks]) => `<p>${g}</p>${ks.filter(([kk]) => SECCIONES[kk]).map(([kk, ic]) => { const x = cuantos(kk);
+    return `<button type="button" data-tab="${kk}"${kk === enMenu ? ' aria-current="true"' : ""}><span class="tile"><svg><use href="#${ic}"/></svg></span>${esc(SECCIONES[kk].t)}${x ? `<span class="n${URG[kk] || kk === "alertas" ? " u" : ""}">${x > 99 ? "99+" : x}</span>` : ""}</button>`; }).join("")}`).join("");
+  const inf = GRUPOS_M.map(([gg, t, ic, ks]) => { const x = gg === "hoy" ? 0 : tot(ks);
+    return `<button type="button" data-grupo3="${gg}" aria-current="${gg === gm[0]}"><span class="tile"><svg><use href="#${ic}"/></svg></span>${t}${x ? `<span class="pt">${x > 99 ? "99+" : x}</span>` : ""}</button>`; }).join("");
   const tabs = (ks0, cls) => { const ks = ks0.includes(k) || !rielDe(k)[3].includes(ks0[0]) && !grupoMDe(k)[3].includes(ks0[0]) ? ks0 : ks0.concat([k]); return tabs0(ks, cls); };
-  const tabs0 = (ks, cls) => ks.length > 1 ? `<nav class="subt ${cls}">${ks.map((kk) => { const x = kk === "alertas" ? n.alertas : kk === "agenda" ? n.agenda : n[kk];
+  const tabs0 = (ks, cls) => ks.length > 1 ? `<nav class="subt ${cls}">${ks.map((kk) => { const x = kk === "hoy" ? 0 : kk === "alertas" ? n.alertas : kk === "agenda" ? n.agenda : n[kk];
     return `<button type="button" data-tab="${kk}" aria-current="${kk === k}">${esc(SECCIONES[kk].t)}${x ? `<span class="n">${x}</span>` : ""}</button>`; }).join("")}</nav>` : "";
-  const tit = k === "hoy" ? "Hoy" : s.t, sub = k === "hoy" ? fechaHoyLarga() : s.d;
-  document.title = (n.alertasC ? `(${n.alertasC}) ` : "") + "Mi panel · GrúaXpert";
-  return `<div class="ap3"><aside class="riel" aria-label="Secciones"><div class="logo3"><img src="/assets/img/logo-240.webp" alt="GrúaXpert" width="78" height="30"></div>${riel}
-      <div class="abajo"><button type="button" data-clic="btn-recargar" title="Actualizar"><span class="tile"><svg><use href="#i-recargar"/></svg></span>Actualizar</button>
-        <button type="button" data-clic="btn-salir" title="Salir"><span class="tile"><svg><use href="#i-salir"/></svg></span>Salir</button></div></aside>
-    <div class="lienzo"><div class="tope"><div class="tit"><h1>${esc(tit)}</h1><p>${esc(sub)}</p></div>
+  const esHoy = k === "hoy";
+  document.title = (n.alertasC ? `(${n.alertasC}) ` : "") + "GrúaXpert";
+  return `<div class="ap3"><aside class="riel" aria-label="Secciones"><div class="logo3"><img src="/assets/img/logo-blanco-480.webp" alt="GrúaXpert" width="126" height="48"></div>
+      <nav class="rs">${riel}</nav>
+      <button type="button" class="yo3" data-accion="firma" data-id="x"><i>${esc(firma().charAt(0).toUpperCase())}</i><span><b>${esc(firma())}</b><small>Atiende ahora</small></span><svg><use href="#i-chev"/></svg></button></aside>
+    <div class="lienzo"><div class="tope"><div class="tit"><small>${esc(esHoy ? fechaHoyLarga() : area)}</small><h1>${esc(s.t)}</h1></div>
       <div class="buscador"><svg><use href="#i-lupa"/></svg><input type="search" id="busca-global" placeholder="Buscar o hacer algo" autocomplete="off" aria-label="Buscar en el panel o elegir una acción"><kbd>⌘K</kbd><div class="busca-res oculto" id="busca-res"></div></div>
-      ${n.aprob ? `<button type="button" class="pill solo-d" data-tab="alertas"><i></i>${n.aprob} por aprobar</button>` : ""}
-      <button type="button" class="btn btn-yl btn-sm solo-d" data-accion="recibir"><svg style="width:16px;height:16px"><use href="#i-mas"/></svg>Recibir grúa</button>
-      <button type="button" class="ico" data-tab="alertas" aria-label="Alertas: ${n.alertas}"><svg><use href="#i-campana"/></svg>${n.alertas ? `<span class="pt">${n.alertas > 99 ? "99+" : n.alertas}</span>` : ""}</button>
-      <button type="button" class="yo solo-d" data-accion="firma" data-id="x" title="Atiende: ${esc(firma())}">${esc(firma().charAt(0).toUpperCase())}</button></div>
-      ${tabs(rl[3], "sub-d")}${tabs(gm[3], "sub-m")}${h}</div></div><nav class="barra-inf" aria-label="Secciones">${inf}</nav>`;
+      <button type="button" class="btn btn-yl btn-sm os-mas" data-accion="recibir" aria-label="Recibir grúa"><svg><use href="#i-mas"/></svg><span>Recibir grúa</span></button>
+      <div class="os-bar"><button type="button" data-tab="alertas" title="Alertas" aria-label="Alertas: ${n.alertas}"><svg><use href="#i-campana"/></svg>${n.alertas ? `<span class="pt">${n.alertas > 99 ? "99+" : n.alertas}</span>` : ""}</button>
+        <button type="button" data-clic="btn-recargar" title="Actualizar" aria-label="Actualizar"><svg><use href="#i-recargar"/></svg></button><button type="button" data-clic="btn-salir" title="Salir" aria-label="Salir"><svg><use href="#i-salir"/></svg></button></div></div>
+      ${esHoy ? "" : `<p class="os-des">${esc(s.d)}</p>`}${tabs(gm[3], "sub-m")}${h}</div></div><nav class="barra-inf" aria-label="Secciones">${inf}</nav>`;
 }
 let riel3 = false;
 function activarRiel() {
@@ -5310,7 +5313,7 @@ addEventListener("popstate", (e) => {
 // ---- Jalar hacia abajo para actualizar (en la app del iPhone no hay otro modo) ----
 if (APP.ios && APP.dentro()) {
   let y0 = null, d = 0, el = null;
-  addEventListener("touchstart", (e) => { y0 = window.scrollY <= 0 && !capaDeArriba() && e.touches.length === 1 && !e.target.closest(".hx-ats,.subt,.tb3,input,textarea") ? e.touches[0].clientY : null; d = 0; }, { passive: true });
+  addEventListener("touchstart", (e) => { y0 = window.scrollY <= 0 && !capaDeArriba() && e.touches.length === 1 && !e.target.closest(".os-ir,.subt,.tb3,input,textarea") ? e.touches[0].clientY : null; d = 0; }, { passive: true });
   addEventListener("touchmove", (e) => { if (y0 == null) return; d = e.touches[0].clientY - y0; if (d < 12) return;
     if (!el) { el = document.createElement("div"); el.className = "jalar"; el.innerHTML = `<svg><use href="#i-recargar"/></svg>`; document.body.appendChild(el); }
     const p = Math.min(1, d / 110); el.style.transform = `translate(-50%, ${p * 64}px) rotate(${p * 280}deg)`; el.style.opacity = p; }, { passive: true });
@@ -5487,13 +5490,27 @@ $("#contenido").addEventListener("click", async (e) => {
   if (a === "copiar") { try { await navigator.clipboard.writeText("https://gruaxpert.com.mx/panel/#app"); avisar("Liga copiada."); } catch (err) { avisar("gruaxpert.com.mx/panel"); } }
 });
 
+// ---- Menú lateral: se queda donde estaba, con la pantalla actual a la vista ----
+function acomodaMenu(y) {
+  const m = document.querySelector(".riel .rs"); if (!m) return;
+  const orilla = () => { m.style.setProperty("--de", Math.min(18, m.scrollTop) + "px"); m.style.setProperty("--a", Math.min(18, Math.max(0, m.scrollHeight - m.clientHeight - m.scrollTop)) + "px"); };
+  m.scrollTop = y || 0; const b = m.querySelector('[aria-current="true"]');
+  if (b && m.clientHeight) { const c = m.getBoundingClientRect(), r = b.getBoundingClientRect(); if (r.bottom > c.bottom - 24) m.scrollTop += r.bottom - c.bottom + 40; else if (r.top < c.top + 24) m.scrollTop -= c.top - r.top + 40; }
+  m.addEventListener("scroll", orilla, { passive: true }); orilla();
+}
+addEventListener("resize", () => { const m = document.querySelector(".riel .rs"); if (m) acomodaMenu(m.scrollTop); });
+
 // ---- Enganche con el pintado del panel ----
 const pintarApp0 = pintar; let primeraApp = true;
 pintar = function (p) {
   const inter = p && p.perfil === "interno", liga = primeraApp && inter ? leerLiga(APP.pendienteLiga || location.hash) : null;
   if (liga && liga.k !== "accion") { vista.pestana = liga.k; vista.elegida = true; }
+  const rsA = document.querySelector(".riel .rs"), yRs = rsA ? rsA.scrollTop : 0;
   const r = pintarApp0(p); quitaArranque();
+  const camp = document.getElementById("btn-campana"); if (camp) camp.classList.toggle("oculto", !inter);
   if (!inter) return r;
+  acomodaMenu(yRs);
+  if (camp) { const q = conteos3(datosP()).alertas, e = camp.querySelector(".pt"); e.textContent = q > 99 ? "99+" : q; e.classList.toggle("oculto", !q); camp.setAttribute("aria-label", "Alertas: " + q); }
   if (primeraApp) {
     primeraApp = false; if (liga || leerLiga(location.hash)) history.replaceState(null, "", location.pathname);
     history.replaceState({ gx: "base" }, "", location.pathname); history.pushState({ gx: vista.pestana }, "", location.pathname); histLista = true;

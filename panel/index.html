@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-title" content="GrúaXpert">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="format-detection" content="telephone=no">
 <link rel="apple-touch-startup-image" media="(device-width:375px) and (device-height:667px) and (-webkit-device-pixel-ratio:2) and (orientation:portrait)" href="/assets/img/app/arranque-750x1334.png">
 <link rel="apple-touch-startup-image" media="(device-width:414px) and (device-height:896px) and (-webkit-device-pixel-ratio:2) and (orientation:portrait)" href="/assets/img/app/arranque-828x1792.png">
@@ -26,7 +26,7 @@
 <link rel="apple-touch-startup-image" media="(device-width:440px) and (device-height:956px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="/assets/img/app/arranque-1320x2868.png">
 <link rel="icon" href="/favicon.ico?v=4">
 <link rel="apple-touch-icon" href="/assets/img/icono-180.png?v=4">
-<link rel="stylesheet" href="/panel/panel.css?v=b23c62ad">
+<link rel="stylesheet" href="/panel/panel.css?v=29e2d30e">
 </head>
 <body>
 
@@ -121,8 +121,9 @@
 <!-- ============================= PANEL ============================= -->
 <div id="panel" class="marco oculto">
   <header class="barra">
-    <a href="/" class="logo-a"><img class="logo" src="/assets/img/logo-240.webp" alt="GrúaXpert" width="78" height="30"></a>
+    <a href="/" class="logo-a"><img class="logo logo-c" src="/assets/img/logo-240.webp" alt="GrúaXpert" width="78" height="30"><img class="logo logo-b" src="/assets/img/logo-blanco-480.webp" alt="GrúaXpert" width="89" height="34"></a>
     <div class="quien"><b id="quien-nombre"></b><span id="quien-perfil"></span></div>
+    <button class="rd oculto" id="btn-campana" type="button" aria-label="Alertas"><svg><use href="#i-campana"/></svg><span class="pt oculto"></span></button>
     <button class="firma-btn oculto" id="btn-firma" type="button" aria-label="Quién está usando el panel"></button>
     <button class="rd" id="btn-recargar" aria-label="Actualizar"><svg><use href="#i-recargar"/></svg></button>
     <button class="rd" id="btn-salir" aria-label="Salir"><svg><use href="#i-salir"/></svg></button>
@@ -131,6 +132,6 @@
   <div id="contenido"></div>
 </div>
 
-<!-- GX_COT --><link rel="stylesheet" href="/cotizacion/doc.css?v=89fb310b"><link rel="stylesheet" href="/panel/cotiza.css?v=91d76da1"><script src="/cotizacion/cotizacion.js?v=856ff8df"></script><!-- /GX_COT --><script>window.GX_V="213ac38c"</script><script src="/panel/panel.js?v=87b45b00"></script>
+<!-- GX_COT --><link rel="stylesheet" href="/cotizacion/doc.css?v=89fb310b"><link rel="stylesheet" href="/panel/cotiza.css?v=eeeb60ad"><script src="/cotizacion/cotizacion.js?v=856ff8df"></script><!-- /GX_COT --><script>window.GX_V="213ac38c"</script><script src="/panel/panel.js?v=a6d18f65"></script>
 </body>
 </html>

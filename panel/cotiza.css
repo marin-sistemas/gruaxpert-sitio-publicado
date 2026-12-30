@@ -545,7 +545,7 @@ body.rg-sin-scroll{overflow:hidden}
   .rdr-fila{grid-template-columns:1fr auto}.rdr-c3{grid-column:1/-1}
 }
 /* ---- Mercado: base de precios del Radar ---- */
-.mk-tipos{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.mk-tipos{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
 .mk-tipo{background:rgba(255,255,255,0.075);border:1px solid rgba(255,255,255,0.12);border-radius:12px;padding:12px 14px;display:grid;gap:2px}
 .mk-tipo small{font-size:12.5px;font-weight:700;color:rgba(255,255,255,0.86)}
 .mk-tipo b{font-size:23px;font-weight:800;letter-spacing:-.04em;line-height:1.15;color:#fff}

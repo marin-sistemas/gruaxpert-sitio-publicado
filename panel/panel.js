@@ -585,12 +585,12 @@ function hoja({ titulo, nota, campos, boton, peligro, enviar, despues, borrador 
       <button type="submit" class="btn ${peligro ? "btn-peligro" : "btn-yl"}">${esc(boton || "Guardar")}</button></div></form>`;
   document.body.appendChild(fondo);
   const form = fondo.querySelector("form"), err = fondo.querySelector(".error"), btn = form.querySelector("[type=submit]");
-  let guardando = false;
+  let guardando = false, ajeno = false;
   const caja = (c) => form.querySelector(`[data-c="${c.nombre}"]`), porNombre = (n) => campos.find((c) => c.nombre === n);
   campos.filter((c) => c.tipo === "busca").forEach((c) => armarBusca(caja(c), c));
   const conArchivos = () => [...form.querySelectorAll("[type=file]")].some((i) => i.files.length);
   const inicial = JSON.stringify(leeForm(form)), tocada = () => conArchivos() || JSON.stringify(leeForm(form)) !== inicial;
-  const cerrar = () => { fondo.remove(); document.removeEventListener("keydown", tecla); };
+  const cerrar = () => { fondo.remove(); document.removeEventListener("keydown", tecla); if (ajeno && sesion && ultimo && !ocupado()) pintar(ultimo); };
   // Un toque afuera, Escape o «Cancelar» no borran lo escrito sin preguntar.
   const salir1 = async () => { if (guardando) return; if (!tocada()) return cerrar();
     if (await pregunta("¿Descartas lo que escribiste?", "Todavía no se ha guardado.", "Descartar", "Seguir aquí")) { if (borrador) borrPon(borrador, null); cerrar(); } };
@@ -658,7 +658,8 @@ function hoja({ titulo, nota, campos, boton, peligro, enviar, despues, borrador 
     }
     guardando = true; form.inert = true; btn.disabled = true; btn.textContent = "Guardando…"; err.classList.add("oculto");
     try { const r = await enviar(v, llave); if (borrador) borrPon(borrador, null); guardando = false; cerrar(); avisar((r && r.msg) || (typeof r === "string" ? r : "") || "Listo."); await cargar(); if (despues && sesion && ultimo) despues(v, r); }
-    catch (e) { guardando = false; form.inert = false; falla(null, e.message); btn.disabled = false; btn.textContent = boton || "Guardar"; }
+    catch (e) { guardando = false; form.inert = false; if (/^Alguien más cambió/.test(e.message)) { ajeno = true; cargar(); } // trae lo nuevo para cuando vuelva a abrir
+      falla(null, e.message); btn.disabled = false; btn.textContent = boton || "Guardar"; }
   });
   return fondo;
 }
@@ -832,7 +833,7 @@ const ACCIONES = {
       campos: [...(sin ? [{ nombre: "p_unidad_folio", etiqueta: "Grúa que le interesa", tipo: "select", requerido: true, vacio: "Elige la grúa", opciones: enVentaOp() }] : []),
         { nombre: "p_nombre", etiqueta: "Nombre", requerido: true, valor: v.contacto || v.cliente }, { nombre: "p_telefono", etiqueta: "Teléfono (10 dígitos)", tipo: "tel", requerido: true, valor: v.telefono, alEscribir: (t) => digitos(t) === digitos(v.telefono) ? "" : yaEsta(t) },
         ...(v.rfc ? [] : [{ nombre: "p_empresa", etiqueta: "Empresa", valor: v.empresa, requerido: !!v.empresa }]), ...(sin || v.ofertas || ["scheduled", "completed"].includes(v.estado) ? [] : [{ nombre: "p_unidad_folio", etiqueta: "Grúa que le interesa", tipo: "select", ...(falta ? { vacio: "Todavía no sabe cuál" } : { valor: v.unidad }), opciones: enVentaOp().concat(falta || enVentaOp().some((o) => o.v === v.unidad) ? [] : [{ v: v.unidad, t: v.nombre_unidad }]) }])],
-      boton: "Guardar", enviar: async (x, k) => { const r = await comando("interesado_corregir", { p_lead_id: id, ...x, p_unidad_folio: x.p_unidad_folio === v.unidad ? null : x.p_unidad_folio || null, p_firma: firma() }, k); return r.cambios ? "Datos corregidos." : "No había nada que cambiar."; } }); },
+      boton: "Guardar", enviar: async (x, k) => { const r = await comando("interesado_corregir", { p_lead_id: id, ...x, p_unidad_folio: x.p_unidad_folio === v.unidad ? null : x.p_unidad_folio || null, p_firma: firma(), p_antes: { nombre: v.contacto || null, telefono: v.telefono || null, unidad: v.unidad || null } }, k); return r.cambios ? "Datos corregidos." : "No había nada que cambiar."; } }); },
   nota_int: (id) => ACCIONES.nota(id, { dataset: { ent: "interesado" } }),
   oferta: (id) => { const v0 = deLead(id); const u = ((ultimo.datos.unidades) || []).find((x) => x.folio === v0.unidad) || {}, p = u.precio_lista;
     if (!["published", "reserved"].includes(v0.publicacion_estado)) return sinPublicar(v0, u);
@@ -881,14 +882,15 @@ const ACCIONES = {
       campos: [...(fija ? [] : [{ nombre: "p_familia", etiqueta: "Tipo de grúa", tipo: "select", requerido: true, valor: x.familia, opciones: Object.entries(FAMILIA).map(([v, t]) => ({ v, t })) }, { nombre: "p_marca", etiqueta: "Marca", requerido: true, valor: x.marca }, { nombre: "p_modelo", etiqueta: "Modelo", requerido: true, valor: x.modelo }, { nombre: "p_anio", etiqueta: "Año", tipo: "tel", requerido: true, valor: x.anio }]),
         { nombre: "p_capacidad_t", etiqueta: "Capacidad (toneladas)", tipo: "tel", valor: x.capacidad_t == null ? "" : +x.capacidad_t }, { nombre: "p_horometro", etiqueta: "Horómetro (horas)", tipo: "tel", valor: x.horometro },
         { nombre: "p_ciudad", etiqueta: "Ciudad donde está", requerido: true, valor: x.ciudad }, { nombre: "p_estado", etiqueta: "Estado", tipo: "select", requerido: true, vacio: "Elige el estado", valor: x.edo, opciones: ESTADOS_MX.map((e) => ({ v: e, t: e })) }],
-      boton: "Guardar", enviar: async (v, k) => { const n = (t) => t == null ? null : numero(t), c = await comando("unidad_corregir", { p_asset_id: id, p_familia: v.p_familia || x.familia, p_marca: v.p_marca || x.marca, p_modelo: v.p_modelo || x.modelo, p_anio: v.p_anio ? numero(v.p_anio) : x.anio, p_capacidad_t: n(v.p_capacidad_t), p_horometro: n(v.p_horometro), p_ciudad: v.p_ciudad, p_estado: v.p_estado || null }, k);
+      boton: "Guardar", enviar: async (v, k) => { const n = (t) => t == null ? null : numero(t), c = await comando("unidad_corregir", { p_asset_id: id, p_familia: v.p_familia || x.familia, p_marca: v.p_marca || x.marca, p_modelo: v.p_modelo || x.modelo, p_anio: v.p_anio ? numero(v.p_anio) : x.anio, p_capacidad_t: n(v.p_capacidad_t), p_horometro: n(v.p_horometro), p_ciudad: v.p_ciudad, p_estado: v.p_estado || null,
+          p_antes: { tipo: r.familia, marca: r.marca, modelo: r.modelo, anio: r.anio, capacidad_t: r.capacidad_t, horometro: r.horometro, ciudad: r.ciudad, estado: r.estado_rep } }, k);
         return c.cambios ? `Corregida: ${pl(c.cambios, "dato")}.${c.en_sitio ? " Su página del sitio todavía trae el dato anterior." : ""}` : "No había nada que cambiar."; } }); },
   // Una nota se corrige, se mueve de día o se le pasa a otra persona. Lo que decía queda guardado.
   nota_editar: (id) => { const n = ((ultimo.datos.notas) || []).find((x) => x.id === id) || {};
     return hoja({ titulo: n.seguimiento ? "Mover o corregir el pendiente" : "Corregir la nota", nota: esc(nombreEntidad(n)), campos: [{ nombre: "p_texto", etiqueta: n.seguimiento ? "¿Qué hay que hacer?" : "Nota", tipo: "texto_largo", requerido: true, valor: n.texto },
         { nombre: "p_seguimiento", etiqueta: n.seguimiento ? "¿Para qué día?" : "Volver a contactar el", tipo: "fecha", requerido: !!n.seguimiento, valor: n.seguimiento || "", atajos: [{ t: "Mañana", v: hoyLocal(1) }, { t: "En 3 días", v: hoyLocal(3) }, { t: "En una semana", v: hoyLocal(7) }] },
         { nombre: "p_responsable", etiqueta: "¿Quién lo hace?", tipo: "select", requerido: true, valor: n.responsable || firma(), opciones: opcionesEquipo().concat(n.responsable && !opcionesEquipo().some((o) => o.v === n.responsable) ? [{ v: n.responsable, t: n.responsable }] : []) }],
-      boton: "Guardar", enviar: async (v, k) => { await comando("nota_corregir", { p_nota_id: id, ...v, p_firma: firma() }, k); return v.p_seguimiento ? `Listo. El ${fecha(v.p_seguimiento)} le aparece a ${v.p_responsable}.` : "Nota corregida."; } }); },
+      boton: "Guardar", enviar: async (v, k) => { await comando("nota_corregir", { p_nota_id: id, ...v, p_firma: firma(), p_antes: { texto: n.texto, seguimiento: n.seguimiento || null } }, k); return v.p_seguimiento ? `Listo. El ${fecha(v.p_seguimiento)} le aparece a ${v.p_responsable}.` : "Nota corregida."; } }); },
 };
 
 

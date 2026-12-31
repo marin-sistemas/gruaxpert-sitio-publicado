@@ -825,11 +825,12 @@ const ACCIONES = {
   retomar_int: (id) => { const v = ((ultimo.datos.cerrados) || []).find((x) => x.id === id) || deLead(id);
     return hoja({ titulo: "Retomar a este cliente", nota: `<b>${esc(quienEs(v))}</b>${v.nombre_unidad ? ", " + esc(v.nombre_unidad) : ""}. Vuelve a Interesados.`, campos: [{ nombre: "p_nota", etiqueta: "Por qué regresa", tipo: "texto_largo" }], boton: "Retomar",
       enviar: async (x, k) => { await comando("interesado_estado", { p_lead_id: id, p_accion: "retomar", ...x, p_firma: firma() }, k); return "Está otra vez en Interesados."; }, despues: () => { irA("interesados", id); ACCIONES.sig_paso(id, { dataset: { ent: "interesado" } }); } }); },
-  int_corregir: (id) => { const v = deLead(id), sin = !v.unidad;
+  int_datos: (id) => ACCIONES.int_corregir(id, { dataset: { modo: "datos" } }),
+  int_corregir: (id, el) => { const v = deLead(id), falta = !v.unidad, sin = falta && !(el && el.dataset.modo === "datos");
     return hoja({ titulo: sin ? "¿Por cuál grúa pregunta?" : "Corregir sus datos", nota: `${sin ? "Elige la grúa para poder agendarle visita y registrar su oferta." : "Se corrige en todos lados: WhatsApp, visitas y ofertas."}${v.dijo ? ` Dijo: «${esc(v.dijo)}».` : ""}`,
       campos: [...(sin ? [{ nombre: "p_unidad_folio", etiqueta: "Grúa que le interesa", tipo: "select", requerido: true, vacio: "Elige la grúa", opciones: enVentaOp() }] : []),
         { nombre: "p_nombre", etiqueta: "Nombre", requerido: true, valor: v.contacto || v.cliente }, { nombre: "p_telefono", etiqueta: "Teléfono (10 dígitos)", tipo: "tel", requerido: true, valor: v.telefono, alEscribir: (t) => digitos(t) === digitos(v.telefono) ? "" : yaEsta(t) },
-        ...(v.rfc ? [] : [{ nombre: "p_empresa", etiqueta: "Empresa", valor: v.empresa, requerido: !!v.empresa }]), ...(sin || v.ofertas || ["scheduled", "completed"].includes(v.estado) ? [] : [{ nombre: "p_unidad_folio", etiqueta: "Grúa que le interesa", tipo: "select", valor: v.unidad, opciones: enVentaOp().concat(enVentaOp().some((o) => o.v === v.unidad) ? [] : [{ v: v.unidad, t: v.nombre_unidad }]) }])],
+        ...(v.rfc ? [] : [{ nombre: "p_empresa", etiqueta: "Empresa", valor: v.empresa, requerido: !!v.empresa }]), ...(sin || v.ofertas || ["scheduled", "completed"].includes(v.estado) ? [] : [{ nombre: "p_unidad_folio", etiqueta: "Grúa que le interesa", tipo: "select", ...(falta ? { vacio: "Todavía no sabe cuál" } : { valor: v.unidad }), opciones: enVentaOp().concat(falta || enVentaOp().some((o) => o.v === v.unidad) ? [] : [{ v: v.unidad, t: v.nombre_unidad }]) }])],
       boton: "Guardar", enviar: async (x, k) => { const r = await comando("interesado_corregir", { p_lead_id: id, ...x, p_unidad_folio: x.p_unidad_folio === v.unidad ? null : x.p_unidad_folio || null, p_firma: firma() }, k); return r.cambios ? "Datos corregidos." : "No había nada que cambiar."; } }); },
   nota_int: (id) => ACCIONES.nota(id, { dataset: { ent: "interesado" } }),
   oferta: (id) => { const v0 = deLead(id); const u = ((ultimo.datos.unidades) || []).find((x) => x.folio === v0.unidad) || {}, p = u.precio_lista;
@@ -1606,7 +1607,7 @@ function aplicarFiltros() {
     const sel = (vista.filtros || {})[sec] || (ops[0][0] !== "*" && cards.length && !cu(ops[0][0]) ? "*" : ops[0][0]); // sin nada por atender, se enseña todo
     if (box) {
       const est = ops.filter((o) => !o[2] && o[0] !== "*" && cu(o[0])), uno = est.length < 2;
-      const ver = ops.filter((o, i) => o[0] === sel || (o[2] ? cu(o[0]) : i === 0 || (!uno && (o[0] === "*" || cu(o[0])))));
+      const ver = ops.filter((o, i) => o[0] === sel || (o[2] ? cu(o[0]) : i === 0 || ((!uno || o[0] === "cerrado") && (o[0] === "*" || cu(o[0])))));
       box.innerHTML = cards.length && ver.length > 1 ? ver.map((o, i) => (o[2] && i && !ver[i - 1][2] ? `<i class="fl-s"></i>` : "") + filT(o[1], cu(o[0]), o[0] === sel, `data-filtro="${o[0]}" data-sec="${sec}"`, o[2])).join("") : "";
       box.parentNode.classList.toggle("pocos", cards.length < 3);
     }
@@ -2795,8 +2796,8 @@ function fichaCliente(tel) {
   const nom = [...p.nombres][0] || p.tel, emp = [...p.empresas].filter((e) => e !== nom)[0];
   const bloque = (t, xs, f) => xs.length ? `<h3 class="al3-h">${t}</h3><div class="lista3">${xs.map(f).join("")}</div>` : "", ir = (o, k, id) => `<button type="button" class="fila3 va" data-k="${k}" data-id="${esc(id)}"><span class="tl"><svg><use href="#${o.ic}"/></svg></span><span class="t"><b>${esc(o.t)}</b>${o.s ? `<small>${esc(o.s)}</small>` : ""}</span><svg class="ch"><use href="#i-chev"/></svg></button>`;
   const { h, cerrar } = hojaLibre(`<h3>${esc(nom)}</h3><p class="nota">${[emp, p.rfc ? "RFC " + p.rfc : "", tel2(p.tel)].filter(Boolean).map(esc).join(", ")}${p.nombres.size > 1 ? `. También como ${[...p.nombres].slice(1).map(esc).join(", ")}` : ""}</p>
-    <div class="acciones" style="margin:0 0 6px"><a class="btn btn-wa btn-sm" href="${esc(wa(p.tel, ""))}" target="_blank" rel="noopener"><svg><use href="#i-wa"/></svg>WhatsApp</a><a class="btn btn-cl btn-sm" href="tel:+52${p.tel}">Llamar</a>
-      ${v0 ? `<button class="btn btn-cl btn-sm" data-h="sig_paso">Poner siguiente paso</button>` : ""}<button class="btn btn-cl btn-sm" data-h="otra">Pregunta por otra grúa</button>${v0 && v0.estado_interesado !== "converted" ? `<button class="btn btn-cl btn-sm" data-h="int_corregir">Corregir datos</button>` : ""}</div>
+    <div class="acciones" style="margin:12px 0 6px"><a class="btn btn-wa btn-sm" href="${esc(wa(p.tel, ""))}" target="_blank" rel="noopener"><svg><use href="#i-wa"/></svg>WhatsApp</a><a class="btn btn-cl btn-sm" href="tel:+52${p.tel}">Llamar</a>
+      ${v0 ? `<button class="btn btn-cl btn-sm" data-h="sig_paso">Poner siguiente paso</button>` : ""}<button class="btn btn-cl btn-sm" data-h="otra">Pregunta por otra grúa</button>${v0 && v0.estado_interesado !== "converted" ? `<button class="btn btn-cl btn-sm" data-h="int_datos">Corregir datos</button>` : ""}</div>
     ${bloque("Grúas por las que preguntó", p.vis, (v) => ir({ ic: "i-persona", t: v.nombre_unidad || "Falta saber cuál grúa", s: [v.estado_interesado === "converted" ? "Compró" : v.estado ? estadoVisita(v.estado) : "Preguntó", v.agendada ? fecha(v.agendada, true) : "", hace(v.creado)].filter(Boolean).join(", ") }, v.estado_interesado === "converted" ? "" : "interesados", v.id))}
     ${bloque("Ventas", p.op, (o) => ir({ ic: "i-recibo", t: o.nombre_unidad, s: `${o.folio}, ${estadoOp(o.estado).toLowerCase()}, ${mxn(o.monto)}` }, "expediente", o.id))}
     ${bloque("Ofertas", p.of, (o) => ir({ ic: "i-etiqueta", t: `${mxn(o.monto)} por ${o.nombre_unidad}`, s: `${estadoOferta(o)}, ${fecha(o.recibida)}` }, "ofertas", o.id))}
@@ -3454,7 +3455,7 @@ function secInteresados(d, oc) {
     if (cita) acc.push(B3("c_registro", v.id, "Hoja de registro"));
     if (v.unidad && (v.ofertas > 0 || ["scheduled", "completed"].includes(v.estado))) acc.push(B3("c_deposito_lead", v.id, "Convenio de depósito"));
     if (v.unidad && !v.rfc) acc.push(B3("facturacion", v.id, "Datos de facturación"));
-    acc.push(btnNota("interesado", v.id)); if (v.unidad) acc.push(B3("int_corregir", v.id, "Corregir datos")); acc.push(B3("cerrar_int", v.id, "Ya no le interesa"));
+    acc.push(btnNota("interesado", v.id)); acc.push(B3("int_datos", v.id, "Corregir datos")); acc.push(B3("cerrar_int", v.id, "Ya no le interesa"));
     const sig = nt ? [esc(nt.texto.length > 44 ? nt.texto.slice(0, 44) + "…" : nt.texto), lin([nt.seguimiento < hoyLocal() ? "atrasado, era el " + fecha(nt.seguimiento) : nt.seguimiento === hoyLocal() ? "hoy" : "el " + fecha(nt.seguimiento), esc(nt.responsable || "")])] : paso ? [est("Falta anotar cómo le fue", "a"), fecha(v.agendada, true), 1] : cita ? ["Visita", fecha(v.agendada, true)] : sin ? [est(falto ? "No llegó, falta qué sigue" : "Sin siguiente paso", "a"), "", 1] : ["—", ""];
     return renglon({ k: v.id, f: (v.unidad ? CLASE_I[p] : "singrua") + (sin ? " sinpaso" : ""), at: `data-oprecio="${pz}" data-opaso="${p}"`, g, t: quien, s, n: v.publicacion_estado === "reserved" ? "La apartó otro; sigue él" : "",
       c: [cel("", v.unidad ? nomG(v.nombre_unidad || "Sin grúa") : "Falta saber cuál", pz ? mxn(pz) : v.dijo ? esc(String(v.dijo).slice(0, 60)) : ""), cel("", segm(p, 4, PASOS_I[p]), (v.ofertas > 1 ? `${v.ofertas} ofertas` : falto ? "No llegó" : PASOS_I[p]) + (p || falto ? "" : " " + hace(v.creado)), "c-s"), cel("", sig[0], sig[1], sig[2] ? "c-f" : "")], acc: acc.join(""),

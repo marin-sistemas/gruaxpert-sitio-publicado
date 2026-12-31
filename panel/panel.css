@@ -2348,7 +2348,7 @@ body.app-interno .hoja .opciones.cortas .opcion:has(input:checked) :is(b,span){c
 .fila3.va .ch{width:18px;height:18px;flex:none;color:var(--tinta-3)}
 .fila3.va:hover{background:#F4F7FB}
 body.app-interno .lienzo .nota-l>div,body.app-interno .nota-l>div{display:block;margin:0}
-body.app-interno .nota-l .nota-b{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;margin-top:4px}
+body.app-interno .nota-l>.nota-b,body.app-interno .lienzo .nota-l>.nota-b{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;margin-top:4px}
 body.app-interno .nota-l .nota-b .chip{margin:0}
 .bita-i .antes{font-style:normal;color:var(--tinta-3)}
 .bita-i .acciones{margin-top:8px}

@@ -2358,3 +2358,5 @@ body.app-interno .hoja .seg label{display:grid;place-items:center;min-height:38p
 /* Una lista nunca es más ancha que la pantalla: el renglón largo se acomoda, no empuja */
 body.app-interno .lienzo .rejilla.tabla{grid-template-columns:minmax(0,1fr)}
 @media (max-width:719px){.l-avi .lr-r{display:grid;grid-template-columns:38px minmax(0,1fr) auto;gap:0 10px;align-items:center}.l-avi .c-g{grid-row:1/3;width:38px}.l-avi .c-t{grid-column:2/4}.l-avi .lr-r>.c-t+*{grid-column:2;grid-row:2;justify-self:start;text-align:left;min-width:0;max-width:100%}.l-avi .lr-r>.c-e{grid-column:3;grid-row:2;width:auto;max-width:none}}
+/* Una opción que queda sola en su fila la ocupa completa */
+.accs>button.p:first-child~button:last-child:nth-child(even),.accs>button:not(.p):first-child~button:last-child:nth-child(odd){grid-column:1/-1;grid-template-columns:auto 1fr;align-items:center}

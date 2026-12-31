@@ -112,6 +112,8 @@ function mostrarEntrada(msg) {
   const e = $("#error");
   e.textContent = msg || ""; e.classList.toggle("oculto", !msg);
 }
+let sinPintar = false;
+setInterval(() => { if (!sinPintar || ocupado() || !sesion || !ultimo) return; sinPintar = false; const y = window.scrollY; pintar(ultimo); window.scrollTo(0, y); }, 500);
 async function cargar() {
   if (demo && !esSitio && window.GX_DEMO && window.GX_DEMO[demo]) { ultimo = window.GX_DEMO[demo]; return pintar(ultimo); }
   if (!sesion) return mostrarEntrada();
@@ -125,7 +127,8 @@ async function cargar() {
   if (!pintada) $("#contenido").innerHTML = `<div class="vacio" style="margin-top:20px">Cargando tu panel…</div>`;
   $("#entrada").classList.add("oculto"); $("#panel").classList.remove("oculto");
   try { const nuevo = await comando("mi_panel");
-    if (pintada && ocupado() && !vista.expediente && !vista.revision && !document.querySelector(".cajon-fondo")) { ultimo = nuevo; return; }
+    if (pintada && ocupado() && !vista.expediente && !vista.revision && !document.querySelector(".cajon-fondo")) { ultimo = nuevo; sinPintar = true; return; }
+    sinPintar = false;
     ultimo = nuevo;
     if (vista.expediente) await abrirExpediente(vista.expediente);
     else if (vista.revision) await abrirRevision(vista.revision);
@@ -948,7 +951,6 @@ function tarjetaRecepcion(r, puntos) {
     const u = ((ultimo.datos || {}).unidades || []).find((x) => x.id === r.asset_id) || {};
     if (!u.precio_lista && !sinVendedor(r)) acc.push(`<button class="btn btn-yl btn-sm" data-accion="rc_precio" data-id="${r.asset_id}">Autorizar precio</button>`);
     if (!sinVendedor(r) && r.telefono) acc.push(`<button class="btn btn-cl btn-sm" data-accion="vendedor" data-id="${r.asset_id}">Editar vendedor</button>`);
-  if (r.estado !== "rechazada") acc.push(`<button class="btn btn-cl btn-sm" data-accion="corregir_unidad" data-id="${r.asset_id}">Corregir datos de la grúa</button>`);
     if (u.puede_programar) acc.push(`<button class="btn ${u.precio_lista ? "btn-yl" : "btn-cl"} btn-sm" data-accion="programar" data-id="${r.asset_id}">Programar revisión en sitio</button>`);
     if (r.origen === "renueva") acc.push(`<button class="btn btn-cl btn-sm" data-accion="rc_historial" data-id="${r.asset_id}">${r.historial ? "Editar historial" : "Historial de trabajo"}</button>`);
     acc.push(`<button class="btn btn-cl btn-sm" data-accion="rc_fotos" data-id="${r.asset_id}">Subir fotos</button>`);
@@ -956,6 +958,7 @@ function tarjetaRecepcion(r, puntos) {
   } else if (r.estado === "rechazada" && (ultimo.roles || []).includes("direction")) {
     acc.push(`<button class="btn btn-cl btn-sm" data-accion="rc_reabrir" data-id="${r.asset_id}">Reabrir</button>`);
   }
+  if (r.estado !== "rechazada") acc.push(`<button class="btn btn-cl btn-sm" data-accion="corregir_unidad" data-id="${r.asset_id}">Corregir datos</button>`);
   if (r.estado !== "rechazada") acc.push(btnNota("unidad", r.asset_id));
   if (r.telefono && r.estado !== "rechazada") acc.push(`<button class="btn btn-cl btn-sm" data-accion="escribir" data-ctx="vendedor" data-id="${r.asset_id}">Escribirle</button>`);
   const verFotos = (r.fotos || []).length + (r.fotos_formulario || 0);
@@ -1430,7 +1433,7 @@ function abrirUnidad(id) {
   const enS = rr && rr.en_sitio && rr.en_sitio.ruta, vivo = u && ["published", "reserved"].includes(pub) && (rr || {}).marca;
   h += partesExp(id, [
     ["vend", abierta ? "Revisión previa" : "Vendedor", rr ? bl("", tarjetaRecepcion(rr, D.puntos_recepcion || [])).replace("<h4></h4>", "") + hr("Con el vendedor", [viva && rr.telefono ? H("neto_escrito", "Su neto por escrito") : "", viva ? H("c_promesa", "Contrato de promesa") : "", viva && rr.telefono && puedeDir() ? H("acceso_vendedor", "Darle acceso a su panel") : ""]) : "", abierta || sinVendedor(rr)],
-    ["pub", "Publicación", u ? listaPublicar(u, rr, id) + `<div class="blq">${detalleUnidad(u, D)}</div>` + hr("Para anunciarla", [H("fotos_ficha", `Fotos de la ficha (${(u.fotos_ficha || []).length})`), H("textos", "Textos para Marketplace y Mercado Libre"), enS || vivo ? `<a class="btn btn-cl btn-sm" href="${enS ? esc(rr.en_sitio.ruta) : "/gruas/" + slugSitio(rr.marca, rr.modelo, rr.anio, folio) + "/"}" target="_blank" rel="noopener">Ver en el sitio</a>` : ""]) : "", u && !["reserved", "sold"].includes(pub) && !(pub === "published" && vis.length)],
+    ["pub", "Publicación", u ? listaPublicar(u, rr, id) + `<div class="blq">${detalleUnidad(u, D)}</div>` + hr("Para anunciarla", [viva && !["published", "reserved", "sold"].includes(pub) ? H("corregir_unidad", "Corregir sus datos") : "", H("fotos_ficha", `Fotos de la ficha (${(u.fotos_ficha || []).length})`), H("textos", "Textos para Marketplace y Mercado Libre"), enS || vivo ? `<a class="btn btn-cl btn-sm" href="${enS ? esc(rr.en_sitio.ruta) : "/gruas/" + slugSitio(rr.marca, rr.modelo, rr.anio, folio) + "/"}" target="_blank" rel="noopener">Ver en el sitio</a>` : ""]) : "", u && !["reserved", "sold"].includes(pub) && !(pub === "published" && vis.length)],
     ["prec", "Precio", cajaReferencias(u, id), false],
     ["cli", `Clientes${vis.length ? ` ${vis.length}` : ""}`, u ? (enVentaU(u) ? hr("Buscar comprador", [H("ofrecer", "¿A quién se la ofrezco?", true)]) : "") + bl("Interesados", vis.length ? `<div class="mini-l">${vis.map((v) => fila(esc(v.cliente || v.contacto || "Cliente"), lin([esc(v.estado ? estadoVisita(v.estado) : "Preguntó"), v.agendada ? fecha(v.agendada, true) : "", tel2(v.telefono)]), `<button class="btn btn-wa btn-ic" data-accion="escribir" data-ctx="interesado" data-id="${v.id}" aria-label="Escribirle"><svg><use href="#i-wa"/></svg></button>`)).join("")}</div>` : `<p class="sin">Nadie ha preguntado por esta grúa todavía.</p>`)
       + (ofs.length ? bl("Ofertas", `<div class="mini-l">${ofs.map((o) => fila(mxn(o.monto), `${esc(o.comprador || "Comprador")}, ${esc(estadoOferta(o)).toLowerCase()}`, ["received", "countered"].includes(o.estado) ? `<button class="btn btn-yl btn-sm" data-tab="ofertas">Responder</button>` : "")).join("")}</div>`) : "")
@@ -1545,7 +1548,7 @@ function alertasDe(d) {
   const fall = (d.avisos || []).filter((m) => m.estado === "fallido" || m.estado === "sin_contacto");
   if (fall.length) add("Avisos que no salieron", 0, { id: "fall", ic: "i-correo", t: pl(fall.length, "aviso"), s: "Revisa el teléfono o el correo y reintenta", ir: `data-tab="avisos"`, r: IR3("avisos", "Ver", null, true) });
   const refs = new Set((d.bandeja || []).filter((x) => !x.atendida && !x.spam).map((x) => String(x.id).slice(0, 8)));
-  (d.alertas || []).filter((a) => !refs.has(a.ref)).forEach((a) => add("Avisos del sistema", a.nivel === "alta", { ic: "i-campana", t: a.texto }));
+  (d.alertas || []).filter((a) => !refs.has(a.ref) && !(d.visitas || []).some((v) => v.id === a.ref)).forEach((a) => add("Avisos del sistema", a.nivel === "alta", { ic: "i-campana", t: a.texto }));
   return conPosp(A.map((a, i) => [a, i]).sort((x, y) => ORD_C.indexOf(x[0].k) - ORD_C.indexOf(y[0].k) || (y[0].n === "c") - (x[0].n === "c") || x[1] - y[1]).map((x) => x[0]));
 }
 const areaH = (a) => (CAUSAS[a.k] || ["s"])[0];
@@ -2818,7 +2821,7 @@ function fichaCliente(tel) {
 // Después de pintar: «Ya escribió antes» y botón de ficha en solicitudes e interesados.
 function marcarClientes() {
   const d = datosP(); if (!d.bandeja) return;
-  const P = personas(d), veces = (t) => { const p = P[digitos(t)]; return p ? p.sol.length + p.vis.length : 0; };
+  const P = personas(d), veces = (t) => { const p = P[digitos(t)]; return p ? vecesDe(p) : 0; };
   document.querySelectorAll('[data-panel="bandeja"] article[data-key], [data-panel="interesados"] article[data-key]').forEach((a) => {
     if (a.dataset.cli) return; a.dataset.cli = "1";
     const x = (d.bandeja || []).find((b) => b.id === a.dataset.key) || (d.visitas || []).find((v) => v.id === a.dataset.key); if (!x || !x.telefono) return;
@@ -3431,7 +3434,7 @@ function secBandeja(d, oc) {
     const pz = rg.p || (u.id && precioU(u) ? mxn(precioU(u)) : ""), viejo = !x.atendida && Date.now() - new Date(x.recibida) > 4 * 36e5;
     return renglon({ k: x.id, f: `${x.atendida ? "hechas " : "pend "}${vende ? "pv" : busca ? "pb" : "pc"}`, off: x.atendida, g: rg.fam || u.familia || bu.familia ? gi(rg.fam || u.familia || bu.familia) : `<span class="ti"><svg><use href="#i-persona"/></svg></span>`, t: esc(x.nombre || "Sin nombre"), s: lin([esc(x.empresa || ""), tel2(x.telefono)]),
       c: [cel("", que, lin([vende ? (rc ? "ya está en Recepción" : rec ? "por recibir" : "") : busca ? "" : esc(TIPO[x.tipo] || ""), (x.coincidencias || []).length ? `tenemos ${x.coincidencias.length} así` : ""])), cel("", pz || "—", pz ? (vende ? "quiere recibir" : "precio de la grúa") : "", "c-p"), cel("", viejo ? est(hace(x.recibida), "r") : hace(x.recibida), x.atendida ? "contestada" : "sin contestar")],
-      acc: (x.atendida ? "" : (rec ? B3("recibir", x.id, "Recibir grúa", true) : "") + B3("escribir", x.id, "Contestar", !rec, ` data-ctx="solicitud"`) + B3("atendida", x.id, "Ya le contestamos")) + btnNota("solicitud", x.id),
+      acc: (x.atendida ? (rec ? B3("recibir", x.id, "Recibir grúa") : "") : (rec ? B3("recibir", x.id, "Recibir grúa", true) : "") + B3("escribir", x.id, "Contestar", !rec, ` data-ctx="solicitud"`) + B3("atendida", x.id, "Ya le contestamos")) + btnNota("solicitud", x.id),
       x: `${rg.g ? datosX(delRegistro(x.mensaje)) : x.mensaje ? `<p class="tx">${esc(x.mensaje)}</p>` : ""}${datosX([["WhatsApp", tel2(x.telefono)], ["Prefiere el", x.fecha_preferida ? fecha(x.fecha_preferida) : ""], ["Folio de su solicitud", esc(String(x.id || "").replace(/-/g, "").slice(0, 8).toUpperCase())], ["Entró al panel como", rc ? fol(rc.folio) : ""]])}${coincidencias(x)}${notaLinea(x.id)}` }); }).join("");
   return sec1("bandeja", oc, panBandeja(d), listaL("sol", ["Persona", "Grúa", ">Precio", "Llegó"], av + fs, vacioL("Sin solicitudes", "Lo que escriban en el sitio cae aquí. Quien llame o mande WhatsApp se registra con «Contacto».")));
 }
@@ -3523,9 +3526,10 @@ function secAvisos(d) {
 }
 const secCuentas = () => `<div class="ctas">${HERRAMIENTAS.map(([t, fs]) => `<div class="caja"><h3>${esc(t)}</h3>${fs.map(([u, ic, n, s]) => `<a class="cta" href="${esc(u)}"${/^https?:/.test(u) ? ' target="_blank" rel="noopener noreferrer"' : ""}><span class="ti"><svg><use href="#${ic}"/></svg></span><span><b>${esc(n)}</b><small>${esc(s)}</small></span><svg class="ch"><use href="#i-externo"/></svg></a>`).join("")}</div>`).join("")}</div>`;
 // ---- Contactos: todos los que han escrito, con su ficha y su chat
+const vecesDe = (p) => p.sol.length + p.vis.filter((v) => !p.sol.some((s) => s.lead_id === v.id)).length;
 function directorioWa(d, on) {
   const P = Object.values(personas(d)).map((p) => { const fs = p.sol.map((x) => x.recibida).concat(p.vis.map((v) => v.creado), p.cer.map((v) => v.fecha || v.creado), p.cot.map((c) => c.creada)).filter(Boolean).sort(), u = p.vis.concat(p.cer).map((v) => v.nombre_unidad).filter(Boolean)[0], s = p.sol.slice().sort((a, b) => a.recibida < b.recibida ? 1 : -1)[0], rg = s ? deRegistro(s.mensaje) : {}, ux = uDe(d, { nombre_unidad: u });
-    return { tel: p.tel, n: [...p.nombres][0] || tel2(p.tel), u: u || sinTipo(rg.g) || (s ? (s.tipo === "sell_crane" && s.mensaje ? String(s.mensaje).replace(/\s+/g, " ").slice(0, 70) : TIPO[s.tipo]) : ((((p.cot[0] || {}).opciones || [])[0]) || {}).titulo || "Sin grúa elegida"), fam: ux.familia || rg.fam, f: fs[fs.length - 1], q: p.sol.length + p.vis.length, pend: p.sol.some((x) => !x.atendida), g: p.op.length ? "co" : p.vis.length ? "in" : s && s.tipo === "sell_crane" ? "ve" : s ? "es" : p.cot.length ? "ct" : "ce", nc: p.cot.length, of: p.of.length }; }).sort((a, b) => a.f < b.f ? 1 : -1);
+    return { tel: p.tel, n: [...p.nombres][0] || tel2(p.tel), u: u || sinTipo(rg.g) || (s ? (s.tipo === "sell_crane" && s.mensaje ? String(s.mensaje).replace(/\s+/g, " ").slice(0, 70) : TIPO[s.tipo]) : ((((p.cot[0] || {}).opciones || [])[0]) || {}).titulo || "Sin grúa elegida"), fam: ux.familia || rg.fam, f: fs[fs.length - 1], q: vecesDe(p), pend: p.sol.some((x) => !x.atendida), g: p.op.length ? "co" : p.vis.length ? "in" : s && s.tipo === "sell_crane" ? "ve" : s ? "es" : p.cot.length ? "ct" : "ce", nc: p.cot.length, of: p.of.length }; }).sort((a, b) => a.f < b.f ? 1 : -1);
   const GR = [["co", "Compraron o apartaron"], ["in", "Interesados en una grúa"], ["ve", "Quieren vender"], ["ct", "Con cotización"], ["es", "Sólo han escrito"], ["ce", "Cerrados"]], fl = vista.coF && P.some((p) => p.g === vista.coF) ? vista.coF : "*", np = P.filter((p) => p.pend).length;
   return `${tabM({ id: "wa", l: "Contactos", n: P.length, em: np ? `${np} sin contestar` : "Todos contestados", acc: bM("contacto", "g-mas", "Registrar", 1) + bM("ia_responder", "i-chispa", "Contestar con IA", 0, "x") + bM("pegar", "i-wa", "Pegar un chat", 0, "x"),
       fil: GR.filter(([k]) => P.some((p) => p.g === k)).length > 1 ? filT("Todos", P.length, fl === "*", 'data-cof="*"') + GR.map(([k, t]) => [k, t, P.filter((p) => p.g === k).length]).filter((x) => x[2]).map(([k, t, q]) => filT(t, q, fl === k, `data-cof="${k}"`)).join("") : "", vis: P.length > 4 ? `<label class="busq"><svg><use href="#i-lupa"/></svg><input type="search" data-wdbusca placeholder="Nombre, teléfono o grúa" aria-label="Buscar en contactos"></label>` : "" })}

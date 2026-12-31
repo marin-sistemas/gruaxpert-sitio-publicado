@@ -327,7 +327,7 @@
 
   const llamar = (cuerpo) => fetch(FN, { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify(Object.assign({ t: token }, interno ? { interno: 1 } : {}, cuerpo || {})) });
-  const evento = (e, o) => llamar({ evento: e, opcion: o }).catch(() => {});
+  const evento = (e, o) => llamar({ evento: e, opcion: o }).then((r) => r.json()).then((j) => !!(j && j.ok)).catch(() => false);
   const waLiga = (txt) => `https://wa.me/${G.CONTACTO.waUrl}?text=${encodeURIComponent(txt)}`;
   const nombreCli = () => String(((C.cliente || {}).atencion || (C.cliente || {}).nombre || "")).trim();
   const pila = () => G.pila(nombreCli());
@@ -443,7 +443,11 @@
       window.open(waLiga(`Hola, soy ${nombreCli() || "cliente"}. Tengo una pregunta sobre la *${C.opciones[i].titulo}* de la cotización *${C.folio}*: `), "_blank", "noopener"); return; }
     if (t.matches("[data-elegir]")) { const i = +t.dataset.elegir;
       if (C.elegida === i) { evento("visita", i); window.open(waLiga(msgVisita(i)), "_blank", "noopener"); return; }
-      t.disabled = true; evento("elegir", i).then(() => { C.elegida = i; pintar();
+      t.disabled = true; evento("elegir", i).then((ok) => { t.disabled = false;
+        if (!ok) return toast(`<b>No pudimos registrar tu elección.</b>Revisa tu señal y vuelve a tocar, o mándanosla por WhatsApp.
+          <div class="cw-acc"><a class="cw-b cw-b-am cw-b-sm" href="${waLiga(msgVisita(i))}" target="_blank" rel="noopener" data-cerrar>${ic("wa")}Mandar por WhatsApp</a><button type="button" class="cw-b cw-b-bl cw-b-sm" data-cerrar>Cerrar</button></div>`);
+        C.elegida = i; pintar();
+        if (interno) return toast(`<b>Así la elige tu cliente.</b>La abriste desde un equipo de GrúaXpert: aquí no se registra ni se manda aviso.<div class="cw-acc"><button type="button" class="cw-b cw-b-bl cw-b-sm" data-cerrar>Entendido</button></div>`);
         toast(`<b>Listo, ya le avisamos a ${esc(C.firma || "tu asesor")}.</b>Elegiste la ${esc(C.opciones[i].titulo)}. ¿Agendamos la visita para que la veas trabajando?
           <div class="cw-acc"><a class="cw-b cw-b-am cw-b-sm" href="${waLiga(msgVisita(i))}" target="_blank" rel="noopener" data-cerrar>${ic("wa")}Agendar visita</a><button type="button" class="cw-b cw-b-bl cw-b-sm" data-cerrar>Después</button></div>`); });
     }

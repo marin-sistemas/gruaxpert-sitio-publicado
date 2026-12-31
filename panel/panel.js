@@ -144,6 +144,8 @@ $("#form-entrar").addEventListener("submit", async (ev) => {
   catch (err) { mostrarEntrada(err.message); }
   finally { b.disabled = false; b.textContent = "Entrar"; }
 });
+// Si algo falla sin que nadie lo atienda, se dice; antes el botón simplemente no hacía nada.
+addEventListener("unhandledrejection", (e) => { const m = e.reason && e.reason.message; if (m && sesion && !/^(AbortError|ResizeObserver)/.test(m)) avisar(m); });
 $("#btn-campana").addEventListener("click", () => irA("alertas"));
 $("#btn-mas").addEventListener("click", () => ACCIONES.mas());
 $("#btn-buscar").addEventListener("click", () => { const i = $("#busca-global"), si = document.body.classList.toggle("busca"); if (!i) return; if (si) { scrollTo({ top: 0 }); i.focus(); } else { i.value = ""; $("#busca-res").classList.add("oculto"); } });
@@ -544,7 +546,34 @@ const opciones = (o) => Object.entries(o).map(([v, t]) => ({ v, t }));
 const hoyLocal = (dias) => { const d = new Date(Date.now() + (dias || 0) * 864e5); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-"); };
 const numero = (v) => { const n = Number(String(v ?? "").replace(/[^0-9.]/g, "")); return Number.isFinite(n) ? n : null; };
 
-function hoja({ titulo, nota, campos, boton, peligro, enviar }) {
+// Dinero: «5.6 millones» y «250 mil» también se entienden; con números se le ponen comas mientras se escribe.
+function dineroDe(t) {
+  const s = String(t ?? "").toLowerCase(), n = numero(s); if (!/\d/.test(s) || n == null) return null;
+  return /mill|mdp|\d\s*m\b/.test(s) ? Math.round(n * 1e6) : /\bmil\b|\d\s*k\b/.test(s) ? Math.round(n * 1e3) : n;
+}
+const conComas = (t) => { const [e, ...d] = String(t).replace(/[^0-9.]/g, "").split("."); return e.replace(/^0+(?=\d)/, "").replace(/\B(?=(\d{3})+(?!\d))/g, ",") + (d.length ? "." + d.join("").slice(0, 2) : ""); };
+// ---- Capturas a medias: lo que se estaba escribiendo se guarda en este equipo hasta que se registra o se descarta ----
+const borrLee = (k) => { try { const b = JSON.parse(localStorage.getItem("gx_borr_" + k) || "null"); return b && Date.now() - b.t < 48 * 36e5 ? b : null; } catch (e) { return null; } };
+const borrPon = (k, v) => { try { v ? localStorage.setItem("gx_borr_" + k, JSON.stringify({ t: Date.now(), v })) : localStorage.removeItem("gx_borr_" + k); } catch (e) { /* sin espacio: la captura sigue en pantalla */ } };
+const borrTodos = () => { try { Object.keys(localStorage).filter((k) => k.startsWith("gx_borr_")).forEach((k) => localStorage.removeItem(k)); } catch (e) { /* nada que borrar */ } };
+const leeForm = (f) => Object.fromEntries([...new FormData(f)].filter(([, v]) => typeof v === "string" && v !== ""));
+function ponForm(form, vals) {
+  Object.entries(vals).forEach(([k, v]) => { if (v == null || v === "") return; const xs = [...form.querySelectorAll(`[name="${k}"]`)]; if (!xs.length) return;
+    if (xs[0].type === "radio") { const r = xs.find((x) => x.value === v); if (r) r.checked = true; } else if (xs[0].type === "checkbox") xs[0].checked = true;
+    else { xs[0].value = xs[0].dataset.din != null ? conComas(v) : v; if (xs[0].type === "hidden" && xs[0].pinta) xs[0].pinta(); } });
+}
+const ultimaHoja = () => [...document.querySelectorAll(".hoja-fondo")].pop();
+// Pregunta corta antes de perder algo. Regresa true si dijo que sí.
+const pregunta = (t, s, si, no) => new Promise((ok) => {
+  const f = document.createElement("div"); f.className = "hoja-fondo";
+  f.innerHTML = `<div class="hoja aparece chica" role="alertdialog" aria-label="${esc(t)}"><h3>${esc(t)}</h3><p class="nota">${esc(s)}</p><div class="pie"><button type="button" class="btn btn-cl" data-si>${esc(si)}</button><button type="button" class="btn btn-yl" data-no>${esc(no)}</button></div></div>`;
+  const fin = (v) => { f.remove(); document.removeEventListener("keydown", te, true); ok(v); }, te = (e) => { if (e.key === "Escape") { e.stopPropagation(); fin(false); } };
+  f.addEventListener("click", (e) => { if (e.target.closest("[data-si]")) fin(true); else if (e.target === f || e.target.closest("[data-no]")) fin(false); });
+  document.addEventListener("keydown", te, true); document.body.appendChild(f); f.querySelector("[data-no]").focus();
+});
+
+// despues(v, r): lo que sigue, ya con el panel al día · borrador: clave para no perder una captura larga
+function hoja({ titulo, nota, campos, boton, peligro, enviar, despues, borrador }) {
   const llave = (crypto.randomUUID && crypto.randomUUID()) || String(Date.now()) + Math.random();
   const fondo = document.createElement("div");
   fondo.className = "hoja-fondo";
@@ -555,72 +584,126 @@ function hoja({ titulo, nota, campos, boton, peligro, enviar }) {
       <button type="submit" class="btn ${peligro ? "btn-peligro" : "btn-yl"}">${esc(boton || "Guardar")}</button></div></form>`;
   document.body.appendChild(fondo);
   const form = fondo.querySelector("form"), err = fondo.querySelector(".error"), btn = form.querySelector("[type=submit]");
-  const tecla = (e) => { if (e.key === "Escape") cerrar(); };
+  let guardando = false;
+  const caja = (c) => form.querySelector(`[data-c="${c.nombre}"]`), porNombre = (n) => campos.find((c) => c.nombre === n);
+  campos.filter((c) => c.tipo === "busca").forEach((c) => armarBusca(caja(c), c));
+  const conArchivos = () => [...form.querySelectorAll("[type=file]")].some((i) => i.files.length);
+  const inicial = JSON.stringify(leeForm(form)), tocada = () => conArchivos() || JSON.stringify(leeForm(form)) !== inicial;
   const cerrar = () => { fondo.remove(); document.removeEventListener("keydown", tecla); };
+  // Un toque afuera, Escape o «Cancelar» no borran lo escrito sin preguntar.
+  const salir1 = async () => { if (guardando) return; if (!tocada()) return cerrar();
+    if (await pregunta("¿Descartas lo que escribiste?", "Todavía no se ha guardado.", "Descartar", "Seguir aquí")) { if (borrador) borrPon(borrador, null); cerrar(); } };
+  const tecla = (e) => { if (e.key === "Escape" && ultimaHoja() === fondo) salir1(); };
   document.addEventListener("keydown", tecla);
-  fondo.addEventListener("click", (e) => { if (e.target === fondo || e.target.hasAttribute("data-cerrar")) cerrar(); });
+  fondo.addEventListener("click", (e) => { if (e.target === fondo || e.target.closest("[data-cerrar]")) return salir1();
+    const p = e.target.closest("[data-pon]"); if (p) { const i = form.elements[p.dataset.pon]; i.value = p.dataset.v; i.dispatchEvent(new Event("input", { bubbles: true })); i.focus(); } });
   form.querySelectorAll(".subir input").forEach((inp) => inp.addEventListener("change", () => {
     const n = inp.files.length, b = inp.closest(".subir").querySelector("[data-elegido]");
     b.textContent = n > 1 ? `${n} archivos elegidos` : n ? inp.files[0].name : "Toma una foto o elige un archivo";
   }));
-  const primero = form.querySelector("input:not([type=file]):not([type=radio]):not([type=checkbox]),select,textarea");
-  if (primero && matchMedia("(pointer:fine)").matches) primero.focus();
+  const quitaMal = (el) => { const x = el.closest("[data-c]"); if (x) x.classList.remove("mal"); if (!form.querySelector(".mal")) err.classList.add("oculto"); };
+  form.addEventListener("input", (e) => {
+    const t = e.target; quitaMal(t);
+    if (t.dataset.din != null && /^[\d,.$\s]*$/.test(t.value)) { const fin = t.value.length - t.selectionStart; t.value = conComas(t.value); const p = Math.max(0, t.value.length - fin); try { t.setSelectionRange(p, p); } catch (x) { /* el cursor se queda donde está */ } }
+    const c = porNombre(t.name); if (c && c.alEscribir) { const a = caja(c).querySelector(".campo-av"), h = c.alEscribir(t.value, form) || ""; if (a && a.innerHTML !== h) a.innerHTML = h; }
+    if (borrador) borrPon(borrador, tocada() ? leeForm(form) : null);
+  });
+  form.addEventListener("change", (e) => { const t = e.target; quitaMal(t);
+    if (t.dataset.din != null && t.value.trim()) { const n = dineroDe(t.value); if (n != null) t.value = conComas(n); }
+    const c = porNombre(t.name); if (c && c.alCambiar) c.alCambiar(t.value, form, cerrar); });
+  // «Siguiente» del teclado pasa al otro campo; guardar es sólo con su botón o al terminar el último.
+  form.addEventListener("keydown", (e) => { if (e.key !== "Enter" || e.target.tagName !== "INPUT" || ["checkbox", "radio", "file"].includes(e.target.type) || e.defaultPrevented) return; e.preventDefault();
+    const xs = [...form.querySelectorAll("input:not([type=hidden]):not([type=file]):not([type=radio]):not([type=checkbox]),select,textarea")], i = xs.indexOf(e.target); xs[i + 1] ? xs[i + 1].focus() : form.requestSubmit(btn); });
+  const previo = borrador && borrLee(borrador);
+  if (previo && !tocada()) {
+    form.querySelector("h3").insertAdjacentHTML("afterend", `<div class="borr"><p>Dejaste una captura a medias ${hace(new Date(previo.t).toISOString())}${previo.v.p_marca || previo.v.p_nombre ? `: <b>${esc([previo.v.p_marca, previo.v.p_modelo].filter(Boolean).join(" ") || previo.v.p_nombre)}</b>` : ""}.</p><button type="button" class="btn btn-yl btn-sm" data-b1>Seguir con ella</button><button type="button" class="btn btn-cl btn-sm" data-b0>Empezar de cero</button></div>`);
+    const b = form.querySelector(".borr"); b.querySelector("[data-b1]").onclick = () => { form.reset(); ponForm(form, previo.v); b.remove(); }; b.querySelector("[data-b0]").onclick = () => { borrPon(borrador, null); b.remove(); };
+  }
+  const primero = form.querySelector("input:not([type=file]):not([type=radio]):not([type=checkbox]):not([type=hidden]),select,textarea");
+  if (primero && matchMedia("(pointer:fine)").matches && !previo) primero.focus();
+  const falla = (c, t) => { err.textContent = t; err.classList.remove("oculto"); const x = c && caja(c); if (!x) return;
+    x.classList.add("mal"); const i = x.querySelector("input:not([type=hidden]),select,textarea"); if (i) i.focus({ preventScroll: true }); x.scrollIntoView({ block: "center", behavior: "smooth" }); };
   form.addEventListener("submit", async (ev) => {
-    ev.preventDefault();
+    ev.preventDefault(); if (guardando) return;
+    form.querySelectorAll(".mal").forEach((x) => x.classList.remove("mal"));
     const v = {};
     for (const c of campos) {
-      if (c.tipo === "sino") { v[c.nombre] = form.querySelector(`[name="${c.nombre}"]:checked`)?.value === "si"; continue; }
+      if (c.tipo === "sino") { const m = form.querySelector(`[name="${c.nombre}"]:checked`); if (!m) return falla(c, `Elige una opción en «${c.etiqueta}».`); v[c.nombre] = m.value === "si"; continue; }
       if (c.tipo === "opciones") {
         const x = form.querySelector(`[name="${c.nombre}"]:checked`)?.value || null;
-        if (c.requerido && !x) { err.textContent = `Elige «${c.etiqueta}».`; err.classList.remove("oculto"); return; }
+        if (c.requerido && !x) return falla(c, `Elige «${c.etiqueta}».`);
         v[c.nombre] = x; continue;
       }
       if (c.tipo === "acepto") {
         v[c.nombre] = !!form.querySelector(`[name="${c.nombre}"]`).checked;
-        if (c.requerido && !v[c.nombre]) { err.textContent = c.falta || "Confirma para continuar."; err.classList.remove("oculto"); return; }
+        if (c.requerido && !v[c.nombre]) return falla(c, c.falta || "Confirma para continuar.");
         continue;
       }
       if (c.tipo === "archivo") {
         const fs = Array.from(form.querySelector(`[name="${c.nombre}"]`).files || []);
-        if (c.requerido && !fs.length) { err.textContent = `Falta «${c.etiqueta}».`; err.classList.remove("oculto"); return; }
-        if (fs.length > (c.max || 1)) { err.textContent = `Máximo ${c.max || 1} archivo${(c.max || 1) > 1 ? "s" : ""}.`; err.classList.remove("oculto"); return; }
+        if (c.requerido && !fs.length) return falla(c, `Falta «${c.etiqueta}».`);
+        if (fs.length > (c.max || 1)) return falla(c, `Máximo ${c.max || 1} archivo${(c.max || 1) > 1 ? "s" : ""}.`);
         v[c.nombre] = c.max > 1 ? fs : fs[0] || null; continue;
       }
       const el = form.elements[c.nombre]; let x = el ? el.value.trim() : "";
-      if (c.tipo === "dinero") x = x === "" ? null : numero(x);
+      if (c.tipo === "busca" && !x) { const q = caja(c).querySelector("[data-q]").value.trim(); if (q || c.requerido) return falla(c, q ? `Toca a quién te refieres en la lista de «${c.etiqueta}».` : `Elige «${c.etiqueta}».`); }
+      if (c.tipo === "dinero") { if (x !== "" && dineroDe(x) == null) return falla(c, `En «${c.etiqueta}» escribe una cantidad.`); x = dineroDe(x); }
       if (x === "") x = null;
-      if (c.requerido && (x == null || x === "")) { err.textContent = `Falta «${c.etiqueta}».`; err.classList.remove("oculto"); return; }
+      if (c.requerido && x == null) return falla(c, `Falta «${c.etiqueta}».`);
+      if (x != null && /10 dígitos/.test(c.etiqueta) && digitos(x).length !== 10) return falla(c, `Revisa el teléfono: lleva 10 dígitos y escribiste ${String(x).replace(/\D/g, "").length}.`);
+      if (x != null && c.min && String(x).length < c.min) return falla(c, c.falta || `Cuéntalo un poco más en «${c.etiqueta}».`);
+      const mal = c.valida && c.valida(x, v); if (mal) return falla(c, mal);
       v[c.nombre] = x;
     }
-    btn.disabled = true; btn.textContent = "Guardando…"; err.classList.add("oculto");
-    try { const msg = await enviar(v, llave); cerrar(); avisar(msg || "Listo."); await cargar(); }
-    catch (e) { err.textContent = e.message; err.classList.remove("oculto"); btn.disabled = false; btn.textContent = boton || "Guardar"; }
+    guardando = true; form.inert = true; btn.disabled = true; btn.textContent = "Guardando…"; err.classList.add("oculto");
+    try { const r = await enviar(v, llave); if (borrador) borrPon(borrador, null); guardando = false; cerrar(); avisar((r && r.msg) || (typeof r === "string" ? r : "") || "Listo."); await cargar(); if (despues && sesion && ultimo) despues(v, r); }
+    catch (e) { guardando = false; form.inert = false; falla(null, e.message); btn.disabled = false; btn.textContent = boton || "Guardar"; }
   });
+  return fondo;
+}
+// Elegir de una lista larga escribiendo: nombre, teléfono, grúa o folio. Hay que tocar una opción; no toma la primera sola.
+function armarBusca(box, c) {
+  const q = box.querySelector("[data-q]"), val = box.querySelector("[type=hidden]"), l = box.querySelector(".busca-l"), xs = c.opciones.map((o) => Object.assign({ n: normal([o.t, o.s, o.x].join(" ")), d: digitos(o.x) }, o)); let hits = [], sel = 0;
+  const pon = (o) => { val.value = o ? o.v : ""; if (o) q.value = o.t; box.classList.toggle("ya", !!o); l.classList.add("oculto"); };
+  val.pinta = () => { const o = xs.find((x) => x.v === val.value); if (o) pon(o); };
+  const pinta = () => { const t = normal(q.value.trim()), n = t.replace(/\D/g, ""), ws = t.split(/\s+/).filter(Boolean);
+    hits = xs.filter((o) => ws.every((w) => o.n.includes(w)) || (n.length >= 4 && o.d.includes(n))); sel = 0; const m = hits.slice(0, 7);
+    l.innerHTML = m.map((o, i) => `<button type="button" data-o="${i}"${i ? "" : ' class="sel"'}><b>${esc(o.t)}</b><small>${esc(o.s || "")}</small></button>`).join("") + (hits.length > 7 ? `<p>${hits.length - 7} más. Escribe para acercarte.</p>` : hits.length ? "" : `<p>Nadie con «${esc(q.value.trim())}».</p>`); l.classList.remove("oculto"); };
+  q.addEventListener("input", () => { val.value = ""; box.classList.remove("ya"); pinta(); }); q.addEventListener("click", () => { if (!val.value) pinta(); });
+  q.addEventListener("keydown", (e) => { const m = Math.min(7, hits.length); if (l.classList.contains("oculto")) { if (e.key === "ArrowDown") { e.preventDefault(); pinta(); } return; }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (!m) return; sel = (sel + (e.key === "ArrowDown" ? 1 : -1) + m) % m; l.querySelectorAll("button").forEach((b, i) => b.classList.toggle("sel", i === sel)); }
+    if (e.key === "Enter") { e.preventDefault(); if (hits[sel]) pon(hits[sel]); }
+    if (e.key === "Escape") { e.stopPropagation(); l.classList.add("oculto"); } });
+  l.addEventListener("pointerdown", (e) => e.preventDefault()); l.addEventListener("click", (e) => { const b = e.target.closest("[data-o]"); if (b) { pon(hits[+b.dataset.o]); val.dispatchEvent(new Event("change", { bubbles: true })); } });
+  q.addEventListener("blur", () => setTimeout(() => l.classList.add("oculto"), 120));
+  if (c.valor) { val.value = c.valor; val.pinta(); }
 }
 function campoHtml(c) {
-  const id = "c-" + c.nombre, val = c.valor == null ? "" : c.valor;
+  const id = "c-" + c.nombre, val = c.valor == null ? "" : c.valor, k = ` data-c="${c.nombre}"`;
   let ctl;
   if (c.tipo === "select") ctl = `<select id="${id}" name="${c.nombre}">${c.vacio ? `<option value="">${esc(c.vacio)}</option>` : ""}${c.opciones.map((o) =>
       `<option value="${esc(o.v)}"${String(o.v) === String(val) ? " selected" : ""}>${esc(o.t)}</option>`).join("")}</select>`;
-  else if (c.tipo === "texto_largo") ctl = `<textarea id="${id}" name="${c.nombre}">${esc(val)}</textarea>`;
-  else if (c.tipo === "opciones") return `<div class="campo"><span>${esc(c.etiqueta)}</span><div class="opciones" role="radiogroup">${c.opciones.map((o) =>
+  else if (c.tipo === "texto_largo") ctl = `<textarea id="${id}" name="${c.nombre}"${c.pista ? ` placeholder="${esc(c.pista)}"` : ""}>${esc(val)}</textarea>`;
+  else if (c.tipo === "busca") return `<div class="campo busca"${k}><span>${esc(c.etiqueta)}</span><input type="text" data-q placeholder="${esc(c.pista || "Escribe nombre, teléfono o grúa")}" autocomplete="off" aria-label="${esc(c.etiqueta)}"><input type="hidden" name="${c.nombre}"><div class="busca-l oculto"></div></div>`;
+  else if (c.tipo === "opciones") return `<div class="campo"${k}><span>${esc(c.etiqueta)}</span><div class="opciones${c.corta ? " cortas" : ""}" role="radiogroup">${c.opciones.map((o) =>
       `<label class="opcion"><input type="radio" name="${c.nombre}" value="${esc(o.v)}"${String(o.v) === String(val) ? " checked" : ""}><span class="pt"></span>
        <span><b>${esc(o.t)}</b>${o.d ? `<small>${esc(o.d)}</small>` : ""}</span></label>`).join("")}</div></div>`;
-  else if (c.tipo === "acepto") return `<label class="acepto"><input type="checkbox" name="${c.nombre}"${c.valor ? " checked" : ""}><span>${esc(c.etiqueta)}</span></label>`;
-  else if (c.tipo === "archivo") return `<div class="campo"><span>${esc(c.etiqueta)}${c.requerido ? "" : " (opcional)"}</span>
+  else if (c.tipo === "acepto") return `<label class="acepto"${k}><input type="checkbox" name="${c.nombre}"${c.valor ? " checked" : ""}><span>${esc(c.etiqueta)}</span></label>`;
+  else if (c.tipo === "archivo") return `<div class="campo"${k}><span>${esc(c.etiqueta)}${c.requerido ? "" : " (opcional)"}</span>
       <label class="subir"><input type="file" name="${c.nombre}" accept="${c.acepta || "image/*,application/pdf"}"${c.max > 1 ? " multiple" : ""}>
       <span class="ic">+</span><span><b data-elegido>${c.max > 1 ? "Toma fotos o elígelas" : "Toma una foto o elige un archivo"}</b>
       <small>${esc(c.ayuda || "Foto clara o PDF, hasta 8 MB.")}</small></span></label></div>`;
-  else if (c.tipo === "sino") return `<div class="campo"><span>${esc(c.etiqueta)}</span><div class="seg">
-      <label><input type="radio" name="${c.nombre}" value="si"${c.valor !== false ? " checked" : ""}>${esc(c.si || "Sí")}</label>
-      <label><input type="radio" name="${c.nombre}" value="no"${c.valor === false ? " checked" : ""}>${esc(c.no || "No")}</label></div></div>`;
+  // elegir: no viene marcado nada; quien captura tiene que decirlo
+  else if (c.tipo === "sino") return `<div class="campo"${k}><span>${esc(c.etiqueta)}</span><div class="seg">
+      <label><input type="radio" name="${c.nombre}" value="si"${!c.elegir && c.valor !== false ? " checked" : ""}>${esc(c.si || "Sí")}</label>
+      <label><input type="radio" name="${c.nombre}" value="no"${!c.elegir && c.valor === false ? " checked" : ""}>${esc(c.no || "No")}</label></div></div>`;
   else {
     const t = { dinero: "text", fecha: "date", fechahora: "datetime-local", tel: "tel" }[c.tipo] || "text";
-    const im = c.tipo === "dinero" ? ` inputmode="numeric"` : c.tipo === "tel" ? ` inputmode="tel"` : "";
+    const im = c.tipo === "dinero" ? ` inputmode="decimal" data-din` : c.tipo === "tel" ? ` inputmode="tel"` : "";
     const v = c.tipo === "dinero" && val !== "" ? new Intl.NumberFormat("es-MX").format(val) : val;
     ctl = `<input id="${id}" name="${c.nombre}" type="${t}"${im} value="${esc(v)}" autocomplete="off">`;
   }
-  return `<label class="campo" for="${id}"><span>${esc(c.etiqueta)}${c.requerido ? "" : " (opcional)"}</span>${ctl}${c.ayuda ? `<small>${esc(c.ayuda)}</small>` : ""}</label>`;
+  return `<div${k}><label class="campo" for="${id}"><span>${esc(c.etiqueta)}${c.requerido ? "" : " (opcional)"}</span>${ctl}${c.ayuda ? `<small>${esc(c.ayuda)}</small>` : ""}</label>${c.atajos ? `<div class="atajos">${c.atajos.map((a) => `<button type="button" class="btn btn-cl btn-sm" data-pon="${c.nombre}" data-v="${esc(a.v)}">${esc(a.t)}</button>`).join("")}</div>` : ""}${c.alEscribir ? `<div class="campo-av">${val ? c.alEscribir(val) || "" : ""}</div>` : ""}</div>`;
 }
 function avisar(t) {
   document.querySelectorAll(".aviso").forEach((x) => x.remove());
@@ -629,68 +712,156 @@ function avisar(t) {
 }
 const buscar = (lista, id) => ((ultimo && ultimo.datos && ultimo.datos[lista]) || []).find((x) => x.id === id) || {};
 
-const ACCIONES = {
-  contacto: () => hoja({ titulo: "Registrar contacto", nota: "Para quien escribió por WhatsApp o llamó. Queda como atendido.",
-    campos: [{ nombre: "p_nombre", etiqueta: "Nombre", requerido: true }, { nombre: "p_telefono", etiqueta: "Teléfono (10 dígitos)", tipo: "tel", requerido: true },
-      { nombre: "p_empresa", etiqueta: "Empresa" },
-      { nombre: "p_unidad_folio", etiqueta: "Unidad que le interesa", tipo: "select", vacio: "Ninguna en particular",
-        opciones: ((ultimo.datos.unidades) || []).filter((u) => u.publicacion === "published" || u.publicacion === "reserved" || rcDe(u.id).en_sitio).map((u) => ({ v: u.folio, t: `${u.nombre} · ${u.folio}` })) },
-      { nombre: "p_canal", etiqueta: "Llegó por", tipo: "select", requerido: true, valor: "whatsapp",
-        opciones: [{ v: "whatsapp", t: "WhatsApp" }, { v: "phone", t: "Teléfono" }, { v: "referral", t: "Recomendación" }, { v: "other", t: "Otro" }] },
-      { nombre: "p_quiere_visita", etiqueta: "¿Quiere ver la unidad?", tipo: "sino", valor: false },
-      { nombre: "p_nota", etiqueta: "Nota", tipo: "texto_largo" }],
-    boton: "Registrar", enviar: async (v, k) => { await comando("registrar_contacto", v, k); return "Contacto registrado."; } }),
-  // Quien busca algo que no vio en el sitio: queda en la bandeja con lo que tenemos que le sirve.
-  busqueda: () => hoja({ titulo: "Registrar búsqueda", nota: "Para quien escribió o llamó buscando una grúa. Te decimos al instante si ya tenemos una que le sirva.",
-    campos: [{ nombre: "p_nombre", etiqueta: "Nombre", requerido: true }, { nombre: "p_telefono", etiqueta: "Teléfono (10 dígitos)", tipo: "tel", requerido: true },
-      { nombre: "p_empresa", etiqueta: "Empresa" },
+// Revisión en sitio: al inspector le llega en su app; si se dice el día, queda en la Agenda.
+function programarRev(id, dia) {
+  const u = ((ultimo.datos.unidades) || []).find((x) => x.id === id) || {}, ins = ultimo.datos.inspectores || [];
+  if (!ins.length) return avisar("Todavía no hay quien haga revisiones. Se da de alta en Ajustes, Equipo.");
+  return hoja({ titulo: "Programar revisión en sitio", nota: `${esc(u.nombre || "")}. Le aparece al inspector en su app con el protocolo de ${esc(FAMILIA[u.familia] || "su familia")}.`,
+    campos: [{ nombre: "p_inspector_id", etiqueta: "Quién la hace", tipo: "select", requerido: true, valor: ins.length === 1 ? ins[0].id : "", vacio: ins.length > 1 ? "Elige quién" : "", opciones: ins.map((x) => ({ v: x.id, t: `${x.nombre} · ${x.rol}` })) },
+      { nombre: "dia", etiqueta: "Qué día", tipo: "fecha", valor: dia || "", ayuda: "Queda en la Agenda y en Hoy." },
+      { nombre: "p_type", etiqueta: "Tipo", tipo: "select", requerido: true, valor: "gx_standard", opciones: [{ v: "gx_standard", t: "Revisión GX completa" }, { v: "functional_test", t: "Prueba funcional" }, { v: "load_test", t: "Prueba de carga" }] }],
+    boton: "Programar", enviar: async (v, k) => { const r = await comando("schedule_inspection", { p_asset_id: id, p_inspector_id: v.p_inspector_id, p_type: v.p_type }, k), q = ins.find((x) => x.id === v.p_inspector_id) || {};
+      if (v.dia) { try { await comando("nota_agregar", { p_entidad: "unidad", p_entidad_id: id, p_texto: `Revisión en sitio ${r.folio} con ${q.nombre || "el inspector"}.`, p_firma: firma(), p_seguimiento: v.dia, p_responsable: firma() }, k + ":dia"); } catch (e) { return `Revisión ${r.folio} programada. No se pudo poner en la Agenda: ${e.message}`; } }
+      return `Revisión ${r.folio} programada${v.dia ? " para el " + fecha(v.dia) : ""}.`; } });
+}
+// ---- Quien pregunta: registrar, agendar, ofertar, cerrar o retomar ----
+const CANALES = [{ v: "whatsapp", t: "WhatsApp" }, { v: "phone", t: "Teléfono" }, { v: "referral", t: "Recomendación" }, { v: "other", t: "Otro" }];
+const enVentaOp = () => ((ultimo.datos.unidades) || []).filter((u) => u.publicacion === "published" || u.publicacion === "reserved" || (rcDe(u.id).en_sitio && rcDe(u.id).estado === "aceptada")).map((u) => ({ v: u.folio, t: `${u.nombre} · ${u.folio}` }));
+const deLead = (id) => buscar("visitas", id), quienEs = (v) => v.contacto || v.cliente || "Cliente";
+const aLocal = (iso) => { const d = new Date(iso); return `${hoyLocalDe(d)}T${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+const cuandoEs = (iso) => new Date(iso).toLocaleString("es-MX", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" });
+// Si ese teléfono ya está en el panel se dice al momento, con su ficha a un toque.
+const yaEsta = (tel, menos) => { const t = digitos(tel); if (t.length !== 10) return ""; const p = personas(datosP())[t]; if (!p || (p.vis.length + p.sol.length + p.cer.length) <= (menos || 0)) return "";
+  const g = [...new Set(p.vis.map((v) => v.nombre_unidad).filter(Boolean))].slice(0, 2).join(" y "); return `Ya está registrado: <b>${esc([...p.nombres][0] || p.tel)}</b>${g ? `, preguntó por ${esc(g)}` : ""}. <button type="button" class="lnk" data-cliente="${t}">Ver su ficha</button>`; };
+function hojaContacto(pre) {
+  pre = pre || {};
+  const f = hoja({ titulo: "Registrar contacto", nota: "Para quien escribió por WhatsApp o llamó. Queda como atendido.", borrador: Object.keys(pre).length ? "" : "contacto",
+    campos: [{ nombre: "p_nombre", etiqueta: "Nombre", requerido: true, valor: pre.p_nombre }, { nombre: "p_telefono", etiqueta: "Teléfono (10 dígitos)", tipo: "tel", requerido: true, valor: pre.p_telefono, alEscribir: (t) => yaEsta(t) },
+      { nombre: "p_empresa", etiqueta: "Empresa", valor: pre.p_empresa },
+      { nombre: "p_unidad_folio", etiqueta: "Grúa que le interesa", tipo: "select", vacio: "Todavía no sabe cuál", valor: pre.p_unidad_folio, opciones: enVentaOp().concat([{ v: "_busca", t: "Busca otra que no tenemos" }]),
+        alCambiar: (x, form, cerrar) => { if (x !== "_busca") return; const v = leeForm(form); borrPon("contacto", null); cerrar(); hojaBusqueda(v); } },
+      { nombre: "p_canal", etiqueta: "Llegó por", tipo: "select", requerido: true, valor: pre.p_canal || "whatsapp", opciones: CANALES },
+      { nombre: "p_quiere_visita", etiqueta: "¿Quiere ir a verla?", tipo: "sino", valor: false },
+      { nombre: "p_nota", etiqueta: "Nota", tipo: "texto_largo", valor: pre.p_nota }],
+    boton: "Registrar", enviar: async (v, k) => { const r = await comando("registrar_contacto", v, k); return { msg: v.p_unidad_folio ? "Contacto registrado en Interesados." : "Contacto registrado. Está en Interesados, en «Sin grúa elegida».", id: r.lead_id }; },
+    despues: (v, r) => { if (v.p_quiere_visita && v.p_unidad_folio && deLead(r.id).id) ACCIONES.agendar(r.id); } });
+  return f;
+}
+// Quien busca algo que no vio en el sitio: queda en la bandeja con lo que tenemos que le sirve.
+function hojaBusqueda(pre) {
+  pre = pre || {};
+  return hoja({ titulo: "Registrar búsqueda", nota: "Para quien escribió o llamó buscando una grúa. Te decimos al instante si ya tenemos una que le sirva.", borrador: Object.keys(pre).length ? "" : "busqueda",
+    campos: [{ nombre: "p_nombre", etiqueta: "Nombre", requerido: true, valor: pre.p_nombre }, { nombre: "p_telefono", etiqueta: "Teléfono (10 dígitos)", tipo: "tel", requerido: true, valor: pre.p_telefono },
+      { nombre: "p_empresa", etiqueta: "Empresa", valor: pre.p_empresa },
       { nombre: "p_familia", etiqueta: "Tipo de grúa", tipo: "select", vacio: "Cualquiera", opciones: Object.entries(FAMILIA).map(([v, t]) => ({ v, t })) },
       { nombre: "p_capacidad", etiqueta: "Capacidad (t)", tipo: "tel" },
       { nombre: "p_ciudad", etiqueta: "Ciudad de la obra" },
-      { nombre: "p_canal", etiqueta: "Llegó por", tipo: "select", requerido: true, valor: "whatsapp",
-        opciones: [{ v: "whatsapp", t: "WhatsApp" }, { v: "phone", t: "Teléfono" }, { v: "referral", t: "Recomendación" }, { v: "other", t: "Otro" }] },
-      { nombre: "p_nota", etiqueta: "Lo que dijo", tipo: "texto_largo" }],
-    boton: "Registrar", enviar: async (v, k) => { const r = await comando("registrar_busqueda", { ...v, p_familia: v.p_familia || null }, k);
-      const n = (r.coincidencias || []).length;
-      return n ? `Búsqueda registrada. Tenemos ${n} que le ${n === 1 ? "sirve" : "sirven"}: está en la bandeja.` : "Búsqueda registrada. Hoy no tenemos una que le sirva."; } }),
+      { nombre: "p_canal", etiqueta: "Llegó por", tipo: "select", requerido: true, valor: pre.p_canal || "whatsapp", opciones: CANALES },
+      { nombre: "p_nota", etiqueta: "Lo que dijo", tipo: "texto_largo", valor: pre.p_nota }],
+    boton: "Registrar", enviar: async (v, k) => { const r = await comando("registrar_busqueda", { ...v, p_familia: v.p_familia || null }, k), n = (r.coincidencias || []).length;
+      return { msg: n ? `Búsqueda registrada. Tenemos ${n} que le ${n === 1 ? "sirve" : "sirven"}.` : "Búsqueda registrada. Hoy no tenemos una que le sirva.", id: n ? r.submission_id : "" }; },
+    despues: (v, r) => { if (r.id) irA("bandeja", r.id); } });
+}
+// Guardar aquí no le avisa a nadie: después de cada cambio se abre el mensaje ya escrito.
+function avisoVisita(id, que, antes) {
+  const v = deLead(id), n = primerNombre(quienEs(v)), g = `*${v.nombre_unidad || "grúa"}*`, u = uDe(datosP(), v), r = rcDe(u.id), L = [];
+  if (que === "cancelada") { L.push(["Al comprador", `Hola ${n}, quedó cancelada tu visita del ${cuandoEs(antes)} para ver la ${g}. Cuando quieras la volvemos a agendar; sólo dime qué día te acomoda.`, v.telefono]);
+    if (r.telefono) L.push(["Al vendedor", `Hola ${primerNombre(r.vendedor)}, se canceló la visita del ${cuandoEs(antes)} para ver tu ${g}. Te aviso en cuanto tengamos nueva fecha.`, r.telefono]); }
+  else { L.push(["Al comprador", `Hola ${n} 👋 ${que === "movida" ? "Tu visita cambió de fecha" : "Quedó agendada tu visita"} para ver la ${g}: *${cuandoEs(v.agendada)}*. Un día antes te mando la ubicación exacta. ¿Me confirmas?`, v.telefono]);
+    if (r.telefono) L.push(["Al vendedor", `Hola ${primerNombre(r.vendedor)}, ${que === "movida" ? "la visita para ver" : "van a ir a ver"} tu ${g} ${que === "movida" ? "cambió al" : "el"} *${cuandoEs(v.agendada)}*. ¿Puedes recibirnos a esa hora?`, r.telefono]); }
+  mensajes(quienEs(v), v.telefono, L, { titulo: que === "cancelada" ? "Avisa que se canceló" : "Avisa de la visita", nota: "Ya quedó guardado en el panel. Falta avisarles: toca «Mandar» y revisa el texto antes de enviarlo." });
+}
+const MOT_CIERRE = { precio: "Se le hizo caro", otra: "Compró otra", sin_necesidad: "Ya no la necesita", credito: "No consiguió el crédito", no_contesta: "No contesta", no_cumple: "La grúa no le sirve", otro: "Otro motivo" };
+// Una oferta contestada se manda por WhatsApp: el panel sólo la registra.
+function avisoOferta(id, que, monto) {
+  const o = buscar("ofertas", id), v = deLead(o.lead_id), n = primerNombre(v.id ? quienEs(v) : o.comprador), g = `*${o.nombre_unidad}*`, p = mxn(que === "aceptada" ? o.monto : que === "contra" ? monto || (datosP().contras || {})[id] || o.precio_lista : o.precio_lista);
+  const L = que === "aceptada" ? [["Aceptamos tu oferta", `Hola ${n} 👋 Te confirmo que *aceptamos tu oferta de ${p}* por la ${g}, más IVA si requieres factura.\n\nPara preparar tu contrato mándame por favor:\n• Razón social y constancia de situación fiscal\n• Nombre y correo de quien firma`]]
+    : que === "rechazada" ? [["Gracias por tu oferta", `Hola ${n}, gracias por tu oferta por la ${g}. Esta vez no la podemos aceptar. Si te interesa en *${p}*, o quieres ver otra parecida, aquí estoy para ayudarte.`]]
+    : [["Contestar con el precio", `Hola ${n}, gracias por tu oferta por la ${g}. Su precio es *${p}*, más IVA si requieres factura, e incluye la revisión en sitio, los papeles en regla y 30 días de garantía. ¿Seguimos adelante?`], ["Si pide descuento", MSJ.descuento]];
+  mensajes(v.id ? quienEs(v) : o.comprador, v.telefono, L, { titulo: "Mándale la respuesta", nota: "En el panel ya quedó. Falta decírselo: toca «Mandar» y revisa el texto antes de enviarlo." });
+}
+function sinPublicar(v, u) {
+  const r = rcDe(u.id), falta = sinVendedor(r.asset_id ? r : null) ? "registrar al vendedor y su neto" : !u.precio_lista ? "autorizar su precio" : "pedir su publicación";
+  ventanaAcciones("Todavía no recibe ofertas", `<p class="nota">Para registrar una oferta por la ${esc(u.nombre || v.nombre_unidad || "grúa")} falta ${falta}. Mientras, anota cuánto ofreció para no perderlo.</p><div class="accs">
+    <button type="button" class="p" data-va="unidad" data-dia="${u.id || ""}">${gi(u.familia)}<span><b>Abrir la grúa</b><small>Falta ${falta}</small></span></button>
+    <button type="button" data-va="nota_int" data-dia="${v.id}"><span class="ti"><svg><use href="#i-reloj"/></svg></span><span><b>Anotar lo que ofreció</b><small>Con fecha para retomarlo</small></span></button></div>`);
+}
+
+const ACCIONES = {
+  contacto: () => hojaContacto(),
+  busqueda: () => hojaBusqueda(),
   atendida: (id) => hoja({ titulo: "¿Ya le contestaron?", nota: "La solicitud sale de pendientes y queda el interesado registrado.",
     campos: [{ nombre: "p_nota", etiqueta: "Qué se le dijo", tipo: "texto_largo" }], boton: "Sí, ya le contestamos",
     enviar: async (v, k) => { await comando("marcar_atendida", { p_submission_id: id, ...v }, k); return "Marcada como contestada."; } }),
-  agendar: (id) => hoja({ titulo: "Agendar visita", nota: esc(buscar("visitas", id).nombre_unidad || ""),
-    campos: [{ nombre: "p_scheduled_at", etiqueta: "Fecha y hora", tipo: "fechahora", requerido: true }, { nombre: "p_notes", etiqueta: "Lugar o notas", tipo: "texto_largo" }],
-    boton: "Agendar", enviar: async (v, k) => {
-      if (buscar("visitas", id).estado === "requested") await comando("advance_visit", { p_lead_id: id, p_status: "contacted" }, k + ":c");
-      await comando("advance_visit", { p_lead_id: id, p_status: "scheduled", p_scheduled_at: new Date(v.p_scheduled_at).toISOString(), p_notes: v.p_notes }, k);
-      return "Visita agendada."; } }),
-  realizada: (id) => hoja({ titulo: "Visita realizada", campos: [{ nombre: "p_notes", etiqueta: "Cómo le fue", tipo: "texto_largo", requerido: true }],
-    boton: "Guardar", enviar: async (v, k) => { await comando("advance_visit", { p_lead_id: id, p_status: "completed", p_notes: v.p_notes }, k); return "Visita registrada."; } }),
-  no_llego: (id) => hoja({ titulo: "No llegó a la visita", campos: [{ nombre: "p_notes", etiqueta: "Nota", tipo: "texto_largo" }], boton: "Guardar",
-    enviar: async (v, k) => { await comando("advance_visit", { p_lead_id: id, p_status: "no_show", p_notes: v.p_notes }, k); return "Registrado."; } }),
-  oferta: (id) => { const v0 = buscar("visitas", id); const u = ((ultimo.datos.unidades) || []).find((x) => x.folio === v0.unidad) || {};
-    hoja({ titulo: "Registrar oferta", nota: `${esc(v0.nombre_unidad || "")}${u.precio_lista ? " · precio " + mxn(u.precio_lista) : ""}`,
-      campos: [{ nombre: "p_amount", etiqueta: "Monto ofrecido, sin IVA", tipo: "dinero", requerido: true, valor: u.precio_lista },
-        { nombre: "p_conditions", etiqueta: "Condiciones", tipo: "texto_largo" }, { nombre: "p_valid_until", etiqueta: "Vigente hasta", tipo: "fecha", valor: hoyLocal(7) }],
-      boton: "Registrar oferta", enviar: async (v, k) => { await comando("record_offer", { p_publication_id: v0.publicacion_id, p_lead_id: id, ...v }, k); vista.pestana = "ofertas"; return "Oferta registrada."; } }); },
-  facturacion: (id) => hoja({ titulo: "Datos de facturación del comprador", nota: "Sin razón social y RFC no se abre la operación.",
-    campos: [{ nombre: "p_razon_social", etiqueta: "Razón social", requerido: true }, { nombre: "p_rfc", etiqueta: "RFC", requerido: true },
-      { nombre: "p_ciudad", etiqueta: "Ciudad" }, { nombre: "p_estado", etiqueta: "Estado" }],
-    boton: "Guardar", enviar: async (v, k) => { const r = await comando("datos_comprador", { p_lead_id: id, ...v }, k); return r && r.empresa_existente ? `Ese RFC ya estaba registrado: se ligó a ${r.razon_social}.` : "Datos guardados."; } }),
-  aceptar: (id) => { const o = buscar("ofertas", id);
-    hoja({ titulo: "Aceptar oferta", nota: `${esc(o.nombre_unidad)} · <b>${mxn(o.monto)}</b>. ${ultimo.datos.precio_firme ? "Precio firme: se acepta al precio de lista." : "La base revisa que cumpla el mínimo de Dirección."}`,
-      campos: [{ nombre: "p_note", etiqueta: "Nota", tipo: "texto_largo" }], boton: "Aceptar oferta",
-      enviar: async (v, k) => { await comando("respond_offer", { p_offer_id: id, p_action: "accept", ...v }, k); return "Oferta aceptada."; } }); },
-  rechazar: (id) => hoja({ titulo: "Rechazar oferta", campos: [{ nombre: "p_reject_reason", etiqueta: "Motivo", tipo: "select", requerido: true, opciones: opciones(MOTIVOS) },
+  // Agendar, mover o volver a agendar: la misma hoja según en qué va
+  agendar: (id) => { const v = deLead(id), mueve = v.estado === "scheduled", otra = v.estado === "completed", vuelve = v.estado === "no_show";
+    if (!v.unidad) return ACCIONES.int_corregir(id);
+    return hoja({ titulo: mueve ? "Mover la visita" : otra ? "Agendar otra visita" : vuelve ? "Volver a agendar" : "Agendar visita",
+      nota: `<b>${esc(quienEs(v))}</b>, ${esc(v.nombre_unidad || "")}.${mueve && v.agendada ? ` Estaba para el ${esc(cuandoEs(v.agendada))}.` : v.preferida ? ` Pidió el ${fecha(v.preferida)}.` : ""}`,
+      campos: [{ nombre: "p_scheduled_at", etiqueta: "Fecha y hora", tipo: "fechahora", requerido: true, valor: mueve && v.agendada ? aLocal(v.agendada) : "", valida: (x) => new Date(x) < Date.now() - 6e5 ? "Esa fecha y hora ya pasaron." : mueve && v.agendada && x === aLocal(v.agendada) ? "Es la misma fecha que ya tenía." : "" },
+        { nombre: "p_notes", etiqueta: "Lugar o notas", tipo: "texto_largo" }],
+      boton: mueve ? "Mover" : "Agendar", enviar: async (x, k) => { await comando("advance_visit", { p_lead_id: id, p_status: "scheduled", p_scheduled_at: new Date(x.p_scheduled_at).toISOString(), p_notes: x.p_notes }, k); return mueve ? "Visita movida." : "Visita agendada."; },
+      despues: () => avisoVisita(id, mueve ? "movida" : "agendada") }); },
+  cancelar_cita: (id) => { const v = deLead(id), antes = v.agendada;
+    return hoja({ titulo: "Cancelar la visita", nota: `<b>${esc(quienEs(v))}</b>, ${esc(cuandoEs(antes))}. El cliente sigue en Interesados, listo para otra fecha.`,
+      campos: [{ nombre: "m", etiqueta: "¿Quién canceló?", tipo: "opciones", corta: 1, requerido: true, opciones: [{ v: "Canceló el comprador", t: "El comprador" }, { v: "Canceló el vendedor", t: "El vendedor" }, { v: "La cancelamos nosotros", t: "Nosotros" }] }, { nombre: "n", etiqueta: "Qué pasó", tipo: "texto_largo" }],
+      boton: "Cancelar la visita", peligro: true, enviar: async (x, k) => { await comando("advance_visit", { p_lead_id: id, p_status: "contacted", p_notes: x.m + (x.n ? ": " + x.n : ".") }, k); return "Visita cancelada."; }, despues: () => avisoVisita(id, "cancelada", antes) }); },
+  realizada: (id) => hoja({ titulo: "¿Cómo le fue en la visita?", nota: `<b>${esc(quienEs(deLead(id)))}</b>, ${esc(deLead(id).nombre_unidad || "")}.`,
+    campos: [{ nombre: "p_notes", etiqueta: "Qué le pareció", tipo: "texto_largo", requerido: true, pista: "Le gustó, le preocupa el motor, trae presupuesto de…" },
+      { nombre: "sigue", etiqueta: "¿Qué sigue?", tipo: "opciones", corta: 1, requerido: true, opciones: [{ v: "oferta", t: "Va a ofertar" }, { v: "paso", t: "Llamarle otro día" }, { v: "cerrar", t: "No le interesó" }] }],
+    boton: "Guardar", enviar: async (v, k) => { await comando("advance_visit", { p_lead_id: id, p_status: "completed", p_notes: v.p_notes }, k); return "Visita registrada."; },
+    despues: (v) => v.sigue === "oferta" ? ACCIONES.oferta(id) : v.sigue === "cerrar" ? ACCIONES.cerrar_int(id) : ACCIONES.sig_paso(id, { dataset: { ent: "interesado" } }) }),
+  no_llego: (id) => hoja({ titulo: "No llegó a la visita", nota: `<b>${esc(quienEs(deLead(id)))}</b>. Se queda en Interesados hasta que le pongas nueva fecha o lo cierres.`,
+    campos: [{ nombre: "m", etiqueta: "¿Qué pasó?", tipo: "opciones", corta: 1, requerido: true, opciones: [{ v: "No avisó y no llegó", t: "No avisó" }, { v: "Avisó que no podía llegar", t: "Avisó que no podía" }, { v: "No encontró el lugar", t: "No encontró el lugar" }] }, { nombre: "n", etiqueta: "Nota", tipo: "texto_largo" },
+      { nombre: "sigue", etiqueta: "¿Qué sigue?", tipo: "opciones", corta: 1, requerido: true, opciones: [{ v: "agendar", t: "Nueva fecha" }, { v: "paso", t: "Llamarle después" }, { v: "cerrar", t: "Cerrarlo" }] }],
+    boton: "Guardar", enviar: async (v, k) => { await comando("advance_visit", { p_lead_id: id, p_status: "no_show", p_notes: v.m + (v.n ? ": " + v.n : ".") }, k); return "Registrado."; },
+    despues: (v) => v.sigue === "agendar" ? ACCIONES.agendar(id) : v.sigue === "cerrar" ? ACCIONES.cerrar_int(id) : ACCIONES.sig_paso(id, { dataset: { ent: "interesado" } }) }),
+  cerrar_int: (id) => { const v = deLead(id), of = ((ultimo.datos.ofertas) || []).filter((o) => o.lead_id === id && (["received", "countered"].includes(o.estado) || (o.estado === "accepted" && !o.operacion_id)));
+    return hoja({ titulo: "Cerrar a este interesado", nota: `<b>${esc(quienEs(v))}</b>${v.nombre_unidad ? ", " + esc(v.nombre_unidad) : ""}. Sale de la lista y de los pendientes; su historial queda y se puede retomar.${of.length ? ` También se retira su oferta de <b>${mxn(of[0].monto)}</b>.` : ""}`,
+      campos: [{ nombre: "p_motivo", etiqueta: "¿Por qué?", tipo: "opciones", corta: 1, requerido: true, opciones: opciones(MOT_CIERRE) }, { nombre: "p_nota", etiqueta: "Nota", tipo: "texto_largo" }],
+      boton: "Cerrar", enviar: async (x, k) => { await comando("interesado_estado", { p_lead_id: id, p_accion: "cerrar", ...x, p_firma: firma() }, k); return "Cerrado. Está en Interesados, en «Cerrados»."; },
+      // Si la grúa no le sirvió, lo que sí busca vale: queda registrado para avisarle.
+      despues: (x) => { if (x.p_motivo === "no_cumple") hojaBusqueda({ p_nombre: quienEs(v), p_telefono: v.telefono, p_empresa: v.empresa, p_canal: v.canal, p_nota: `No le sirvió la ${v.nombre_unidad || "grúa"}. ${x.p_nota || ""}`.trim() }); } }); },
+  retomar_int: (id) => { const v = ((ultimo.datos.cerrados) || []).find((x) => x.id === id) || deLead(id);
+    return hoja({ titulo: "Retomar a este cliente", nota: `<b>${esc(quienEs(v))}</b>${v.nombre_unidad ? ", " + esc(v.nombre_unidad) : ""}. Vuelve a Interesados.`, campos: [{ nombre: "p_nota", etiqueta: "Por qué regresa", tipo: "texto_largo" }], boton: "Retomar",
+      enviar: async (x, k) => { await comando("interesado_estado", { p_lead_id: id, p_accion: "retomar", ...x, p_firma: firma() }, k); return "Está otra vez en Interesados."; }, despues: () => { irA("interesados", id); ACCIONES.sig_paso(id, { dataset: { ent: "interesado" } }); } }); },
+  int_corregir: (id) => { const v = deLead(id), sin = !v.unidad;
+    return hoja({ titulo: sin ? "¿Por cuál grúa pregunta?" : "Corregir sus datos", nota: `${sin ? "Elige la grúa para poder agendarle visita y registrar su oferta." : "Se corrige en todos lados: WhatsApp, visitas y ofertas."}${v.dijo ? ` Dijo: «${esc(v.dijo)}».` : ""}`,
+      campos: [...(sin ? [{ nombre: "p_unidad_folio", etiqueta: "Grúa que le interesa", tipo: "select", requerido: true, vacio: "Elige la grúa", opciones: enVentaOp() }] : []),
+        { nombre: "p_nombre", etiqueta: "Nombre", requerido: true, valor: v.contacto || v.cliente }, { nombre: "p_telefono", etiqueta: "Teléfono (10 dígitos)", tipo: "tel", requerido: true, valor: v.telefono, alEscribir: (t) => digitos(t) === digitos(v.telefono) ? "" : yaEsta(t) },
+        ...(v.rfc ? [] : [{ nombre: "p_empresa", etiqueta: "Empresa", valor: v.empresa, requerido: !!v.empresa }]), ...(sin || v.ofertas || ["scheduled", "completed"].includes(v.estado) ? [] : [{ nombre: "p_unidad_folio", etiqueta: "Grúa que le interesa", tipo: "select", valor: v.unidad, opciones: enVentaOp().concat(enVentaOp().some((o) => o.v === v.unidad) ? [] : [{ v: v.unidad, t: v.nombre_unidad }]) }])],
+      boton: "Guardar", enviar: async (x, k) => { const r = await comando("interesado_corregir", { p_lead_id: id, ...x, p_unidad_folio: x.p_unidad_folio === v.unidad ? null : x.p_unidad_folio || null, p_firma: firma() }, k); return r.cambios ? "Datos corregidos." : "No había nada que cambiar."; } }); },
+  nota_int: (id) => ACCIONES.nota(id, { dataset: { ent: "interesado" } }),
+  oferta: (id) => { const v0 = deLead(id); const u = ((ultimo.datos.unidades) || []).find((x) => x.folio === v0.unidad) || {}, p = u.precio_lista;
+    if (!["published", "reserved"].includes(v0.publicacion_estado)) return sinPublicar(v0, u);
+    return hoja({ titulo: "Registrar oferta", nota: `<b>${esc(quienEs(v0))}</b>, ${esc(v0.nombre_unidad || "")}${p ? ". Precio " + mxn(p) : ""}.${v0.publicacion_estado === "reserved" ? " La tiene apartada otro comprador: ésta queda de respaldo por si se cae." : ""}`,
+      campos: [{ nombre: "p_amount", etiqueta: "Cuánto ofrece, sin IVA", tipo: "dinero", requerido: true, atajos: p ? [{ t: `Da el precio, ${mxn(p)}`, v: conComas(p) }] : null, valida: (x) => p && x < p * 0.2 ? `¿${mxn(x)}? Revisa los ceros: la grúa cuesta ${mxn(p)}.` : p && x > p * 3 ? `¿${mxn(x)}? Revisa los ceros: la grúa cuesta ${mxn(p)}.` : "" },
+        { nombre: "p_conditions", etiqueta: "Condiciones", tipo: "texto_largo", pista: "Forma de pago, plazo, lo que pidió" }, { nombre: "p_valid_until", etiqueta: "Vigente hasta, si lo dijo", tipo: "fecha" }],
+      boton: "Registrar oferta", enviar: async (v, k) => { const r = await comando("record_offer", { p_publication_id: v0.publicacion_id, p_lead_id: id, ...v }, k); vista.pestana = "ofertas"; vista.abierto = r.offer_id; return "Oferta registrada. Falta contestarla."; } }); },
+  facturacion: (id) => hoja({ titulo: "Datos de facturación del comprador", nota: "Sin razón social y RFC no se abre la venta. Vienen en su constancia de situación fiscal.",
+    campos: [{ nombre: "p_razon_social", etiqueta: "Razón social", requerido: true }, { nombre: "p_rfc", etiqueta: "RFC", requerido: true, valida: (x) => /^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$/i.test(x.replace(/\s/g, "")) ? "" : "Ese RFC no está completo: son 12 caracteres si es empresa y 13 si es persona." },
+      { nombre: "p_ciudad", etiqueta: "Ciudad" }, { nombre: "p_estado", etiqueta: "Estado", tipo: "select", vacio: "Elige el estado", opciones: ESTADOS_MX.map((e) => ({ v: e, t: e })) }],
+    boton: "Guardar", enviar: async (v, k) => { const r = await comando("datos_comprador", { p_lead_id: id, ...v }, k); return r && r.empresa_existente ? `Ese RFC ya estaba registrado: se ligó a ${r.razon_social}.` : "Datos guardados."; },
+    despues: () => { const o = ((ultimo.datos.ofertas) || []).find((x) => x.lead_id === id && x.estado === "accepted" && !x.operacion_id); if (o) ACCIONES.abrir(o.id); } }),
+  aceptar: (id) => { const o = buscar("ofertas", id), c = o.estado === "countered", m = c && ultimo.datos.precio_firme ? o.precio_lista : o.monto;
+    return hoja({ titulo: c ? "Aceptó el precio" : "Aceptar oferta", nota: `${esc(o.nombre_unidad)}, <b>${mxn(m)}</b>, ${esc(o.comprador || "comprador")}. ${ultimo.datos.precio_firme ? "La oferta queda aceptada al precio de lista." : "La base revisa que cumpla el mínimo de Dirección."}`,
+      campos: [{ nombre: "p_note", etiqueta: "Nota", tipo: "texto_largo" }], boton: c ? "Sí, aceptó" : "Aceptar oferta",
+      enviar: async (v, k) => { await comando("respond_offer", { p_offer_id: id, p_action: "accept", ...v }, k); return "Oferta aceptada."; },
+      despues: () => { const x = buscar("ofertas", id); ventanaAcciones("Oferta aceptada", `<p class="nota">${esc(x.nombre_unidad)}, ${mxn(x.monto)}. Faltan dos cosas.</p><div class="accs"><button type="button" class="p" data-va="${x.rfc ? "abrir" : "facturacion"}" data-dia="${x.rfc ? id : x.lead_id}"><span class="ti"><svg><use href="#i-recibo"/></svg></span><span><b>${x.rfc ? "Abrir la venta" : "Datos de facturación"}</b><small>${x.rfc ? "Apartado, papeles, pago y entrega" : "Razón social y RFC; después se abre la venta"}</small></span></button>
+        <button type="button" data-va="of_aceptada" data-dia="${id}"><span class="ti"><svg><use href="#i-wa"/></svg></span><span><b>Avisarle por WhatsApp</b><small>Con lo que tiene que mandar</small></span></button></div>`); } }); },
+  of_aceptada: (id) => avisoOferta(id, "aceptada"), of_contra: (id) => avisoOferta(id, "contra"),
+  rechazar: (id) => hoja({ titulo: "Rechazar oferta", nota: `${esc(buscar("ofertas", id).nombre_unidad)}, ${mxn(buscar("ofertas", id).monto)}, ${esc(buscar("ofertas", id).comprador || "comprador")}.`, campos: [{ nombre: "p_reject_reason", etiqueta: "Motivo", tipo: "select", requerido: true, vacio: "Elige el motivo", opciones: opciones(MOTIVOS) },
       { nombre: "p_note", etiqueta: "Nota", tipo: "texto_largo" }], boton: "Rechazar",
-    enviar: async (v, k) => { await comando("respond_offer", { p_offer_id: id, p_action: "reject", ...v }, k); return "Oferta rechazada."; } }),
+    enviar: async (v, k) => { await comando("respond_offer", { p_offer_id: id, p_action: "reject", ...v }, k); return "Oferta rechazada."; }, despues: () => avisoOferta(id, "rechazada") }),
   contraoferta: (id) => { const o = buscar("ofertas", id), firme = Boolean(ultimo.datos.precio_firme);
-    hoja({ titulo: firme ? "Contestar con el precio" : "Contraoferta",
+    return hoja({ titulo: firme ? "Contestar con el precio" : "Contraoferta",
       nota: firme ? `Precio firme: se le contesta con el precio de lista, <b>${mxn(o.precio_lista)}</b>. Ofreció ${mxn(o.monto)}.` : "",
       campos: [...(firme ? [] : [{ nombre: "p_counter_amount", etiqueta: "Monto de la contraoferta", tipo: "dinero", requerido: true, valor: o.precio_lista }]),
         { nombre: "p_note", etiqueta: "Nota", tipo: "texto_largo" }], boton: firme ? "Contestar" : "Enviar contraoferta",
       enviar: async (v, k) => { await comando("respond_offer", { p_offer_id: id, p_action: "counter", ...v, ...(firme ? { p_counter_amount: o.precio_lista } : {}) }, k);
-        return firme ? "Contestada con el precio de lista." : "Contraoferta registrada."; } }); },
+        return "Registrado. Falta mandárselo."; }, despues: (v) => avisoOferta(id, "contra", firme ? 0 : v.p_counter_amount) }); },
   abrir: (id) => { const o = buscar("ofertas", id);
-    hoja({ titulo: "Abrir operación", nota: `${esc(o.nombre_unidad)} para ${esc(o.comprador || "")} por <b>${mxn(o.monto)}</b>. Lo siguiente es el apartado.`,
+    return hoja({ titulo: "Abrir operación", nota: `${esc(o.nombre_unidad)} para ${esc(o.comprador || "")} por <b>${mxn(o.monto)}</b>. Lo siguiente es el apartado.`,
       campos: [], boton: "Abrir operación", enviar: async (v, k) => { const r = await comando("abrir_operacion", { p_offer_id: id }, k); vista.expediente = r.deal_id; return "Operación abierta."; } }); },
   precio: (id) => hoja({ titulo: "Autorizar precio", nota: (rcDe(id).precio
       ? `Neto ${mxn(rcDe(id).precio.neto)}; mínimo ${mxn(rcDe(id).precio.minimo)}. Te proponemos el sugerido de ${rcDe(id).origen === "renueva" ? "Renueva (15 %)" : "mercado abierto (25 %)"}.`
@@ -698,7 +869,24 @@ const ACCIONES = {
     campos: [{ nombre: "p_list_price", etiqueta: "Precio de lista, sin IVA", tipo: "dinero", valor: (rcDe(id).precio || {}).sugerido }], boton: "Autorizar",
     enviar: async (v, k) => { const r = await comando("autorizar_precio_lista", { p_asset_id: id, p_list_price: v.p_list_price }, k);
       return `Precio autorizado: ${mxn(r.list_price)}.`; } }),
-  expediente: (id) => abrirExpediente(id),
+  // Si no abre (sin señal, por ejemplo) se dice y se queda donde estaba
+  expediente: async (id) => { try { await abrirExpediente(id); } catch (e) { vista.expediente = null; avisar(e.red ? "Sin señal: no se pudo abrir la venta." : e.message); } },
+  // Corregir una grúa ya recibida. A la venta no: su página quedó sellada con esos datos.
+  corregir_unidad: (id) => { const u = unidadV(id), r = rcDe(id), x = { ...u, ...(r.asset_id ? { marca: r.marca, modelo: r.modelo, anio: r.anio, ciudad: r.ciudad || u.ciudad, edo: r.estado_rep || u.estado, capacidad_t: r.capacidad_t ?? u.capacidad_t, horometro: r.horometro ?? u.horometro, familia: r.familia || u.familia } : {}) }, fija = !!r.en_sitio;
+    if (["published", "reserved", "sold"].includes(u.publicacion)) return ventanaAcciones("Está a la venta", `<p class="nota">Lo que ve el comprador quedó sellado con estos datos. Para corregirla: quítala de la venta, corrígela y vuelve a pedir la publicación.</p>${u.publicacion === "published" ? `<div class="accs"><button type="button" class="p" data-va="pub_quitar" data-dia="${id}"><span class="ti"><svg><use href="#i-cerrar"/></svg></span><span><b>Quitar de la venta</b><small>Se vuelve a publicar cuando esté corregida</small></span></button></div>` : ""}`);
+    if (!r.asset_id) return avisar("Esta grúa no trae recepción: no se puede corregir desde aquí.");
+    return hoja({ titulo: "Corregir los datos de la grúa", nota: fija ? "Su página del sitio ya existe: tipo, marca, modelo y año no se cambian desde aquí, y lo que corrijas se pasa aparte a su página." : `${esc(u.nombre || r.nombre)}, ${esc(u.folio || r.folio)}. Conserva su folio, sus fotos y sus papeles.`,
+      campos: [...(fija ? [] : [{ nombre: "p_familia", etiqueta: "Tipo de grúa", tipo: "select", requerido: true, valor: x.familia, opciones: Object.entries(FAMILIA).map(([v, t]) => ({ v, t })) }, { nombre: "p_marca", etiqueta: "Marca", requerido: true, valor: x.marca }, { nombre: "p_modelo", etiqueta: "Modelo", requerido: true, valor: x.modelo }, { nombre: "p_anio", etiqueta: "Año", tipo: "tel", requerido: true, valor: x.anio }]),
+        { nombre: "p_capacidad_t", etiqueta: "Capacidad (toneladas)", tipo: "tel", valor: x.capacidad_t == null ? "" : +x.capacidad_t }, { nombre: "p_horometro", etiqueta: "Horómetro (horas)", tipo: "tel", valor: x.horometro },
+        { nombre: "p_ciudad", etiqueta: "Ciudad donde está", requerido: true, valor: x.ciudad }, { nombre: "p_estado", etiqueta: "Estado", tipo: "select", requerido: true, vacio: "Elige el estado", valor: x.edo, opciones: ESTADOS_MX.map((e) => ({ v: e, t: e })) }],
+      boton: "Guardar", enviar: async (v, k) => { const n = (t) => t == null ? null : numero(t), c = await comando("unidad_corregir", { p_asset_id: id, p_familia: v.p_familia || x.familia, p_marca: v.p_marca || x.marca, p_modelo: v.p_modelo || x.modelo, p_anio: v.p_anio ? numero(v.p_anio) : x.anio, p_capacidad_t: n(v.p_capacidad_t), p_horometro: n(v.p_horometro), p_ciudad: v.p_ciudad, p_estado: v.p_estado || null }, k);
+        return c.cambios ? `Corregida: ${pl(c.cambios, "dato")}.${c.en_sitio ? " Su página del sitio todavía trae el dato anterior." : ""}` : "No había nada que cambiar."; } }); },
+  // Una nota se corrige, se mueve de día o se le pasa a otra persona. Lo que decía queda guardado.
+  nota_editar: (id) => { const n = ((ultimo.datos.notas) || []).find((x) => x.id === id) || {};
+    return hoja({ titulo: n.seguimiento ? "Mover o corregir el pendiente" : "Corregir la nota", nota: esc(nombreEntidad(n)), campos: [{ nombre: "p_texto", etiqueta: n.seguimiento ? "¿Qué hay que hacer?" : "Nota", tipo: "texto_largo", requerido: true, valor: n.texto },
+        { nombre: "p_seguimiento", etiqueta: n.seguimiento ? "¿Para qué día?" : "Volver a contactar el", tipo: "fecha", requerido: !!n.seguimiento, valor: n.seguimiento || "", atajos: [{ t: "Mañana", v: hoyLocal(1) }, { t: "En 3 días", v: hoyLocal(3) }, { t: "En una semana", v: hoyLocal(7) }] },
+        { nombre: "p_responsable", etiqueta: "¿Quién lo hace?", tipo: "select", requerido: true, valor: n.responsable || firma(), opciones: opcionesEquipo().concat(n.responsable && !opcionesEquipo().some((o) => o.v === n.responsable) ? [{ v: n.responsable, t: n.responsable }] : []) }],
+      boton: "Guardar", enviar: async (v, k) => { await comando("nota_corregir", { p_nota_id: id, ...v, p_firma: firma() }, k); return v.p_seguimiento ? `Listo. El ${fecha(v.p_seguimiento)} le aparece a ${v.p_responsable}.` : "Nota corregida."; } }); },
 };
 
 
@@ -756,6 +944,7 @@ function tarjetaRecepcion(r, puntos) {
     const u = ((ultimo.datos || {}).unidades || []).find((x) => x.id === r.asset_id) || {};
     if (!u.precio_lista && !sinVendedor(r)) acc.push(`<button class="btn btn-yl btn-sm" data-accion="rc_precio" data-id="${r.asset_id}">Autorizar precio</button>`);
     if (!sinVendedor(r) && r.telefono) acc.push(`<button class="btn btn-cl btn-sm" data-accion="vendedor" data-id="${r.asset_id}">Editar vendedor</button>`);
+  if (r.estado !== "rechazada") acc.push(`<button class="btn btn-cl btn-sm" data-accion="corregir_unidad" data-id="${r.asset_id}">Corregir datos de la grúa</button>`);
     if (u.puede_programar) acc.push(`<button class="btn ${u.precio_lista ? "btn-yl" : "btn-cl"} btn-sm" data-accion="programar" data-id="${r.asset_id}">Programar revisión en sitio</button>`);
     if (r.origen === "renueva") acc.push(`<button class="btn btn-cl btn-sm" data-accion="rc_historial" data-id="${r.asset_id}">${r.historial ? "Editar historial" : "Historial de trabajo"}</button>`);
     acc.push(`<button class="btn btn-cl btn-sm" data-accion="rc_fotos" data-id="${r.asset_id}">Subir fotos</button>`);
@@ -826,7 +1015,7 @@ async function galeriaRc(id) {
 Object.assign(ACCIONES, {
   recibir: (subId) => {
     const s = subId ? ((ultimo.datos.bandeja) || []).find((x) => x.id === subId) || {} : {};
-    hoja({ titulo: "Recibir unidad", nota: subId ? `Llegó por el formulario del sitio${s.mensaje ? ": «" + esc(s.mensaje) + "»" : "."}` : "La grúa que te mandó un vendedor por WhatsApp, llamada o recomendación. Entra como «Recibida» y se revisa antes de decidir.",
+    hoja({ titulo: "Recibir unidad", borrador: subId ? "" : "recibir", despues: (v, r) => abrirUnidad(r.id), nota: subId ? `Llegó por el formulario del sitio${s.mensaje ? ": «" + esc(s.mensaje) + "»" : "."}` : "La grúa que te mandó un vendedor por WhatsApp, llamada o recomendación. Entra como «Recibida» y se revisa antes de decidir.",
       campos: [{ nombre: "p_origen", etiqueta: "Origen", tipo: "opciones", requerido: true, opciones: [
           { v: "abierto", t: "Mercado abierto", d: "Un vendedor que ya la tenía a la venta. Margen de referencia 25 %." },
           { v: "renueva", t: "Programa Renueva", d: "Un aliado de Marín Grúas. Margen de referencia 15 %, sin captación." }] },
@@ -836,7 +1025,7 @@ Object.assign(ACCIONES, {
         { nombre: "p_anio", etiqueta: "Año", tipo: "tel", requerido: true }, { nombre: "p_capacidad_t", etiqueta: "Capacidad (toneladas)", tipo: "tel" },
         { nombre: "p_horometro", etiqueta: "Horómetro (horas)", tipo: "tel" },
         { nombre: "p_ciudad", etiqueta: "Ciudad donde está", requerido: true },
-        { nombre: "p_estado", etiqueta: "Estado", tipo: "select", vacio: "Elige el estado", opciones: ESTADOS_MX.map((e) => ({ v: e, t: e })) },
+        { nombre: "p_estado", etiqueta: "Estado", tipo: "select", requerido: true, vacio: "Elige el estado", opciones: ESTADOS_MX.map((e) => ({ v: e, t: e })) },
         { nombre: "p_vendedor_nombre", etiqueta: "Quién vende", requerido: true, valor: s.nombre || "" },
         { nombre: "p_vendedor_telefono", etiqueta: "Su WhatsApp (10 dígitos)", tipo: "tel", requerido: true, valor: s.telefono || "" },
         { nombre: "p_vendedor_empresa", etiqueta: "Empresa", valor: s.empresa || "" },
@@ -846,7 +1035,7 @@ Object.assign(ACCIONES, {
         const r = await comando("recibir_unidad", { ...v, p_estado: v.p_estado || null, p_submission_id: subId || null,
           p_anio: numero(v.p_anio), p_capacidad_t: v.p_capacidad_t == null ? null : numero(v.p_capacidad_t), p_horometro: v.p_horometro == null ? null : numero(v.p_horometro) }, k);
         vista.pestana = "recepcion"; vista.elegida = true;
-        return `Recibida como ${r.folio}. Ahora revísala punto por punto.`; } }); },
+        return { msg: `Recibida como ${r.folio}. Ahora revísala punto por punto.`, id: r.asset_id }; } }); },
   rc_punto: async (id, el) => {
     const p = el.dataset.p, v = el.dataset.v, actual = el.getAttribute("aria-pressed") === "true";
     const valor = actual ? "pendiente" : v;
@@ -977,15 +1166,8 @@ Object.assign(ACCIONES, {
       }
     }); },
   // --- Revisión en sitio ---
-  programar: (id) => { const u = ((ultimo.datos.unidades) || []).find((x) => x.id === id) || {}, ins = ultimo.datos.inspectores || [];
-    hoja({ titulo: "Programar revisión en sitio", nota: `${esc(u.nombre || "")}. Le aparece al inspector en su app con el protocolo de ${esc(FAMILIA[u.familia] || "su familia")}.`,
-      campos: [{ nombre: "p_inspector_id", etiqueta: "Quién la hace", tipo: "select", requerido: true, valor: ins[0] && ins[0].id,
-          opciones: ins.map((x) => ({ v: x.id, t: `${x.nombre} · ${x.rol}` })) },
-        { nombre: "p_type", etiqueta: "Tipo", tipo: "select", requerido: true, valor: "gx_standard",
-          opciones: [{ v: "gx_standard", t: "Revisión GX completa" }, { v: "functional_test", t: "Prueba funcional" }, { v: "load_test", t: "Prueba de carga" }] }],
-      boton: "Programar", enviar: async (v, k) => { const r = await comando("schedule_inspection", { p_asset_id: id, ...v }, k);
-        return `Revisión ${r.folio} programada.`; } }); },
-  ver_revision: (id) => abrirRevision(id),
+  programar: (id) => programarRev(id),
+  ver_revision: async (id) => { try { await abrirRevision(id); } catch (e) { vista.revision = null; avisar(e.red ? "Sin señal: no se pudo abrir la revisión." : e.message); } },
   // Si el inspector no puede ir: otra persona, o se cancela. Al que tenía la revisión se le avisa.
   mover_revision: (id) => { const u = ((ultimo.datos.unidades) || []).find((x) => x.id === id) || {}, ins = ultimo.datos.inspectores || [];
     hoja({ titulo: "Mover o cancelar la revisión", nota: `${esc(u.nombre || "")} · ${fol(u.revision.folio)} con ${esc(u.revision.inspector || "")}. Se le avisa a quien la tenía.`,
@@ -1163,17 +1345,18 @@ function segChip(id) {
   return p ? `<span class="chip seg${p < hoy ? " venc" : ""}">Seguimiento ${p === hoy ? "hoy" : p < hoy ? "vencido (" + fecha(p) + ")" : "el " + fecha(p)}</span>` : "";
 }
 function notaLinea(id) {
-  const n = notasDe(id)[0], s = segChip(id);
-  if (!n && !s) return "";
-  return `<div class="nota-l">${n ? `<b>${esc(n.firma || "")}:</b> ${esc(n.texto.length > 150 ? n.texto.slice(0, 150) + "…" : n.texto)} <small>· ${hace(n.creada)}</small>` : ""}${s ? `<div>${s}</div>` : ""}</div>`;
+  // Primero lo que está pendiente; si no hay, lo último que se anotó.
+  const xs = notasDe(id), pend = xs.filter((n) => n.seguimiento && !n.hecho).sort((a, b) => a.seguimiento < b.seguimiento ? -1 : 1)[0], n = pend || xs[0], hoy = hoyLocal(); if (!n) return "";
+  return `<div class="nota-l"><div><b>${esc(n.firma || "")}:</b> ${esc(n.texto.length > 150 ? n.texto.slice(0, 150) + "…" : n.texto)} <small>${hace(n.creada)}</small></div>${pend ? `<div class="nota-b"><span class="chip seg${pend.seguimiento < hoy ? " venc" : ""}">${pend.seguimiento === hoy ? "Es hoy" : pend.seguimiento < hoy ? "Era el " + fecha(pend.seguimiento) : "El " + fecha(pend.seguimiento)}${pend.responsable ? ", " + esc(pend.responsable) : ""}</span><button type="button" class="lnk" data-accion="seg_hecho" data-id="${pend.id}">Hecho</button><button type="button" class="lnk" data-accion="nota_editar" data-id="${pend.id}">Mover</button></div>` : n.hecho ? "" : `<div class="nota-b"><button type="button" class="lnk" data-accion="nota_editar" data-id="${n.id}">Corregir</button></div>`}</div>`;
 }
 const notaItem = (n) => `<div class="bita-i"><p>${esc(n.texto)}</p><small>${esc(n.firma || "")} · ${fecha(n.creada, true)}${n.seguimiento ? ` · ${n.hecho ? "seguimiento hecho" : "seguimiento el " + fecha(n.seguimiento) + (n.responsable ? ", le toca a " + esc(n.responsable) : "")}` : ""}</small>
-  ${n.seguimiento && !n.hecho ? `<button class="btn btn-cl btn-sm" style="margin-top:8px" data-accion="seg_hecho" data-id="${n.id}">Marcar seguimiento hecho</button>` : ""}</div>`;
+  ${n.antes ? `<small class="antes">Antes decía: ${esc(n.antes)}</small>` : ""}${n.hecho ? "" : `<div class="acciones">${n.seguimiento ? `<button class="btn btn-cl btn-sm" data-accion="seg_hecho" data-id="${n.id}">Hecho</button>` : ""}<button class="btn btn-cl btn-sm" data-accion="nota_editar" data-id="${n.id}">${n.seguimiento ? "Mover o corregir" : "Corregir"}</button></div>`}</div>`;
 function nombreEntidad(n) {
   const D = datosP();
   if (n.entidad === "unidad") { const u = (D.unidades || []).find((x) => x.id === n.entidad_id); return u ? u.nombre : (rcDe(n.entidad_id).nombre || "Grúa"); }
   if (n.entidad === "solicitud") { const x = (D.bandeja || []).find((b) => b.id === n.entidad_id) || {}; return x.nombre || "Solicitud"; }
   if (n.entidad === "interesado") { const v = (D.visitas || []).find((b) => b.id === n.entidad_id) || {}; return [v.cliente || v.contacto, v.nombre_unidad].filter(Boolean).join(" · ") || "Interesado"; }
+  if (n.entidad === "cotizacion") { const c = (D.cotizaciones || []).find((b) => b.id === n.entidad_id) || {}; return [(c.cliente || {}).nombre, c.folio].filter(Boolean).join(", ") || "Cotización"; }
   if (n.entidad === "operacion") { const o = (D.operaciones || []).find((b) => b.id === n.entidad_id) || {}; return o.folio ? `${o.folio} · ${o.nombre_unidad}` : "Operación"; }
   return "";
 }
@@ -1287,13 +1470,13 @@ const AREAS_H = [["*", "Todo"], ["c", "Clientes"], ["g", "Grúas"], ["v", "Venta
 const CAUSAS = {
   "Avisos desde su panel": ["c", "Lo mandaron vendedores o compradores."], "Solicitudes por contestar": ["c", ""], "Seguimientos": ["c", ""], "Visitas": ["c", ""],
   "Interesados sin siguiente paso": ["c", "Ponle a cada uno qué sigue y cuándo."], "Volver a escribirles": ["c", "Llevan días sin contestar. El mensaje ya va escrito."], "Gente para estas grúas": ["c", "Buscaban o preguntaron por una parecida."],
+  "Cotizaciones contestadas": ["v", "El cliente ya eligió una."], "Ofertas por responder": ["v", ""], "Ventas por abrir": ["v", "La oferta ya se aceptó."], "Apartados por devolver": ["v", ""], "Ventas en curso": ["v", "Lo que sigue en cada una."], "Esperan su respuesta": ["v", "Ya les contestaste con el precio."], "Cotizaciones por vencer": ["v", ""], "Antilavado": ["v", "Confírmalo con la contadora."],
   "Registros por recibir": ["g", "El dueño ya mandó fotos, papeles y precio."], "Revisión previa": ["g", "Se decide si entra al inventario."], "Registrar al vendedor": ["g", "Sin su nombre, WhatsApp y neto no se puede fijar el precio."],
   "Autorizar el precio": ["g", "El mínimo ya está calculado."], "Aprobar la publicación": ["g", ""], "Aprobar que pase a revisada": ["g", ""], "Documentos por revisar": ["g", ""],
   "Confirmar que sigue disponible": ["g", "Cada 30 días, con el vendedor."], "Revisión en sitio vencida": ["g", ""], "Sin interesados": ["g", ""], "Registros a medias": ["g", "Se quedaron en un paso en las últimas 48 horas."],
-  "Ofertas por responder": ["v", ""], "Apartados por devolver": ["v", ""], "Antilavado": ["v", "Confírmalo con la contadora."],
   "Avisos que no salieron": ["s", ""], "Avisos del sistema": ["s", ""] };
 const ORD_C = Object.keys(CAUSAS);
-const irEnt = (n) => n.entidad === "unidad" ? `data-accion="unidad" data-id="${n.entidad_id}"` : n.entidad === "operacion" ? `data-accion="expediente" data-id="${n.entidad_id}"` : `data-ir="${n.entidad === "solicitud" ? "bandeja" : "interesados"}" data-key="${n.entidad_id}"`;
+const irEnt = (n) => n.entidad === "unidad" ? `data-accion="unidad" data-id="${n.entidad_id}"` : n.entidad === "operacion" ? `data-accion="expediente" data-id="${n.entidad_id}"` : `data-ir="${{ solicitud: "bandeja", cotizacion: "cotizaciones" }[n.entidad] || "interesados"}" data-key="${n.entidad_id}"`;
 const irU = (id) => `data-accion="unidad" data-id="${id}"`;
 const irK = (k, id) => `data-ir="${k}" data-key="${id}"`;
 let tareasReg = () => [];
@@ -1310,13 +1493,13 @@ function alertasDe(d) {
     add("Solicitudes por contestar", ahora - new Date(x.recibida) > 4 * 36e5, { id: x.id, ic: "i-bandeja", fam: rg.fam || (u || {}).familia, t: x.nombre || "Sin nombre", s: !rg.g && !u && !(x.busca || {}).capacidad && x.mensaje ? String(x.mensaje).replace(/\s+/g, " ").slice(0, 90) : `${{ sell_crane: "Vende", looking_for: "Busca", configuration: "Busca" }[x.tipo] || "Pregunta por"} ${sinTipo(rg.g) || (u || {}).nombre || (x.busca || {}).capacidad && `una de ${String(x.busca.capacidad).replace(/\s*t$/i, "")} t` || "una grúa"}`,
       v: rg.p || (u && precioU(u) ? mxn(precioU(u)) : hace(x.recibida)), vs: rg.p || (u && precioU(u)) ? hace(x.recibida) : "", ir: irK("bandeja", x.id), r: B3("escribir", x.id, "Contestar", !rec, ` data-ctx="solicitud"`) + (rec ? B3("recibir", x.id, "Recibir grúa", true) : "") }); });
   (d.notas || []).filter((n) => n.seguimiento && !n.hecho && n.seguimiento <= hoy).forEach((n) => add("Seguimientos", n.seguimiento < hoy, { id: n.id, ic: "i-reloj", t: n.texto.length > 90 ? n.texto.slice(0, 90) + "…" : n.texto, s: nombreEntidad(n),
-    v: n.seguimiento < hoy ? "Era el " + fecha(n.seguimiento) : "Hoy", vs: n.responsable || n.firma || "", ir: irEnt(n), r: B3("seg_hecho", n.id, "Hecho", true) }));
+    v: n.seguimiento < hoy ? "Era el " + fecha(n.seguimiento) : "Hoy", vs: n.responsable || n.firma || "", nota: n.id, ir: irEnt(n), r: B3("seg_hecho", n.id, "Hecho", true) + B3("nota_editar", n.id, "Mover o pasarlo") }));
   (d.visitas || []).filter((v) => v.estado === "scheduled" && v.agendada).forEach((v) => { const dia = hoyLocalDe(new Date(v.agendada)), pas = new Date(v.agendada) < new Date(); if (!pas && dia !== hoy && dia !== man) return;
     add("Visitas", pas, { id: v.id, ic: "i-cal", fam: famN(v.nombre_unidad), t: v.cliente || v.contacto || "Cliente", s: v.nombre_unidad || "", v: pas ? "¿Cómo le fue?" : dia === hoy ? "Hoy" : "Mañana", vs: fecha(v.agendada, true), ir: irK("interesados", v.id),
-      r: pas ? B3("realizada", v.id, "Ya la vio", true) + B3("no_llego", v.id, "No llegó") : B3("escribir", v.id, dia === man ? "Mandar ubicación" : "Escribirle", true, ` data-ctx="interesado"`) + (regCompleto(v) ? "" : B3("reg_visita", v.id, "Registro")) }); });
+      r: pas ? B3("realizada", v.id, "¿Cómo le fue?", true) + B3("no_llego", v.id, "No llegó") : B3("escribir", v.id, dia === man ? "Mandar ubicación" : "Escribirle", true, ` data-ctx="interesado"`) + (regCompleto(v) ? "" : B3("reg_visita", v.id, "Registro")) }); });
   const enVis = new Set(A.filter((a) => a.k === "Visitas").map((a) => a.id)), sinPaso = (d.visitas || []).filter((v) => sinSiguientePaso(v) && !enVis.has(v.id));
   if (sinPaso.length > 4) add("Interesados sin siguiente paso", 0, { id: "sinpaso", ic: "i-persona", t: `${sinPaso.length} interesados`, s: sinPaso.slice(0, 3).map((v) => v.cliente || v.contacto).filter(Boolean).join(", ") + "…", ir: `data-accion="ver_sinpaso" data-id="x"`, r: B3("ver_sinpaso", "x", "Verlos", true) });
-  else sinPaso.forEach((v) => add("Interesados sin siguiente paso", 0, { id: v.id, ic: "i-persona", fam: famN(v.nombre_unidad), t: v.cliente || v.contacto || "Interesado", s: v.nombre_unidad || "", v: v.estado ? estadoVisita(v.estado) : "Preguntó", ir: irK("interesados", v.id), r: B3("sig_paso", v.id, "Poner paso", true, ` data-ent="interesado"`) }));
+  else sinPaso.forEach((v) => add("Interesados sin siguiente paso", 0, { id: v.id, ic: "i-persona", fam: famN(v.nombre_unidad), t: v.cliente || v.contacto || "Interesado", s: v.nombre_unidad || "Falta saber qué grúa quiere", v: v.estado ? estadoVisita(v.estado) : "Preguntó", ir: irK("interesados", v.id), r: B3("sig_paso", v.id, "Poner paso", true, ` data-ent="interesado"`) }));
   const enc = (id) => new Set(sinPaso.map((v) => v.id)).has(id);
   seguimientosDe(d).hoy.filter((s) => !enc(s.id)).forEach((s) => add("Volver a escribirles", 0, { id: s.id, ic: "i-wa", fam: famN(s.grua), t: s.nombre || s.tel, s: s.grua || "Su búsqueda", v: `${Math.floor(s.dias)} días`, vs: `Mensaje ${Math.min(3, s.paso)} de 3`, ir: irK(s.ent === "solicitud" ? "bandeja" : "interesados", s.id),
     r: `<a class="btn btn-yl btn-sm" data-seg="${s.id}" data-ent="${s.ent}" data-paso="${Math.min(3, s.paso)}" href="${esc(wa(s.tel, msjSeg(s)))}" target="_blank" rel="noopener">Mandar</a><button class="btn btn-cl btn-sm" data-segno="${s.id}" data-ent="${s.ent}">Ya no le interesa</button>` }));
@@ -1332,15 +1515,25 @@ function alertasDe(d) {
     if (sp && ["Registrar al vendedor", "Autorizar el precio", "Aprobar la publicación", "Aprobar que pase a revisada"].includes(sp[0])) add(sp[0], 0, Object.assign({}, b, { v: precioU(u) ? mxn(precioU(u)) : "Sin precio", vs: dd != null ? `Llegó hace ${pl(dd, "día")}` : "", r: sp[2], s: sp[0].startsWith("Aprobar") && /^Falta/.test(sp[1]) ? sp[1] : b.s }));
     if (u.publicacion !== "published") return;
     const conf = u.confirmacion && u.confirmacion.fecha;
-    if (!(u.interesados || 0) && dd != null && dd >= lim) add("Sin interesados", 0, Object.assign({}, b, { ic: "i-tendencia", v: pl(dd, "día"), vs: "a la venta", r: B3("textos", u.id, "Textos", true) + B3("fotos_ficha", u.id, "Fotos") }));
+    const dv = diasEnteros(u.publicada_desde || r.recibida); // cuenta desde que salió a la venta, no desde que llegó
+    if (!(u.interesados || 0) && dv != null && dv >= lim) add("Sin interesados", 0, Object.assign({}, b, { ic: "i-tendencia", v: pl(dv, "día"), vs: "a la venta", r: B3("textos", u.id, "Textos", true) + B3("fotos_ficha", u.id, "Fotos") }));
     if ((!conf || diasEnteros(conf) > 30) && r.telefono) add("Confirmar que sigue disponible", 0, Object.assign({}, b, { ic: "i-wa", s: r.vendedor || b.s, v: conf ? hace(conf) : "Nunca", vs: conf ? "última vez" : "lo ha confirmado", r: B3("escribir", u.id, "Escribirle", true, ` data-ctx="vendedor"`) }));
     if (u.inspeccion_vigente_hasta && u.inspeccion_vigente_hasta < hoy) add("Revisión en sitio vencida", 0, Object.assign({}, b, { v: fecha(u.inspeccion_vigente_hasta), vs: "venció", r: B3("unidad", u.id, "Abrir", true) }));
   });
   // Ventas
-  (d.ofertas || []).filter((o) => o.estado === "received" || o.estado === "countered").forEach((o) => { const v = o.vigente_hasta; add("Ofertas por responder", v && v <= man, { id: o.id, ic: "i-etiqueta", fam: famN(o.nombre_unidad), t: o.nombre_unidad, s: o.comprador || "Comprador", v: mxn(o.monto), vs: v ? (v < hoy ? "Venció el " : "Vence el ") + fecha(v) : fecha(o.recibida), ir: irK("ofertas", o.id), r: IR3("ofertas", "Responder", o.id, true) }); });
+  (d.cotizaciones || []).filter((c) => c.estado === "vigente").forEach((c) => { const k = c.cliente || {}, o = (c.opciones || [])[c.elegida == null ? 0 : c.elegida] || {}, dv = c.vence ? Math.round((new Date(String(c.vence).slice(0, 10) + "T12:00:00") - new Date(hoy + "T12:00:00")) / 864e5) : 99, x = { id: c.id, ic: "i-recibo", fam: ((un.find((u) => u.folio === o.folio_unidad)) || {}).familia, t: k.nombre || c.folio, ir: irK("cotizaciones", c.id) };
+    const vista1 = (desde) => notasDe(c.id).some((n) => new Date(n.creada) >= new Date(desde) && (n.seguimiento || /^Se le escribió por WhatsApp/.test(n.texto))); // ya se le escribió o ya tiene día; una nota suelta no cuenta
+    if (c.elegida != null && !vista1(c.elegida_at || c.creada)) add("Cotizaciones contestadas", 1, Object.assign(x, { s: `Eligió ${o.titulo || "una opción"}`, v: mxn(o.precio), vs: hace(c.elegida_at || c.ultima_vista || c.creada), r: B3("cot_sigue", c.id, "Ver qué sigue", true) + B3("cot_escribir", c.id, "Escribirle") }));
+    else if (c.elegida == null && dv >= 0 && dv <= 2 && !vista1(Date.now() - 2 * 864e5)) add("Cotizaciones por vencer", 0, Object.assign(x, { s: o.titulo || c.folio, v: dv ? `Vence en ${pl(dv, "día")}` : "Vence hoy", vs: c.vistas ? `la abrió ${pl(c.vistas, "vez", "veces")}` : "no la ha abierto", r: B3("cot_escribir", c.id, "Escribirle", true) })); });
+  (d.ofertas || []).filter((o) => o.estado === "countered").forEach((o) => add("Esperan su respuesta", 0, { id: o.id, ic: "i-etiqueta", fam: famN(o.nombre_unidad), t: o.nombre_unidad, s: o.comprador || "Comprador", v: mxn(o.precio_lista || o.monto), vs: "ofreció " + mxn(o.monto), ir: irK("ofertas", o.id), r: B3("aceptar", o.id, "Aceptó el precio", true) + B3("of_contra", o.id, "Mandarle la respuesta") }));
+  (d.ofertas || []).filter((o) => o.estado === "accepted" && !o.operacion_id).forEach((o) => add("Ventas por abrir", 1, { id: o.id, ic: "i-recibo", fam: famN(o.nombre_unidad), t: o.nombre_unidad, s: o.comprador || "Comprador", v: mxn(o.monto), vs: o.rfc ? "lista para abrirse" : "falta su RFC", ir: irK("ofertas", o.id), r: o.rfc ? B3("abrir", o.id, "Abrir operación", true) : B3("facturacion", o.lead_id, "Datos de facturación", true) }));
+  (d.ofertas || []).filter((o) => o.estado === "received").forEach((o) => { const v = o.vigente_hasta; add("Ofertas por responder", v && v <= man, { id: o.id, ic: "i-etiqueta", fam: famN(o.nombre_unidad), t: o.nombre_unidad, s: o.comprador || "Comprador", v: mxn(o.monto), vs: v ? (v < hoy ? "Venció el " : "Vence el ") + fecha(v) : fecha(o.recibida), ir: irK("ofertas", o.id), r: IR3("ofertas", "Responder", o.id, true) }); });
   (d.operaciones || []).forEach((o) => { const cae = ["cancelled", "lost"].includes(o.estado), b = { id: o.id, ic: "i-recibo", fam: famN(o.nombre_unidad), t: o.nombre_unidad || o.folio, s: [o.folio, o.comprador].filter(Boolean).join(", "), ir: `data-accion="expediente" data-id="${o.id}"` };
     const dev = cae ? +o.dinero_en_resguardo || 0 : o.entregada ? +o.apartado_por_liquidar || 0 : 0;
     if (dev > 0) add("Apartados por devolver", 1, Object.assign({}, b, { v: mxn(dev), vs: cae ? "Venta cancelada" : `A más tardar el ${fecha(hoyLocalDe(new Date(new Date(o.entregada).getTime() + 7 * 864e5)))}`, r: B3("expediente", o.id, "Abrir", true) }));
+    // El siguiente paso de la venta, el mismo que marca su expediente. La retención sólo cuando ya se puede liberar.
+    const ps = !cae && (d.pasos_venta || {})[o.id], lib = ps && /a partir del (\d\d)\/(\d\d)\/(\d{4})/.exec(ps.detalle || "");
+    if (ps && !(ps.clave === "devolucion_apartado" && dev > 0) && !(lib && `${lib[3]}-${lib[2]}-${lib[1]}` > hoy)) add("Ventas en curso", ps.clave === "siniestro", Object.assign({}, b, { id: "pv" + o.id, v: ps.titulo, vs: ps.detalle && ps.detalle.length < 46 ? ps.detalle : ps.quien ? "Le toca a " + ps.quien : "", r: B3("expediente", o.id, "Abrir", true) }));
     if (cae) return; const ven = venceAviso(o), grande = (+o.monto || 0) >= umbralAviso();
     if (grande && o.cerrada && ven && !(o.pld && o.pld.aviso_folio)) add("Antilavado", ven <= hoyLocal(10), Object.assign({}, b, { ic: "i-escudo", id: "sat" + o.id, v: "Aviso al SAT", vs: (ven < hoy ? "Venció el " : "Vence el ") + fecha(ven), r: B3("pld", o.id, "Presentar", true) }));
     else if (!o.cerrada && pldFaltan(o)) add("Antilavado", 0, Object.assign({}, b, { ic: "i-escudo", id: "pld" + o.id, v: `Faltan ${pl(pldFaltan(o), "dato")}`, vs: "antes de cobrar", r: B3("pld", o.id, "Completar", true) })); });
@@ -1356,7 +1549,7 @@ function conteos(d) {
   return { hoy: 0, bandeja: (d.bandeja || []).filter((x) => !x.atendida && !x.spam).length + (d.por_atender || []).length,
     recepcion: (d.recepcion || []).filter((r) => r.estado === "recibida" || r.estado === "en_revision").length + tareasReg(d).filter((x) => x.k === "Registros por recibir").length,
     unidades: deInv(d).filter((u) => u.publicacion !== "sold").length, interesados: (d.visitas || []).filter((v) => v.estado_interesado !== "converted" && v.publicacion_estado !== "sold").length,
-    ofertas: (d.ofertas || []).filter((o) => o.estado === "received" || o.estado === "countered").length, operaciones: (d.operaciones || []).filter((o) => !["post_sale", "cancelled", "lost"].includes(o.estado)).length };
+    ofertas: (d.ofertas || []).filter((o) => o.estado === "received" || (o.estado === "accepted" && !o.operacion_id)).length, operaciones: (d.operaciones || []).filter((o) => !["post_sale", "cancelled", "lost"].includes(o.estado)).length };
 }
 // ===== Un solo lugar para cada dato (30 dic 2026) =====
 // Lo que antes era pantalla aparte vive dentro de otra; las ligas y avisos viejos siguen llegando a su lugar.
@@ -1367,7 +1560,7 @@ let filasReg = () => "";
 // ---- El renglón: el mismo formato en todas las listas. Al tocarlo se abre el detalle o su expediente ----
 const cel = (t, v, s, cl) => `<div class="c-x${cl ? " " + cl : ""}"><b>${v}</b>${s ? `<small>${s}</small>` : ""}</div>`;
 const botones = (h) => String(h || "").match(/<(button|a)\b[\s\S]*?<\/\1>/g) || [];
-const esWa = (b) => /data-accion="(escribir|rg_escribir)"|wa\.me|data-seg=/.test(b);
+const esWa = (b) => /data-accion="(escribir|rg_escribir|of_contra|of_aceptada|cot_escribir)"|wa\.me|data-seg=/.test(b);
 const textoB = (b) => b.replace(/<svg[\s\S]*?<\/svg>/g, "").replace(/<[^>]+>/g, "").trim();
 const conClase = (b, cl, ex) => b.replace(/class="btn[^"]*"/, `class="btn ${cl}"${ex || ""}`);
 const iconoWa = (b, con) => { const t0 = textoB(b), t = CORTO[t0] || t0, tag = /^<a/.test(b) ? "a" : "button", ab = b.slice(0, b.indexOf(">") + 1); return `${conClase(ab, "lr-w" + (con ? " con" : ""), ` title="${t}" aria-label="${t}"`)}<svg><use href="#i-wa"/></svg>${con ? `<span>${t}</span>` : ""}</${tag}>`; };
@@ -1378,7 +1571,7 @@ const renglon = (o) => `<article class="lr${o.off ? " apagada" : ""}${vista.abie
     <div class="c-t"><b>${o.t}</b><small>${o.s || ""}</small>${o.n ? `<em>${o.n}</em>` : ""}</div>${o.c.join("")}${o.m ? `<div class="c-m"><b>${o.m[0]}</b><small>${o.m[1] || ""}</small></div>` : ""}<div class="c-a">${accR(o.acc)}<svg class="ch"><use href="#i-chev"/></svg></div></div>${o.ir ? "" : `<div class="lr-x">${o.x || ""}${accD(o.acc)}</div>`}</article>`;
 // Una columna que empieza con «>» va alineada a la derecha, como sus cifras; con «-», sólo sale si la ventana es ancha
 const cabC = (xs) => `<div class="lr-h" aria-hidden="true"><span></span>${xs.map((x) => x[0] === ">" ? `<span class="d">${x.slice(1)}</span>` : x[0] === "-" ? `<span class="c-l">${x.slice(1)}</span>` : `<span>${x}</span>`).join("")}<span></span></div>`;
-const CORTO = { "Registrar oferta": "Oferta", "Agendar visita": "Agendar", "Registrar vendedor": "Vendedor", "Autorizar precio": "Autorizar", "Programar revisión": "Programar", "Recibir grúa": "Recibir", "Contestar con el precio": "Contestar", "Datos de facturación": "Pedir datos", "Abrir operación": "Abrir venta", "Aprobar y publicar": "Aprobar", "Aprobar revisada": "Aprobar", "Pedir publicación": "Publicar", "Pedir pasar a revisada": "Revisada", "Ya lo vi en el banco": "Confirmar", "Mandar ubicación": "Ubicación", "Poner siguiente paso": "Poner paso", "Aceptar unidad": "Aceptar", "Ver expediente": "Abrir" };
+const CORTO = { "¿Cómo le fue?": "¿Cómo fue?", "Volver a agendar": "Reagendar", "Aceptó el precio": "Aceptó", "Mandarle la respuesta": "Mandar", "Ver qué sigue": "Seguir",  "Registrar oferta": "Oferta", "Agendar visita": "Agendar", "Registrar vendedor": "Vendedor", "Autorizar precio": "Autorizar", "Programar revisión": "Programar", "Recibir grúa": "Recibir", "Contestar con el precio": "Contestar", "Datos de facturación": "Pedir datos", "Abrir operación": "Abrir venta", "Aprobar y publicar": "Aprobar", "Aprobar revisada": "Aprobar", "Pedir publicación": "Publicar", "Pedir pasar a revisada": "Revisada", "Ya lo vi en el banco": "Confirmar", "Mandar ubicación": "Ubicación", "Poner siguiente paso": "Poner paso", "Aceptar unidad": "Aceptar", "Ver expediente": "Abrir" };
 const cortoB = (b) => { const t = textoB(b), c = CORTO[t]; return c ? b.replace(t + "<", c + "<") : b; };
 const vacioL = (t, s, b) => `<div class="vac"><b>${t}</b>${s ? `<p>${s}</p>` : ""}${b || ""}</div>`;
 const listaL = (cl, cols, filas, vac) => filas ? `<div class="rejilla tabla l-${cl}">${cabC(cols)}${filas}</div>` : vac;
@@ -1394,9 +1587,9 @@ document.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key ==
 const FILTROS = {
   bandeja: [["pend", "Por contestar"], ["hechas", "Contestadas"], ["*", "Todas"]],
   recepcion: [["pend", "Por revisar"], ["medias", "A medias"], ["inv", "Invitaciones"], ["rech", "No tomadas"], ["*", "Todo"]],
-  interesados: [["*", "Todos"], ["oferta", "Ya ofertaron"], ["realizada", "Ya la vieron"], ["agendada", "Con visita"], ["agendar", "Por agendar"], ["cerrada", "Se les fue la grúa"], ["sinpaso", "Sin siguiente paso", 1]],
+  interesados: [["*", "Activos"], ["oferta", "Ya ofertaron"], ["realizada", "Ya la vieron"], ["agendada", "Con visita"], ["agendar", "Por agendar"], ["singrua", "Sin grúa elegida"], ["cerrada", "Se les fue la grúa"], ["cerrado", "Cerrados"], ["sinpaso", "Sin siguiente paso", 1]],
   unidades: [["*", "Todas"], ["venta", "A la venta"], ["apart", "Apartadas"], ["proceso", "En proceso"], ["cerrada", "Vendidas"], ["sinv", "Sin vendedor", 1], ["docs", "Faltan papeles", 1], ["sinint", "Sin interesados", 1]],
-  ofertas: [["*", "Todas"], ["abiertas", "Por responder"], ["acep", "Aceptadas"], ["rech", "Rechazadas"], ["cerradas", "Cerradas"]],
+  ofertas: [["*", "Todas"], ["abiertas", "Por responder"], ["espera", "Esperan su respuesta"], ["acep", "Aceptadas"], ["rech", "Rechazadas"], ["cerradas", "Cerradas"]],
   operaciones: [["activas", "En curso"], ["vend", "Vendidas"], ["canc", "Canceladas"], ["*", "Todas"], ["pld", "Falta antilavado", 1]],
   cotizaciones: [["*", "Todas"], ["vig", "Vigentes"], ["acep", "Aceptadas"], ["venc", "Vencidas"], ["canc", "Canceladas"]],
 };
@@ -1409,7 +1602,7 @@ function aplicarFiltros() {
   Object.entries(FILTROS).forEach(([sec, ops]) => {
     const panel = document.querySelector(`[data-panel="${sec}"]`); if (!panel) return;
     const cards = [...panel.querySelectorAll(".rejilla > [data-f]")], box = panel.querySelector("[data-filtros]"), rej = panel.querySelector(".rejilla");
-    const tiene = (c, f) => f === "*" || (c.dataset.f || "").split(" ").includes(f), cu = (f) => cards.filter((c) => tiene(c, f)).length;
+    const tiene = (c, f) => f === "*" ? c.dataset.f !== "cerrado" : (c.dataset.f || "").split(" ").includes(f), cu = (f) => cards.filter((c) => tiene(c, f)).length;
     const sel = (vista.filtros || {})[sec] || (ops[0][0] !== "*" && cards.length && !cu(ops[0][0]) ? "*" : ops[0][0]); // sin nada por atender, se enseña todo
     if (box) {
       const est = ops.filter((o) => !o[2] && o[0] !== "*" && cu(o[0])), uno = est.length < 2;
@@ -1445,37 +1638,6 @@ function activarApp() {
   });
 }
 const normal = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
-function armarBuscador(inp) {
-  const res = $("#busca-res"), D = datosP(), idx = [];
-  const rcPor = Object.fromEntries((D.recepcion || []).map((r) => [r.asset_id, r]));
-  (D.unidades || []).forEach((u) => { const r = rcPor[u.id] || {};
-    idx.push({ t: u.nombre, s: `${u.folio}${u.ciudad ? " · " + u.ciudad : ""}`, k: "Grúa", x: [u.nombre, u.folio, u.ciudad, r.vendedor, r.telefono, r.empresa].join(" "), go: () => abrirUnidad(u.id) }); });
-  (D.recepcion || []).filter((r) => !(D.unidades || []).some((u) => u.id === r.asset_id)).forEach((r) =>
-    idx.push({ t: r.nombre, s: `${r.folio} · ${r.vendedor || ""}`, k: "Recepción", x: [r.nombre, r.folio, r.vendedor, r.telefono, r.empresa, r.ciudad].join(" "), go: () => abrirUnidad(r.asset_id) }));
-  (D.bandeja || []).filter((x) => !x.spam).forEach((x) => idx.push({ t: x.nombre || "Sin nombre", s: `${TIPO[x.tipo] || ""} · ${hace(x.recibida)}`, k: "Solicitud",
-    x: [x.nombre, x.telefono, x.empresa, x.mensaje].join(" "), go: () => irA("bandeja", x.id) }));
-  (D.visitas || []).forEach((v) => idx.push({ t: v.cliente || v.contacto || "Cliente", s: v.nombre_unidad || "", k: "Interesado",
-    x: [v.cliente, v.contacto, v.empresa, v.telefono, v.nombre_unidad, v.rfc].join(" "), go: () => irA("interesados", v.id) }));
-  (D.ofertas || []).forEach((o) => idx.push({ t: `${mxn(o.monto)} · ${o.nombre_unidad}`, s: o.comprador || "", k: "Oferta", x: [o.comprador, o.nombre_unidad, o.unidad].join(" "), go: () => irA("ofertas", o.id) }));
-  (D.operaciones || []).forEach((o) => idx.push({ t: o.nombre_unidad, s: `${o.folio} · ${o.comprador || ""}`, k: "Operación", x: [o.folio, o.comprador, o.nombre_unidad].join(" "), go: () => ACCIONES.expediente(o.id) }));
-  idx.forEach((i) => { i.n = normal(i.x); i.d = i.x.replace(/\D/g, ""); });
-  let hits = [];
-  const pinta = () => {
-    const q = normal(inp.value.trim()); if (q.length < 2) { res.classList.add("oculto"); return; }
-    const qd = q.replace(/\D/g, ""), ws = q.split(/\s+/);
-    hits = idx.filter((i) => ws.every((w) => i.n.includes(w)) || (qd.length >= 4 && qd.length === q.replace(/\s/g, "").length && i.d.includes(qd))).slice(0, 10);
-    res.innerHTML = hits.length ? hits.map((x, i) => `<button type="button" data-i="${i}"><span><b>${esc(x.t)}</b><small>${esc(x.s || "")}</small></span><span class="tipo">${x.k}</span></button>`).join("")
-      : `<div class="vacio">Sin resultados para «${esc(inp.value.trim())}».</div>`;
-    res.classList.remove("oculto");
-  };
-  inp.addEventListener("input", pinta); inp.addEventListener("focus", pinta);
-  inp.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && hits[0]) { e.preventDefault(); res.classList.add("oculto"); hits[0].go(); }
-    if (e.key === "Escape") { inp.value = ""; res.classList.add("oculto"); }
-  });
-  res.addEventListener("click", (e) => { const b = e.target.closest("[data-i]"); if (!b) return; e.stopPropagation(); res.classList.add("oculto"); hits[+b.dataset.i].go(); });
-  if (!buscaCierre) { buscaCierre = true; document.addEventListener("click", (e) => { if (!e.target.closest(".buscador")) { const r = $("#busca-res"); if (r) r.classList.add("oculto"); } }); }
-}
 
 // ---- Mensajes de WhatsApp listos ------------------------------------
 const MSJ = {
@@ -1516,7 +1678,7 @@ function mensajes(nombre, tel, lista, op) {
     ${lista.map((m, i) => `<div class="msj"><b>${esc(m[0])}</b><pre>${esc(m[1])}</pre><div class="acciones">
       ${okT(m[2] || tel) ? `<a class="btn btn-yl btn-sm" href="${esc(wa(m[2] || tel, m[1]))}" target="_blank" rel="noopener"><svg><use href="#i-wa"/></svg>Mandar</a>` : ""}
       <button type="button" class="btn btn-cl btn-sm" data-copiar="${i}">Copiar</button></div></div>`).join("")}
-    <div class="pie"><button type="button" class="btn btn-cl" data-cerrar>Cerrar</button>${op.listo ? `<button type="button" class="btn btn-yl" data-listo>Ya les avisé</button>` : ""}</div></div>`;
+    <div class="pie"><button type="button" class="btn btn-cl" data-cerrar>Cerrar</button>${op.listo ? `<button type="button" class="btn btn-yl" data-listo>${op.boton || "Ya les avisé"}</button>` : ""}</div></div>`;
   document.body.appendChild(fondo);
   const tecla = (e) => { if (e.key === "Escape") cerrar(); };
   const cerrar = () => { fondo.remove(); document.removeEventListener("keydown", tecla); };
@@ -1814,7 +1976,7 @@ function agendaDe(d, desde, n) {
 }
 // ---- Alertas ------------------------------------------------------------
 // ---- Ajustes ------------------------------------------------------------
-const COMANDO = { nota_agregar: "Escribió una nota", seguimiento_hecho: "Marcó un seguimiento hecho", completar_vendedor: "Registró a un vendedor", registrar_visita: "Guardó un registro de visita",
+const COMANDO = { interesado_estado: "Cerró o retomó a un interesado", interesado_corregir: "Corrigió los datos de un interesado", unidad_corregir: "Corrigió los datos de una grúa", nota_corregir: "Corrigió una nota", cotizacion_guardar: "Guardó una cotización", cotizacion_estado: "Cambió el estado de una cotización", seguimiento_auto_marcar: "Mandó un seguimiento", record_due_diligence: "Registró papeles de cierre", record_buyer_advance: "Registró un pago del comprador", nota_agregar: "Escribió una nota", seguimiento_hecho: "Marcó un seguimiento hecho", completar_vendedor: "Registró a un vendedor", registrar_visita: "Guardó un registro de visita",
   pld_guardar: "Actualizó el antilavado", ficha_fotos_orden: "Ordenó las fotos de una ficha", ficha_foto_quitar: "Quitó una foto de una ficha", dar_acceso: "Dio acceso al portal",
   ajuste_guardar: "Cambió un ajuste", recibir_unidad: "Recibió una grúa", revisar_recepcion: "Avanzó una revisión previa", decidir_recepcion: "Decidió sobre una grúa recibida",
   guardar_historial: "Guardó el historial de una grúa", registrar_contacto: "Registró un contacto", marcar_atendida: "Marcó una solicitud como atendida", registrar_busqueda: "Registró una búsqueda",
@@ -1929,7 +2091,7 @@ async function fotosArchivo() {
   }
 }
 // ---- Hoy: la lista a la izquierda; la semana y la meta a la derecha ----
-const cuaB = (a) => NO_POSP.has(a.k) ? "" : `<button type="button" class="lr-q" data-accion="al_man" data-id="${esc(idAl(a))}" title="Dejar para mañana" aria-label="Dejar para mañana"><svg><use href="#i-reloj"/></svg></button>`;
+const cuaB = (a) => a.nota ? `<button type="button" class="lr-q" data-accion="nota_editar" data-id="${a.nota}" title="Mover o pasárselo a otra persona" aria-label="Mover o pasárselo a otra persona"><svg><use href="#i-reloj"/></svg></button>` : NO_POSP.has(a.k) ? "" : `<button type="button" class="lr-q" data-accion="al_man" data-id="${esc(idAl(a))}" title="Dejar para mañana" aria-label="Dejar para mañana"><svg><use href="#i-reloj"/></svg></button>`;
 const tareaF = (a) => `<div class="lr${a.n === "c" ? " urge" : ""}"><div class="lr-r" ${a.ir ? `tabindex="0" ${a.ir}` : ""}><span class="c-g">${icAl(a)}</span><div class="c-t"><b>${nomG(a.t)}</b>${a.s ? `<small>${esc(a.s)}</small>` : ""}</div>${cel("", nomG(a.v), esc(a.vs), "c-v")}<div class="c-a">${accR(a.r)}${cuaB(a)}</div></div></div>`;
 function seccionHoy(d, p, oc) {
   const al = alertasDe(d), n = (k) => al.filter((a) => areaH(a) === k).length, ar = vista.hoyArea && n(vista.hoyArea) ? vista.hoyArea : "*", ver = ar === "*" ? al : al.filter((a) => areaH(a) === ar), urg = al.filter((a) => a.n === "c").length, hoy = hoyLocal();
@@ -2010,20 +2172,27 @@ const ACC_PALETA = [["Recibir grúa", "recibir"], ["Registrar contacto de WhatsA
   ["Calculadora de precio", "calculadora"], ["Cambiar quién atiende", "firma"], ["Ver alertas", "#alertas"], ["Ver agenda", "#agenda"], ["Ver el tablero del inventario", "#tablero"],
   ["Ver resultados", "#resultados"], ["Ajustes", "#ajustes"]];
 function armarBuscador(inp) {
-  const res = $("#busca-res"), D = datosP(), idx = [];
+  const res = $("#busca-res"), D = datosP(), idx = [], P = Object.values(personas(D)), con = new Set(P.map((p) => p.tel));
   const rcPor = Object.fromEntries((D.recepcion || []).map((r) => [r.asset_id, r]));
   const acciones = ACC_PALETA.map(([t, a]) => ({ t, s: "", k: "Acción", acc: true, x: t, go: () => a[0] === "#" ? irA(a.slice(1)) : ACCIONES[a]() }));
+  // Primero la persona, con todo lo suyo en una hoja: es lo que se busca cuando llaman
+  P.forEach((p) => { const g = [...new Set(p.vis.map((v) => v.nombre_unidad).filter(Boolean))]; idx.push({ t: [...p.nombres][0] || tel2(p.tel), s: [tel2(p.tel), g.length ? g.slice(0, 2).join(" y ") : p.sol.length ? pl(p.sol.length, "solicitud", "solicitudes") : p.cot.length ? pl(p.cot.length, "cotización", "cotizaciones") : ""].filter(Boolean).join(", "), k: "Cliente",
+    x: [...p.nombres, ...p.empresas, p.tel, p.rfc, ...g].join(" "), go: () => fichaCliente(p.tel) }); });
   (D.unidades || []).forEach((u) => { const r = rcPor[u.id] || {};
-    idx.push({ t: u.nombre, s: `${u.folio}${u.ciudad ? " · " + u.ciudad : ""}`, k: "Grúa", x: [u.nombre, u.folio, u.ciudad, r.vendedor, r.telefono, r.empresa].join(" "), go: () => abrirUnidad(u.id) }); });
+    idx.push({ t: u.nombre, s: `${u.folio}${u.ciudad ? ", " + u.ciudad : ""}`, k: "Grúa", x: [u.nombre, u.folio, u.ciudad, r.vendedor, r.telefono, r.empresa].join(" "), go: () => abrirUnidad(u.id) }); });
   (D.recepcion || []).filter((r) => !(D.unidades || []).some((u) => u.id === r.asset_id)).forEach((r) =>
-    idx.push({ t: r.nombre, s: `${r.folio} · ${r.vendedor || ""}`, k: "Recepción", x: [r.nombre, r.folio, r.vendedor, r.telefono, r.empresa, r.ciudad].join(" "), go: () => abrirUnidad(r.asset_id) }));
-  (D.bandeja || []).filter((x) => !x.spam).forEach((x) => idx.push({ t: x.nombre || "Sin nombre", s: `${TIPO[x.tipo] || ""} · ${hace(x.recibida)}`, k: "Solicitud",
+    idx.push({ t: r.nombre, s: `${r.folio}, ${r.vendedor || ""}`, k: "Recepción", x: [r.nombre, r.folio, r.vendedor, r.telefono, r.empresa, r.ciudad].join(" "), go: () => abrirUnidad(r.asset_id) }));
+  (D.registros || []).forEach((r) => idx.push({ t: [r.marca, r.modelo, r.anio].filter(Boolean).join(" ") || "Registro sin grúa", s: `${r.folio}, ${r.nombre || "sin nombre"}`, k: "Registro", x: [r.folio, r.nombre, r.telefono, r.empresa, r.marca, r.modelo, r.ciudad].join(" "), go: () => ACCIONES.rg_ver(r.folio) }));
+  (D.bandeja || []).filter((x) => !x.spam && !con.has(digitos(x.telefono))).forEach((x) => idx.push({ t: x.nombre || "Sin nombre", s: `${TIPO[x.tipo] || ""}, ${hace(x.recibida)}`, k: "Solicitud",
     x: [x.nombre, x.telefono, x.empresa, x.mensaje].join(" "), go: () => irA("bandeja", x.id) }));
-  (D.visitas || []).forEach((v) => idx.push({ t: v.cliente || v.contacto || "Cliente", s: v.nombre_unidad || "", k: "Interesado",
+  (D.visitas || []).filter((v) => !con.has(digitos(v.telefono))).forEach((v) => idx.push({ t: v.cliente || v.contacto || "Cliente", s: v.nombre_unidad || "", k: "Interesado",
     x: [v.cliente, v.contacto, v.empresa, v.telefono, v.nombre_unidad, v.rfc].join(" "), go: () => irA("interesados", v.id) }));
-  (D.ofertas || []).forEach((o) => idx.push({ t: `${mxn(o.monto)} · ${o.nombre_unidad}`, s: o.comprador || "", k: "Oferta", x: [o.comprador, o.nombre_unidad, o.unidad].join(" "), go: () => irA("ofertas", o.id) }));
-  (D.operaciones || []).forEach((o) => idx.push({ t: o.nombre_unidad, s: `${o.folio} · ${o.comprador || ""}`, k: "Operación", x: [o.folio, o.comprador, o.nombre_unidad].join(" "), go: () => ACCIONES.expediente(o.id) }));
+  (D.cotizaciones || []).forEach((c) => { const k = c.cliente || {}; idx.push({ t: `${c.folio}, ${k.nombre || ""}`, s: ((c.opciones || [])[0] || {}).titulo || "", k: "Cotización", x: [c.folio, k.nombre, k.empresa, k.telefono, ...(c.opciones || []).map((o) => o.titulo)].join(" "), go: () => irA("cotizaciones", c.id) }); });
+  (D.ofertas || []).forEach((o) => idx.push({ t: `${mxn(o.monto)}, ${o.nombre_unidad}`, s: o.comprador || "", k: "Oferta", x: [o.comprador, o.nombre_unidad, o.unidad].join(" "), go: () => irA("ofertas", o.id) }));
+  (D.operaciones || []).forEach((o) => idx.push({ t: o.nombre_unidad, s: `${o.folio}, ${o.comprador || ""}`, k: "Venta", x: [o.folio, o.comprador, o.nombre_unidad].join(" "), go: () => ACCIONES.expediente(o.id) }));
   acciones.concat(idx).forEach((i) => { i.n = normal(i.x); i.d = i.acc ? "" : i.x.replace(/\D/g, ""); });
+  // Si nadie coincide, el siguiente paso es registrarlo con lo que ya se escribió
+  const nuevoDe = (t) => { const d1 = digitos(t), tel = t.replace(/[\d\s()+-]/g, "") === "" && d1.length === 10; return { t: tel ? `Registrar el ${tel2(d1)}` : `Registrar a «${t}»`, s: "No está en el panel", k: "Acción", acc: true, go: () => hojaContacto(tel ? { p_telefono: d1 } : { p_nombre: t }) }; };
   let hits = [], sel = 0;
   const marca = () => res.querySelectorAll("[data-i]").forEach((b) => b.classList.toggle("sel", +b.dataset.i === sel));
   const pinta = () => {
@@ -2033,7 +2202,7 @@ function armarBuscador(inp) {
         + `<div class="grupo3">Escribe un folio, nombre, teléfono o grúa para buscar</div>`;
       res.classList.remove("oculto"); marca(); return; }
     const qd = q.replace(/\D/g, ""), ws = q.split(/\s+/);
-    hits = acciones.filter((i) => ws.every((w) => i.n.includes(w))).concat(idx.filter((i) => ws.every((w) => i.n.includes(w)) || (qd.length >= 4 && qd.length === q.replace(/\s/g, "").length && i.d.includes(qd)))).slice(0, 12);
+    hits = acciones.filter((i) => ws.every((w) => i.n.includes(w))).concat(idx.filter((i) => ws.every((w) => i.n.includes(w)) || (qd.length >= 4 && qd.length === q.replace(/\s/g, "").length && i.d.includes(qd)))).slice(0, 12); if (!hits.length) hits = [nuevoDe(inp.value.trim())];
     res.innerHTML = hits.length ? hits.map((x, i) => `<button type="button" data-i="${i}"><span><b>${esc(x.t)}</b><small>${esc(x.s || "")}</small></span><span class="tipo${x.acc ? " acc" : ""}">${x.k}</span></button>`).join("")
       : `<div class="vacio">Sin resultados para «${esc(inp.value.trim())}».</div>`;
     res.classList.remove("oculto"); marca();
@@ -2384,7 +2553,7 @@ function aplicarPlantillas(d) { Object.keys(MSJ_ORIG).forEach((k) => { MSJ[k] = 
 
 // ---- Siguiente paso por interesado -----------------------------------------
 function sinSiguientePaso(v) {
-  if (!v || v.estado_interesado === "converted" || ["sold"].includes(v.publicacion_estado) || ["cancelled", "no_show", "lost"].includes(v.estado)) return false;
+  if (!v || v.estado_interesado === "converted" || ["sold"].includes(v.publicacion_estado) || ["cancelled", "lost"].includes(v.estado)) return false;
   if (v.estado === "scheduled" && v.agendada && new Date(v.agendada) > new Date()) return false;
   return !notasDe(v.id).some((n) => n.seguimiento && !n.hecho);
 }
@@ -2591,10 +2760,7 @@ function leerChat(t) {
   const unidad = (D.unidades || []).find((u) => enVentaU(u) && (String(t).includes(u.folio) || (u.nombre && String(t).toLowerCase().includes(u.nombre.split(" ").slice(0, 2).join(" ").toLowerCase()))));
   return { nombre, tel: digitos(tel), familia, cap: cap ? cap.replace(",", ".") : "", vende, unidad: unidad && unidad.folio, texto: String(t).trim().slice(0, 1800) };
 }
-function llenar(valores) {
-  const f = [...document.querySelectorAll(".hoja-fondo")].pop(); if (!f) return;
-  Object.entries(valores).forEach(([k, v]) => { if (v == null || v === "") return; const el = f.querySelector(`[name="${k}"]`); if (el && el.type !== "radio") el.value = v; });
-}
+function llenar(valores) { const f = ultimaHoja(), x = f && f.querySelector("form"); if (x) { ponForm(x, valores); const b = x.querySelector(".borr"); if (b) b.remove(); } }
 function pegarChat() {
   hoja({ titulo: "Pegar un chat de WhatsApp", nota: "Pega el chat o el mensaje del cliente. Saco nombre, teléfono, tipo de grúa y capacidad, y abro el registro que toca ya lleno para que lo revises.",
     campos: [{ nombre: "t", etiqueta: "Chat o mensaje", tipo: "texto_largo", requerido: true }, { nombre: "tel", etiqueta: "Su WhatsApp, si no viene en el texto", tipo: "tel" }],
@@ -2612,32 +2778,38 @@ function pegarChat() {
 // ---- 5. Ficha del cliente y duplicados -------------------------------------------
 function personas(d) {
   const P = {};
-  const de = (tel, nombre, empresa) => { const t = digitos(tel); if (t.length < 10) return null; P[t] = P[t] || { tel: t, nombres: new Set(), empresas: new Set(), sol: [], vis: [], of: [], op: [], rfc: "" };
+  const de = (tel, nombre, empresa) => { const t = digitos(tel); if (t.length < 10) return null; P[t] = P[t] || { tel: t, nombres: new Set(), empresas: new Set(), sol: [], vis: [], cer: [], of: [], op: [], cot: [], rfc: "" };
     if (nombre) P[t].nombres.add(nombre); if (empresa) P[t].empresas.add(empresa); return P[t]; };
+  const suyas = (p, id) => (d.ofertas || []).filter((o) => o.lead_id === id).forEach((o) => { p.of.push(o); const op = (d.operaciones || []).find((x) => x.id === o.operacion_id); if (op && !p.op.includes(op)) p.op.push(op); });
+  (d.visitas || []).forEach((v) => { const p = de(v.telefono, v.contacto || v.cliente, v.empresa || v.cliente); if (!p) return; p.vis.push(v); if (v.rfc) p.rfc = v.rfc; suyas(p, v.id); });
+  (d.cerrados || []).forEach((v) => { const p = de(v.telefono, v.contacto || v.cliente, v.empresa); if (p) { p.cer.push(v); suyas(p, v.id); } });
   (d.bandeja || []).filter((x) => !x.spam).forEach((x) => { const p = de(x.telefono, x.nombre, x.empresa); if (p) p.sol.push(x); });
-  (d.visitas || []).forEach((v) => { const p = de(v.telefono, v.contacto || v.cliente, v.empresa || v.cliente); if (!p) return; p.vis.push(v); if (v.rfc) p.rfc = v.rfc;
-    (d.ofertas || []).filter((o) => o.lead_id === v.id).forEach((o) => { p.of.push(o); const op = (d.operaciones || []).find((x) => x.id === o.operacion_id); if (op && !p.op.includes(op)) p.op.push(op); }); });
+  (d.cotizaciones || []).forEach((c) => { const k = c.cliente || {}, p = de(k.telefono, k.nombre, k.empresa); if (p) p.cot.push(c); });
   return P;
 }
+// Todo lo de un cliente en una hoja, para cuando llama: cada renglón abre lo suyo
 function fichaCliente(tel) {
   const d = datosP(), p = personas(d)[digitos(tel)];
   if (!p) return avisar("No encontré a nadie con ese teléfono.");
-  const ids = new Set(p.sol.map((x) => x.id).concat(p.vis.map((v) => v.id))), ns = (d.notas || []).filter((n) => ids.has(n.entidad_id));
+  const ids = new Set(p.sol.concat(p.vis, p.cer, p.cot).map((x) => x.id)), ns = (d.notas || []).filter((n) => ids.has(n.entidad_id)), v0 = p.vis.find((v) => v.estado_interesado !== "converted") || p.vis[0];
   const nom = [...p.nombres][0] || p.tel, emp = [...p.empresas].filter((e) => e !== nom)[0];
-  const bloque = (t, xs, f) => xs.length ? `<h3 class="al3-h">${t}</h3><div class="lista3">${xs.map(f).join("")}</div>` : "";
-  const f = document.createElement("div"); f.className = "hoja-fondo";
-  f.innerHTML = `<div class="hoja aparece hoja-ancha"><h3>${esc(nom)}</h3><p class="nota">${[emp, p.rfc ? "RFC " + p.rfc : "", p.tel].filter(Boolean).map(esc).join(" · ")}${p.nombres.size > 1 ? ` · también como ${[...p.nombres].slice(1).map(esc).join(", ")}` : ""}</p>
-    <div class="acciones" style="margin:0 0 6px"><a class="btn btn-wa btn-sm" href="${esc(wa(p.tel, ""))}" target="_blank" rel="noopener"><svg><use href="#i-wa"/></svg>WhatsApp</a>
-      ${p.vis[0] ? `<button class="btn btn-cl btn-sm" data-sig="${p.vis[0].id}">Poner siguiente paso</button>` : ""}</div>
-    ${bloque("Solicitudes", p.sol, (x) => fila3({ ic: "i-bandeja", t: `${TIPO[x.tipo] || "Solicitud"}${x.atendida ? "" : " · sin contestar"}`, s: `${hace(x.recibida)} · ${String(x.mensaje || "").slice(0, 90)}` }))}
-    ${bloque("Grúas por las que preguntó", p.vis, (v) => fila3({ ic: "i-persona", t: v.nombre_unidad || "Interesado", s: `${v.estado ? estadoVisita(v.estado) : "Interesado"}${v.agendada ? " · " + fecha(v.agendada, true) : ""} · ${hace(v.creado)}` }))}
-    ${bloque("Ofertas", p.of, (o) => fila3({ ic: "i-etiqueta", t: `${mxn(o.monto)} por ${o.nombre_unidad}`, s: `${estadoOferta(o)} · ${fecha(o.recibida)}` }))}
-    ${bloque("Operaciones", p.op, (o) => fila3({ ic: "i-recibo", t: `${o.folio} · ${o.nombre_unidad}`, s: `${estadoOp(o.estado)} · ${mxn(o.monto)}` }))}
-    ${bloque("Notas", ns, (n) => fila3({ ic: "i-reloj", t: n.texto.slice(0, 120), s: `${n.firma || ""} · ${fecha(n.creada)}${n.seguimiento && !n.hecho ? " · seguimiento el " + fecha(n.seguimiento) : ""}` }))}
-    <div class="pie"><button type="button" class="btn btn-cl" data-cerrar>Cerrar</button></div></div>`;
-  document.body.appendChild(f);
-  f.addEventListener("click", (e) => { if (e.target === f || e.target.closest("[data-cerrar]")) return f.remove();
-    const s = e.target.closest("[data-sig]"); if (s) { f.remove(); ACCIONES.sig_paso(s.dataset.sig, { dataset: { ent: "interesado" } }); } });
+  const bloque = (t, xs, f) => xs.length ? `<h3 class="al3-h">${t}</h3><div class="lista3">${xs.map(f).join("")}</div>` : "", ir = (o, k, id) => `<button type="button" class="fila3 va" data-k="${k}" data-id="${esc(id)}"><span class="tl"><svg><use href="#${o.ic}"/></svg></span><span class="t"><b>${esc(o.t)}</b>${o.s ? `<small>${esc(o.s)}</small>` : ""}</span><svg class="ch"><use href="#i-chev"/></svg></button>`;
+  const { h, cerrar } = hojaLibre(`<h3>${esc(nom)}</h3><p class="nota">${[emp, p.rfc ? "RFC " + p.rfc : "", tel2(p.tel)].filter(Boolean).map(esc).join(", ")}${p.nombres.size > 1 ? `. También como ${[...p.nombres].slice(1).map(esc).join(", ")}` : ""}</p>
+    <div class="acciones" style="margin:0 0 6px"><a class="btn btn-wa btn-sm" href="${esc(wa(p.tel, ""))}" target="_blank" rel="noopener"><svg><use href="#i-wa"/></svg>WhatsApp</a><a class="btn btn-cl btn-sm" href="tel:+52${p.tel}">Llamar</a>
+      ${v0 ? `<button class="btn btn-cl btn-sm" data-h="sig_paso">Poner siguiente paso</button>` : ""}<button class="btn btn-cl btn-sm" data-h="otra">Pregunta por otra grúa</button>${v0 && v0.estado_interesado !== "converted" ? `<button class="btn btn-cl btn-sm" data-h="int_corregir">Corregir datos</button>` : ""}</div>
+    ${bloque("Grúas por las que preguntó", p.vis, (v) => ir({ ic: "i-persona", t: v.nombre_unidad || "Falta saber cuál grúa", s: [v.estado_interesado === "converted" ? "Compró" : v.estado ? estadoVisita(v.estado) : "Preguntó", v.agendada ? fecha(v.agendada, true) : "", hace(v.creado)].filter(Boolean).join(", ") }, v.estado_interesado === "converted" ? "" : "interesados", v.id))}
+    ${bloque("Ventas", p.op, (o) => ir({ ic: "i-recibo", t: o.nombre_unidad, s: `${o.folio}, ${estadoOp(o.estado).toLowerCase()}, ${mxn(o.monto)}` }, "expediente", o.id))}
+    ${bloque("Ofertas", p.of, (o) => ir({ ic: "i-etiqueta", t: `${mxn(o.monto)} por ${o.nombre_unidad}`, s: `${estadoOferta(o)}, ${fecha(o.recibida)}` }, "ofertas", o.id))}
+    ${bloque("Cotizaciones", p.cot, (c) => ir({ ic: "i-recibo", t: `${c.folio}, ${((c.opciones || [])[0] || {}).titulo || ""}`, s: c.estado === "vigente" ? (c.vistas ? `La abrió ${pl(c.vistas, "vez", "veces")}` : "No la ha abierto") : mayus(c.estado) }, "cotizaciones", c.id))}
+    ${bloque("Solicitudes", p.sol, (x) => ir({ ic: "i-bandeja", t: `${TIPO[x.tipo] || "Solicitud"}${x.atendida ? "" : ", sin contestar"}`, s: `${hace(x.recibida)}. ${String(x.mensaje || "").slice(0, 90)}` }, "bandeja", x.id))}
+    ${bloque("Cerrados", p.cer, (v) => ir({ ic: "i-persona", t: v.nombre_unidad || "Sin grúa elegida", s: `${v.motivo}, ${hace(v.fecha)}` }, "interesados", v.id))}
+    ${bloque("Notas", ns, (n) => fila3({ ic: "i-reloj", t: n.texto.slice(0, 120), s: `${n.firma || ""}, ${fecha(n.creada)}${n.seguimiento && !n.hecho ? ". Pendiente para el " + fecha(n.seguimiento) : ""}` }))}
+    <div class="pie"><button type="button" class="btn btn-cl" data-cerrar>Cerrar</button></div>`, true);
+  h.addEventListener("click", (e) => {
+    const r = e.target.closest("[data-k]"), b = e.target.closest("[data-h]");
+    if (r && r.dataset.k) { document.querySelectorAll(".hoja-fondo").forEach((x) => { if (!x.querySelector("form")) x.remove(); }); if (ultimaHoja()) return avisar("Primero termina o descarta lo que estás escribiendo."); return r.dataset.k === "expediente" ? ACCIONES.expediente(r.dataset.id) : irA(r.dataset.k, r.dataset.id); }
+    if (!b) return; cerrar();
+    if (b.dataset.h === "otra") return hojaContacto({ p_nombre: nom, p_telefono: p.tel, p_empresa: emp }); ACCIONES[b.dataset.h](v0.id, { dataset: { ent: "interesado" } }); });
 }
 // Después de pintar: «Ya escribió antes» y botón de ficha en solicitudes e interesados.
 function marcarClientes() {
@@ -2847,6 +3019,7 @@ const filaSeg = (s) => `<div class="fila3" data-segf="${s.id}"><span class="tl $
     <button class="btn btn-cl btn-sm" data-segno="${s.id}" data-ent="${s.ent}">Ya no le interesa</button></div></div>`;
 document.addEventListener("click", async (e) => {
   const a = e.target.closest("[data-seg]"), no = e.target.closest("[data-segno]"); if (!a && !no) return;
+  if (no && no.dataset.ent === "interesado") return ACCIONES.cerrar_int(no.dataset.segno);
   const el = a || no, id = a ? a.dataset.seg : no.dataset.segno, paso = a ? +a.dataset.paso : 9;
   if (no) no.disabled = true;
   try { await comando("seguimiento_auto_marcar", { p_ref: id, p_entidad: el.dataset.ent, p_paso: paso, p_firma: firma() }, llaveNueva());
@@ -3217,14 +3390,14 @@ function panUnidades(d, tab) {
 const pasoI = (v) => v.ofertas > 0 ? 3 : v.estado === "completed" ? 2 : v.estado === "scheduled" ? 1 : 0;
 const PASOS_I = ["Preguntó", "Visita agendada", "Ya la vio", "Ofertó"], CLASE_I = ["agendar", "agendada", "realizada", "oferta"];
 function panInteresados(d) {
-  const v = (d.visitas || []).filter((x) => x.estado_interesado !== "converted" && x.publicacion_estado !== "sold" && !["cancelled", "no_show"].includes(x.estado)), g = new Set(v.map((x) => x.nombre_unidad).filter(Boolean)), fr = seguimientosDe(d).frios.length;
+  const v = (d.visitas || []).filter((x) => x.estado_interesado !== "converted" && x.publicacion_estado !== "sold" && x.estado !== "cancelled"), g = new Set(v.map((x) => x.nombre_unidad).filter(Boolean)), fr = seguimientosDe(d).frios.length;
   return tabM({ sec: "interesados", acc: bM("contacto", "g-mas", "Registrar", 1) + (fr ? bM("ver_seg", "i-reloj", `Se enfriaron (${fr})`, 0, "frios") : "") + bM("pegar", "i-wa", "Pegar un chat", 0, "x") + bM("exportar", "i-recibo", "Excel", 0, "interesados"),
     l: "Interesados activos", n: v.length, em: v.length ? `en ${pl(g.size, "grúa")}` : "Nadie en proceso", der: v.length > 2 ? `<div>${kpDias((d.visitas || []).map((x) => x.creado), "Interesados nuevos")}</div>` : "" });
 }
 const vsLista = (o) => o.precio_lista ? Math.round(o.monto / o.precio_lista * 100) : 0;
 function panOfertas(d) {
   const o = d.ofertas || [], ab = o.filter((x) => ["received", "countered"].includes(x.estado)), m = ab.reduce((a, x) => a + (+x.monto || 0), 0);
-  return tabM({ sec: "ofertas", acc: `<button type="button" class="btn btn-vi btn-sm" data-tab="interesados"><svg><use href="#i-persona"/></svg>Registrar oferta</button>`, l: "Sobre la mesa", n: m ? mxnCorto(m) : "$0", em: ab.length ? `${ab.length} por responder` : "Ninguna por responder" });
+  return tabM({ sec: "ofertas", acc: `<button type="button" class="btn btn-vi btn-sm" data-tab="interesados"><svg><use href="#i-persona"/></svg>Registrar oferta</button>`, l: "Sobre la mesa", n: m ? mxnCorto(m) : "$0", em: [ab.some((x) => x.estado === "received") ? `${ab.filter((x) => x.estado === "received").length} por responder` : "Ninguna por responder", ab.some((x) => x.estado === "countered") ? `${ab.filter((x) => x.estado === "countered").length} esperando al comprador` : ""].filter(Boolean).join(", ") });
 }
 function panOperaciones(d) {
   const viva = (d.operaciones || []).filter((x) => !["post_sale", "cancelled", "lost"].includes(x.estado)), ent = viva.filter((x) => x.estado === "delivery").length;
@@ -3260,27 +3433,36 @@ function secBandeja(d, oc) {
 }
 // ---- Interesados
 function secInteresados(d, oc) {
-  const fs = (d.visitas || []).filter((v) => v.estado_interesado !== "converted").map((v) => { const u = uDe(d, v), g = gi(u.familia), quien = esc(v.cliente || v.contacto || "Cliente"), s = tel2(v.telefono), pz = precioU(u);
+  const fs = (d.visitas || []).filter((v) => v.estado_interesado !== "converted").map((v) => { const u = uDe(d, v), g = v.unidad ? gi(u.familia) : `<span class="ti"><svg><use href="#i-persona"/></svg></span>`, quien = esc(v.cliente || v.contacto || "Cliente"), s = tel2(v.telefono), pz = precioU(u);
     // A quien preguntó por una grúa que ya se vendió se le ofrece otra, no se le agenda visita.
     if (v.publicacion_estado === "sold") { const otra = wa(v.telefono, `Hola, te escribimos de GrúaXpert. La ${v.nombre_unidad} ya se vendió; tenemos otras parecidas que te pueden servir.`);
-      return renglon({ k: v.id, f: "cerrada", off: 1, g, t: quien, s, c: [cel("", nomG(v.nombre_unidad || ""), "ya se vendió"), cel("", "—"), cel("", "Ofrecerle otra")], acc: otra ? `<a class="btn btn-yl btn-sm" href="${otra}" target="_blank" rel="noopener">Ofrecerle otra</a>` : "", x: "" }); }
-    const vendible = v.publicacion_estado === "published", sin = sinSiguientePaso(v), p = pasoI(v), acc = [], nt = notasDe(v.id).filter((n) => n.seguimiento && !n.hecho).sort((a, b) => a.seguimiento < b.seguimiento ? -1 : 1)[0];
-    if (sin) acc.push(`<button class="btn btn-yl btn-sm" data-accion="sig_paso" data-ent="interesado" data-id="${v.id}">Poner paso</button>`);
-    if (["requested", "contacted"].includes(v.estado)) acc.push(B3("agendar", v.id, "Agendar visita", !v.ofertas));
-    if (v.estado === "scheduled") acc.push(B3("realizada", v.id, "Ya la vio", true), B3("no_llego", v.id, "No llegó"));
-    if (vendible && !["requested", "scheduled"].includes(v.estado)) acc.push(B3("oferta", v.id, "Registrar oferta", !v.ofertas && (v.estado === "completed" || !v.estado)));
+      return renglon({ k: v.id, f: "cerrada", off: 1, g, t: quien, s, c: [cel("", nomG(v.nombre_unidad || ""), "ya se vendió"), cel("", "—"), cel("", "Ofrecerle otra")], acc: (otra ? `<a class="btn btn-yl btn-sm" href="${otra}" target="_blank" rel="noopener">Ofrecerle otra</a>` : "") + B3("cerrar_int", v.id, "Cerrar"), x: "" }); }
+    const vendible = ["published", "reserved"].includes(v.publicacion_estado), sin = sinSiguientePaso(v), p = pasoI(v), acc = [], nt = notasDe(v.id).filter((n) => n.seguimiento && !n.hecho).sort((a, b) => a.seguimiento < b.seguimiento ? -1 : 1)[0];
+    const cita = v.estado === "scheduled" && v.agendada, paso = cita && new Date(v.agendada) < new Date(), falto = v.estado === "no_show";
+    // Lo primero que toca según en qué va; nunca se pregunta cómo le fue antes de la cita.
+    if (!v.unidad) acc.push(B3("int_corregir", v.id, "Elegir grúa", true));
+    if (paso) acc.push(B3("realizada", v.id, "¿Cómo le fue?", true), B3("no_llego", v.id, "No llegó"));
+    if (sin) acc.push(B3("sig_paso", v.id, "Poner paso", v.unidad && !paso && !falto, ` data-ent="interesado"`));
+    if (falto) acc.push(B3("agendar", v.id, "Volver a agendar", true));
+    if (v.unidad && (!v.estado || ["requested", "contacted"].includes(v.estado))) acc.push(B3("agendar", v.id, "Agendar visita", !v.ofertas && !sin));
+    if (v.unidad && !cita) acc.push(B3("oferta", v.id, "Registrar oferta", !v.ofertas && !sin && vendible && v.estado === "completed"));
     acc.push(B3("escribir", v.id, "WhatsApp", false, ` data-ctx="interesado"`));
-    if (v.unidad && (vendible || enVentaFolio(v.unidad))) acc.push(B3("propuesta", v.id, "Propuesta"));
+    if (cita) acc.push(B3("agendar", v.id, "Mover la visita"), B3("cancelar_cita", v.id, "Cancelar la visita"));
+    if (v.estado === "completed") acc.push(B3("agendar", v.id, "Otra visita"));
+    if (v.unidad && (v.publicacion_estado === "published" || enVentaFolio(v.unidad))) acc.push(B3("propuesta", v.id, "Propuesta"));
     if (v.unidad && ["requested", "contacted", "scheduled"].includes(v.estado)) acc.push(B3("reg_visita", v.id, v.registro ? "Registro de visita" : "Registrar visita"));
-    if (v.unidad && v.estado === "scheduled") acc.push(B3("c_registro", v.id, "Hoja de registro"));
+    if (cita) acc.push(B3("c_registro", v.id, "Hoja de registro"));
     if (v.unidad && (v.ofertas > 0 || ["scheduled", "completed"].includes(v.estado))) acc.push(B3("c_deposito_lead", v.id, "Convenio de depósito"));
-    if (!v.rfc) acc.push(B3("facturacion", v.id, "Datos de facturación"));
-    acc.push(btnNota("interesado", v.id));
-    const sig = nt ? [esc(nt.texto.length > 44 ? nt.texto.slice(0, 44) + "…" : nt.texto), lin([nt.seguimiento < hoyLocal() ? "atrasado, era el " + fecha(nt.seguimiento) : nt.seguimiento === hoyLocal() ? "hoy" : "el " + fecha(nt.seguimiento), esc(nt.responsable || "")])] : v.estado === "scheduled" && v.agendada ? ["Visita", fecha(v.agendada, true)] : sin ? [est("Sin siguiente paso", "a"), "", 1] : ["—", ""];
-    return renglon({ k: v.id, f: CLASE_I[p] + (sin ? " sinpaso" : ""), at: `data-oprecio="${pz}" data-opaso="${p}"`, g, t: quien, s, n: v.publicacion_estado === "reserved" ? "La apartó otro; sigue él" : "",
-      c: [cel("", nomG(v.nombre_unidad || "Sin grúa"), pz ? mxn(pz) : ""), cel("", segm(p, 4, PASOS_I[p]), (v.ofertas > 1 ? `${v.ofertas} ofertas` : PASOS_I[p]) + (p ? "" : " " + hace(v.creado)), "c-s"), cel("", sig[0], sig[1], sig[2] ? "c-f" : "")], acc: acc.join(""),
-      x: `${datosX([["Contacto", v.contacto && v.contacto !== v.cliente ? esc(v.contacto) : ""], ["Preguntó", lin([hace(v.creado), { whatsapp: "por WhatsApp", phone: "por teléfono", referral: "recomendado", web: "por el sitio" }[v.canal]])], ["Visita", v.agendada ? fecha(v.agendada, true) + (v.confirmo ? ", confirmó" : "") : v.preferida ? "Prefiere el " + fecha(v.preferida) : ""], ["Registro para la visita", v.unidad && v.estado === "scheduled" ? (regCompleto(v) ? "Completo" : "Falta") : ""], ["RFC", v.rfc ? esc(v.rfc) : v.ofertas ? "Falta" : ""], ["Dónde se muestra", v.visitas_lugar ? `${esc(v.visitas_lugar.lugar)}, ${esc(v.visitas_lugar.horario)}` : ""], ["Empresa", esc(v.empresa || "")]])}${notaLinea(v.id)}` }); }).join("");
-  return sec1("interesados", oc, panInteresados(d), listaL("int", ["Cliente", "Grúa", "Avance", "Qué sigue"], fs, vacioL("Sin interesados", "Registra a quien pregunte por una grúa: aquí se ve hasta dónde llegó y qué sigue.")));
+    if (v.unidad && !v.rfc) acc.push(B3("facturacion", v.id, "Datos de facturación"));
+    acc.push(btnNota("interesado", v.id)); if (v.unidad) acc.push(B3("int_corregir", v.id, "Corregir datos")); acc.push(B3("cerrar_int", v.id, "Ya no le interesa"));
+    const sig = nt ? [esc(nt.texto.length > 44 ? nt.texto.slice(0, 44) + "…" : nt.texto), lin([nt.seguimiento < hoyLocal() ? "atrasado, era el " + fecha(nt.seguimiento) : nt.seguimiento === hoyLocal() ? "hoy" : "el " + fecha(nt.seguimiento), esc(nt.responsable || "")])] : paso ? [est("Falta anotar cómo le fue", "a"), fecha(v.agendada, true), 1] : cita ? ["Visita", fecha(v.agendada, true)] : sin ? [est(falto ? "No llegó, falta qué sigue" : "Sin siguiente paso", "a"), "", 1] : ["—", ""];
+    return renglon({ k: v.id, f: (v.unidad ? CLASE_I[p] : "singrua") + (sin ? " sinpaso" : ""), at: `data-oprecio="${pz}" data-opaso="${p}"`, g, t: quien, s, n: v.publicacion_estado === "reserved" ? "La apartó otro; sigue él" : "",
+      c: [cel("", v.unidad ? nomG(v.nombre_unidad || "Sin grúa") : "Falta saber cuál", pz ? mxn(pz) : v.dijo ? esc(String(v.dijo).slice(0, 60)) : ""), cel("", segm(p, 4, PASOS_I[p]), (v.ofertas > 1 ? `${v.ofertas} ofertas` : falto ? "No llegó" : PASOS_I[p]) + (p || falto ? "" : " " + hace(v.creado)), "c-s"), cel("", sig[0], sig[1], sig[2] ? "c-f" : "")], acc: acc.join(""),
+      x: `${datosX([["Contacto", v.contacto && v.contacto !== v.cliente ? esc(v.contacto) : ""], ["Preguntó", lin([hace(v.creado), { whatsapp: "por WhatsApp", phone: "por teléfono", referral: "recomendado", web: "por el sitio" }[v.canal]])], ["Visita", v.agendada ? fecha(v.agendada, true) + (v.confirmo ? ", confirmó" : "") : v.preferida ? "Prefiere el " + fecha(v.preferida) : ""], ["Registro para la visita", v.unidad && v.estado === "scheduled" ? (regCompleto(v) ? "Completo" : "Falta") : ""], ["RFC", v.rfc ? esc(v.rfc) : v.ofertas ? "Falta" : ""], ["Dónde se muestra", v.visitas_lugar ? `${esc(v.visitas_lugar.lugar)}, ${esc(v.visitas_lugar.horario)}` : ""], ["Empresa", esc(v.empresa || "")], ["Dijo", v.dijo ? esc(v.dijo) : ""]])}${notaLinea(v.id)}` }); }).join("");
+  const cer = (d.cerrados || []).map((v) => renglon({ k: v.id, f: "cerrado", off: 1, g: v.unidad ? gi(uDe(d, v).familia) : `<span class="ti"><svg><use href="#i-persona"/></svg></span>`, t: esc(v.cliente || v.contacto || "Cliente"), s: tel2(v.telefono),
+    c: [cel("", v.nombre_unidad ? nomG(v.nombre_unidad) : "Sin grúa elegida"), cel("", est(esc(MOT_CIERRE[v.clave] || v.motivo || "Cerrado")), hace(v.fecha), "c-s"), cel("", esc(v.nota || "—"), v.firma ? "lo cerró " + esc(v.firma) : "")], acc: B3("retomar_int", v.id, "Retomar", true) + (v.telefono ? `<a class="btn btn-cl btn-sm" href="${esc(wa(v.telefono, `Hola ${primerNombre(v.contacto || v.cliente)} 👋 Te escribimos de *GrúaXpert*. `))}" target="_blank" rel="noopener">WhatsApp</a>` : ""),
+    x: `${datosX([["Preguntó", hace(v.creado)], ["Se cerró", fecha(v.fecha, true)], ["Nota", esc(v.nota || "")]])}${notaLinea(v.id)}` })).join("");
+  return sec1("interesados", oc, panInteresados(d), listaL("int", ["Cliente", "Grúa", "Avance", "Qué sigue"], fs + cer, vacioL("Sin interesados", "Registra a quien pregunte por una grúa: aquí se ve hasta dónde llegó y qué sigue.")));
 }
 // ---- Inventario
 function filaUnidad(u) {
@@ -3306,13 +3488,16 @@ function secRecepcion(d, oc) {
 }
 // ---- Ofertas
 function secOfertas(d, oc) {
-  const fs = (d.ofertas || []).map((o) => { const ab = ["received", "countered"].includes(o.estado), acc = [], p = vsLista(o), v = o.vigente_hasta;
-    // Precio firme (0052): debajo de la lista no hay «Aceptar»; se contesta con la lista.
-    if (ab) acc.push(o.debajo_lista ? "" : B3("aceptar", o.id, "Aceptar", true), B3("contraoferta", o.id, o.debajo_lista ? "Contestar con el precio" : "Contraoferta", o.debajo_lista), B3("rechazar", o.id, "Rechazar"));
-    if (o.estado === "accepted" && !o.operacion_id) acc.push(o.rfc ? B3("abrir", o.id, "Abrir operación", true) : B3("facturacion", o.lead_id, "Datos de facturación", true));
+  const fs = (d.ofertas || []).map((o) => { const rec = o.estado === "received", esp = o.estado === "countered", ab = rec || esp, acc = [], p = vsLista(o), v = o.vigente_hasta, lead = (d.visitas || []).some((x) => x.id === o.lead_id);
+    // Precio firme (0052): debajo de la lista no hay «Aceptar»; se contesta con la lista y, si dice que sí, se marca «Aceptó el precio».
+    if (rec) acc.push(o.debajo_lista ? "" : B3("aceptar", o.id, "Aceptar", true), B3("contraoferta", o.id, o.debajo_lista ? "Contestar con el precio" : "Contraoferta", o.debajo_lista), B3("rechazar", o.id, "Rechazar"));
+    if (esp) acc.push(B3("aceptar", o.id, "Aceptó el precio", true), B3("of_contra", o.id, "Mandarle la respuesta"), B3("rechazar", o.id, "No siguió"));
+    if (o.estado === "accepted" && !o.operacion_id) acc.push(o.rfc ? B3("abrir", o.id, "Abrir operación", true) : B3("facturacion", o.lead_id, "Datos de facturación", true), B3("of_aceptada", o.id, "Avisarle"));
     if (o.operacion_id) acc.push(B3("expediente", o.operacion_id, "Ver operación"));
-    return renglon({ k: o.id, f: ab ? "abiertas" : o.estado === "accepted" ? "acep" : o.estado === "rejected" ? "rech" : "cerradas", off: !ab && o.estado !== "accepted", g: gi(uDe(d, o).familia), t: nomG(o.nombre_unidad), s: esc(o.comprador || "Comprador sin razón social"),
-      c: [cel("", o.precio_lista ? barrita(p) : "—", o.precio_lista ? `${p} % de ${mxnCorto(o.precio_lista)}` : "", "c-s"), cel("", fecha(o.recibida), hace(o.recibida), "c-l"), cel("", ab && v ? `${v < hoyLocal() ? "Venció" : "Vence"} el ${fecha(v)}` : est(esc(estadoOferta(o).replace(/ · bajo piso/, "")), o.estado === "accepted" ? "v" : ab ? "a" : ""), ab && v ? esc(estadoOferta(o)) : ""), cel("", mxn(o.monto), "", "c-p")], acc: acc.join(""),
+    if (lead && !esp) acc.push(B3("escribir", o.lead_id, "WhatsApp", false, ` data-ctx="interesado"`));
+    if (lead && (ab || (o.estado === "accepted" && !o.operacion_id))) acc.push(btnNota("interesado", o.lead_id), B3("cerrar_int", o.lead_id, "Ya no le interesa"));
+    return renglon({ k: o.id, f: rec ? "abiertas" : esp ? "espera" : o.estado === "accepted" ? "acep" : o.estado === "rejected" ? "rech" : "cerradas", off: !ab && o.estado !== "accepted", g: gi(uDe(d, o).familia), t: nomG(o.nombre_unidad), s: esc(o.comprador || (lead ? quienEs(buscar("visitas", o.lead_id)) : "Comprador sin razón social")),
+      c: [cel("", o.precio_lista ? barrita(p) : "—", o.precio_lista ? `${p} % de ${mxnCorto(o.precio_lista)}` : "", "c-s"), cel("", fecha(o.recibida), hace(o.recibida), "c-l"), cel("", ab && v ? `${v < hoyLocal() ? "Venció" : "Vence"} el ${fecha(v)}` : est(esc(estadoOferta(o).replace(/ · bajo piso/, "")), o.estado === "accepted" ? "v" : ab ? "a" : ""), ab && v ? esc(estadoOferta(o)) : o.estado === "accepted" && !o.operacion_id ? (o.rfc ? "falta abrir la venta" : "falta su RFC") : ""), cel("", mxn(o.monto), "", "c-p")], acc: acc.join(""),
       x: datosX([["Precio de la grúa", o.precio_lista ? mxn(o.precio_lista) : ""], [o.monto < o.precio_lista ? "Le falta" : "Arriba del precio", o.precio_lista && o.monto !== o.precio_lista ? mxn(Math.abs(o.precio_lista - o.monto)) : ""], ["Contra el mínimo", o.debajo_lista ? "Debajo del precio firme" : o.piso != null && !d.precio_firme ? (o.monto < o.piso ? "Debajo del mínimo" : "Cumple el mínimo") : ""], ["RFC del comprador", o.rfc ? esc(o.rfc) : o.estado === "accepted" ? "Falta" : ""]]) }); }).join("");
   return sec1("ofertas", oc, panOfertas(d), listaL("ofe", ["Grúa y comprador", "Contra el precio", "-Llegó", "Estado", ">Ofrece"], fs, vacioL("Sin ofertas", "Se registran desde cada interesado, cuando ya vio la grúa.")));
 }
@@ -3321,7 +3506,7 @@ function secOperaciones(d, oc) {
   const fs = (d.operaciones || []).map((o) => { const cae = ["cancelled", "lost"].includes(o.estado), ven = o.estado === "post_sale", i = PASOS_O.findIndex((x) => x[1].includes(o.estado)), co = o.monto ? Math.min(100, Math.round((+o.recibido || 0) / o.monto * 100)) : 0, falta = pldFaltan(o), sat = (o.monto || 0) >= umbralAviso();
     return renglon({ k: o.id, f: ven ? "vend" : cae ? "canc" : "activas" + (falta ? " pld" : ""), off: cae, g: gi(uDe(d, o).familia), t: nomG(o.nombre_unidad), s: lin([fol(o.folio), esc(o.comprador || "")]),
       c: [cel("", cae ? est(esc(estadoOp(o.estado))) : segm(Math.max(0, i), 6, (PASOS_O[i] || [""])[0]), cae ? "" : esc((PASOS_O[i] || [estadoOp(o.estado)])[0]), "c-s"), cel("", cae ? "—" : barrita(co), cae ? "" : `${co} % cobrado`), cel("", cae ? "—" : falta ? est(`Faltan ${falta}`, "a") : est("Completo", "v"), cae ? "" : sat && !(o.pld || {}).aviso_folio && venceAviso(o) ? `aviso al SAT, ${fecha(venceAviso(o))}` : "", "c-l"), cel("", mxn(o.monto), "", "c-p")],
-      acc: B3("expediente", o.id, "Ver expediente", true) + (cae ? "" : B3("c_deposito", o.id, "Convenio de depósito") + B3("pld", o.id, "Antilavado") + (puedeDir() ? B3("acceso_comprador", o.id, "Acceso del comprador") : "")),
+      acc: B3("expediente", o.id, "Ver expediente", true) + (cae ? ((of) => of && (d.visitas || []).some((v) => v.id === of.lead_id && v.estado_interesado === "converted") ? B3("retomar_int", of.lead_id, "Retomar al comprador") : "")((d.ofertas || []).find((x) => x.operacion_id === o.id)) : B3("c_deposito", o.id, "Convenio de depósito") + B3("pld", o.id, "Antilavado") + (puedeDir() ? B3("acceso_comprador", o.id, "Acceso del comprador") : "")),
       x: datosX([["Antilavado", cae ? "" : falta ? est(`Faltan ${pl(falta, "dato")}`, "a") : "Completo"], ["Cobrado", mxn(o.recibido || 0)], [o.margen != null ? "Ganancia" : "Por ganar", mxn(o.margen != null ? o.margen : o.margen_esperado)], [o.entregada || cae ? "Apartado por devolver" : "Apartado en resguardo", o.apartado_por_liquidar ? mxn(o.apartado_por_liquidar) : ""], ["Garantía hasta el", o.garantia_hasta ? fecha(o.garantia_hasta) : ""], ["Aviso al SAT", cae || !sat ? "" : (o.pld || {}).aviso_folio ? esc(o.pld.aviso_folio) : venceAviso(o) ? "Vence el " + fecha(venceAviso(o)) : "Al cerrar la venta"]]) }); }).join("");
   return sec1("operaciones", oc, panOperaciones(d), listaL("ope", ["Grúa y comprador", "Paso", "Cobro", "-Antilavado", ">Precio"], fs, vacioL("Sin ventas en curso", "Al aceptar una oferta se abre aquí su operación: papeles, pago y entrega.", "")));
 }
@@ -3382,7 +3567,7 @@ function rutaAlertas() {
     if (i >= xs.length) i = 0; const a = xs[i]; act = idAl(a);
     c.innerHTML = `<div class="rutx-p"><span>${i + 1} de ${xs.length}</span>${hechas ? `<span class="ok">${pl(hechas, "resuelta")}</span>` : ""}<i><em style="width:${Math.round(hechas / tot * 100)}%"></em></i></div>
       <div class="rutx-a">${icAl(a)}<div><small class="${a.n === "c" ? "c" : ""}">${esc(a.k)}</small><h3>${nomG(a.t)}</h3><p class="nota">${esc([a.s, [a.v, a.vs].filter(Boolean).join(" ").trim()].filter(Boolean).join(", "))}</p></div></div><div class="rutx-b">${a.r || ""}</div>
-      <div class="pie">${NO_POSP.has(a.k) ? "" : `<button type="button" class="btn btn-cl" data-man>Para mañana</button>`}<button type="button" class="btn btn-cl" data-sigue>${xs.length > 1 ? "Siguiente" : "Cerrar"}</button></div>`;
+      <div class="pie">${a.nota || NO_POSP.has(a.k) ? "" : `<button type="button" class="btn btn-cl" data-man>Para mañana</button>`}<button type="button" class="btn btn-cl" data-sigue>${xs.length > 1 ? "Siguiente" : "Cerrar"}</button></div>`;
   }
   f.addEventListener("click", (e) => {
     if (e.target === f || e.target.closest("[data-cerrar]")) return cerrar();
@@ -3411,36 +3596,38 @@ function seccionAgenda(d, oc) {
       <div class="caja ag-s"><h3>Lo que vence después</h3><p class="sub3">Ofertas, revisiones, garantías y avisos al SAT.</p>${luego.length ? luego.map((e) => evF(e, 1)).join("") : `<p class="vacio3">Ningún vencimiento más adelante.</p>`}</div></div></section>`;
 }
 function hojaAgendar(dia) {
-  const d = datosP(), vis = (d.visitas || []).filter((v) => v.estado_interesado !== "converted" && ["requested", "contacted", null, undefined, "no_show"].includes(v.estado) && v.unidad), ins = (d.unidades || []).filter((u) => u.puede_programar);
+  const d = datosP(), vis = (d.visitas || []).filter((v) => v.estado_interesado !== "converted" && v.publicacion_estado !== "sold" && v.estado !== "scheduled" && v.unidad), ins = (d.unidades || []).filter((u) => u.puede_programar);
   ventanaAcciones(dia ? "Agendar para el " + fecha(dia) : "Agendar", `<div class="accs"><button type="button" class="p" data-va="ag_visita" data-dia="${dia || ""}"><span class="gi">${silueta("telescopic")}</span><span><b>Visita a ver una grúa</b><small>${vis.length ? pl(vis.length, "interesado") + " por agendar" : "Primero registra al interesado"}</small></span></button>
     <button type="button" data-va="ag_pend" data-dia="${dia || ""}"><span class="ti"><svg><use href="#i-reloj"/></svg></span><span><b>Pendiente</b><small>Llamada, seguimiento o recordatorio</small></span></button>
     <button type="button" data-va="ag_rev" data-dia="${dia || ""}"><span class="ti"><svg><use href="#i-escudo"/></svg></span><span><b>Revisión en sitio</b><small>${ins.length ? pl(ins.length, "grúa") + " por revisar" : "Ninguna grúa la necesita hoy"}</small></span></button></div>`);
 }
+const opVisita = (v) => ({ v: v.id, t: `${quienEs(v)}, ${v.nombre_unidad || "sin grúa elegida"}`, s: [tel2(v.telefono), v.estado === "scheduled" && v.agendada ? "ya tiene el " + fecha(v.agendada, true) : v.estado ? estadoVisita(v.estado) : "Preguntó"].filter(Boolean).join(", "), x: [v.cliente, v.empresa, v.telefono, v.unidad].join(" ") });
 function agVisita(dia) {
-  const vs = (datosP().visitas || []).filter((v) => v.estado_interesado !== "converted" && !["scheduled", "completed", "cancelled"].includes(v.estado) && v.unidad);
-  if (!vs.length) return ACCIONES.contacto("");
-  hoja({ titulo: "Agendar visita", nota: "Le aparece a todos en la Agenda y en Hoy.", campos: [{ nombre: "lead", etiqueta: "¿Quién va a verla?", tipo: "select", requerido: true, opciones: vs.map((v) => ({ v: v.id, t: `${v.cliente || v.contacto || "Cliente"} · ${v.nombre_unidad || ""}` })) },
-      { nombre: "cuando", etiqueta: "Fecha y hora", tipo: "fechahora", requerido: true, valor: dia ? dia + "T10:00" : "" }, { nombre: "p_notes", etiqueta: "Lugar o notas", tipo: "texto_largo" }],
-    boton: "Agendar", enviar: async (v, k) => { if (vs.find((x) => x.id === v.lead).estado === "requested") await comando("advance_visit", { p_lead_id: v.lead, p_status: "contacted" }, k + ":c");
-      await comando("advance_visit", { p_lead_id: v.lead, p_status: "scheduled", p_scheduled_at: new Date(v.cuando).toISOString(), p_notes: v.p_notes }, k); return "Visita agendada."; } });
+  const vs = (datosP().visitas || []).filter((v) => v.estado_interesado !== "converted" && v.publicacion_estado !== "sold" && v.unidad);
+  if (!vs.length) return hojaContacto();
+  hoja({ titulo: "Agendar visita", nota: "Le aparece a todos en la Agenda y en Hoy. Si ya tenía fecha, se cambia por ésta.", campos: [{ nombre: "lead", etiqueta: "¿Quién va a verla?", tipo: "busca", requerido: true, opciones: vs.map(opVisita), valor: vs.length === 1 ? vs[0].id : "" },
+      { nombre: "cuando", etiqueta: "Fecha y hora", tipo: "fechahora", requerido: true, valor: dia ? dia + "T10:00" : "", valida: (x) => new Date(x) < Date.now() - 6e5 ? "Esa fecha y hora ya pasaron." : "" }, { nombre: "p_notes", etiqueta: "Lugar o notas", tipo: "texto_largo" }],
+    boton: "Agendar", enviar: async (v, k) => { await comando("advance_visit", { p_lead_id: v.lead, p_status: "scheduled", p_scheduled_at: new Date(v.cuando).toISOString(), p_notes: v.p_notes }, k); return { msg: "Visita agendada.", movida: vs.find((x) => x.id === v.lead).estado === "scheduled" }; },
+    despues: (v, r) => avisoVisita(v.lead, r.movida ? "movida" : "agendada") });
 }
 function agPendiente(dia) {
-  const d = datosP(), op = [].concat((d.visitas || []).filter((v) => v.estado_interesado !== "converted").map((v) => ({ v: "interesado:" + v.id, t: `${v.cliente || v.contacto || "Cliente"} · ${v.nombre_unidad || ""}` })), (d.bandeja || []).filter((x) => !x.spam && !x.atendida).map((x) => ({ v: "solicitud:" + x.id, t: `${x.nombre || "Sin nombre"} · ${TIPO[x.tipo] || "Solicitud"}` })),
-    (d.unidades || []).filter((u) => u.publicacion !== "sold").map((u) => ({ v: "unidad:" + u.id, t: `${u.nombre} · ${u.folio}` })), (d.operaciones || []).filter((o) => !["cancelled", "lost"].includes(o.estado)).map((o) => ({ v: "operacion:" + o.id, t: `${o.folio} · ${o.nombre_unidad}` })));
+  const d = datosP(), op = [].concat((d.visitas || []).filter((v) => v.estado_interesado !== "converted").map((v) => Object.assign(opVisita(v), { v: "interesado:" + v.id })), (d.bandeja || []).filter((x) => !x.spam && !x.atendida).map((x) => ({ v: "solicitud:" + x.id, t: x.nombre || "Sin nombre", s: [TIPO[x.tipo] || "Solicitud", tel2(x.telefono)].filter(Boolean).join(", "), x: [x.telefono, x.empresa].join(" ") })),
+    (d.unidades || []).filter((u) => u.publicacion !== "sold").map((u) => ({ v: "unidad:" + u.id, t: u.nombre, s: `Grúa, ${u.folio}`, x: [u.folio, u.ciudad, rcDe(u.id).vendedor].join(" ") })), (d.operaciones || []).filter((o) => !["cancelled", "lost"].includes(o.estado)).map((o) => ({ v: "operacion:" + o.id, t: `Venta ${o.folio}`, s: [o.nombre_unidad, o.comprador].filter(Boolean).join(", "), x: o.folio })),
+    (d.cotizaciones || []).filter((c) => c.estado === "vigente").map((c) => ({ v: "cotizacion:" + c.id, t: `Cotización ${c.folio}`, s: (c.cliente || {}).nombre || "", x: [c.folio, (c.cliente || {}).telefono].join(" ") })));
   if (!op.length) return avisar("Primero registra una grúa o un interesado.");
-  hoja({ titulo: "Agendar un pendiente", nota: "Ese día aparece en Hoy y en la Agenda de quien lo hace.", campos: [{ nombre: "sobre", etiqueta: "¿Sobre quién o qué grúa?", tipo: "select", requerido: true, opciones: op }, { nombre: "texto", etiqueta: "¿Qué hay que hacer?", tipo: "texto_largo", requerido: true },
+  hoja({ titulo: "Agendar un pendiente", nota: "Ese día aparece en Hoy y en la Agenda de quien lo hace.", campos: [{ nombre: "sobre", etiqueta: "¿Sobre quién o qué grúa?", tipo: "busca", requerido: true, opciones: op, pista: "Cliente, teléfono, grúa o folio" }, { nombre: "texto", etiqueta: "¿Qué hay que hacer?", tipo: "texto_largo", requerido: true },
       { nombre: "fecha", etiqueta: "¿Qué día?", tipo: "fecha", requerido: true, valor: dia || hoyLocal(1) }, { nombre: "resp", etiqueta: "¿Quién lo hace?", tipo: "select", requerido: true, valor: firma(), opciones: opcionesEquipo() }],
     boton: "Agendar", enviar: async (v, k) => { const [e, id] = v.sobre.split(":"); await comando("nota_agregar", { p_entidad: e, p_entidad_id: id, p_texto: v.texto, p_firma: firma(), p_seguimiento: v.fecha, p_responsable: v.resp }, k); return `Listo. El ${fecha(v.fecha)} le aparece a ${v.resp}.`; } });
 }
-function agRevision() {
+function agRevision(dia) {
   const us = (datosP().unidades || []).filter((u) => u.puede_programar); if (!us.length) return avisar("Ninguna grúa necesita revisión en sitio por ahora.");
-  if (us.length === 1) return ACCIONES.programar(us[0].id);
-  ventanaAcciones("¿Qué grúa se revisa?", `<div class="accs-l">${us.map((u) => `<button type="button" data-va="programar" data-dia="${u.id}">${gi(u.familia)}${esc(u.nombre)}<span>${esc(u.ciudad || "")}</span></button>`).join("")}</div>`);
+  if (us.length === 1) return programarRev(us[0].id, dia);
+  hoja({ titulo: "¿Qué grúa se revisa?", campos: [{ nombre: "u", etiqueta: "Grúa", tipo: "busca", requerido: true, pista: "Nombre o folio", opciones: us.map((u) => ({ v: u.id, t: u.nombre, s: [u.folio, u.ciudad].filter(Boolean).join(", "), x: u.folio })) }], boton: "Seguir", enviar: async () => "Elige quién la hace y qué día.", despues: (v) => programarRev(v.u, dia) });
 }
 Object.assign(ACCIONES, { al_man: (id) => { posponer(id); document.body.classList.add("navegando"); pintar(ultimo); avisar("Vuelve mañana a las 6."); }, al_ruta: () => rutaAlertas(),
   hoy_area: (id) => { vista.hoyArea = id; vista.hoyVer = {}; document.body.classList.add("navegando"); pintar(ultimo); }, sem_dia: (k) => { vista.agendaOff = 0; vista.agDia = k; irA("agenda"); },
   aj_tema: (id) => { vista.ajT = id; document.body.classList.add("navegando"); pintar(ultimo); if (innerWidth < 720) scrollTo({ top: 0 }); }, ag_dia: (k) => { vista.agDia = vista.agDia === k ? "" : k; document.body.classList.add("navegando"); pintar(ultimo); },
-  ag_nuevo: (dia) => hojaAgendar(dia), ag_visita: (dia) => agVisita(dia), ag_pend: (dia) => agPendiente(dia), ag_rev: () => agRevision() });
+  ag_nuevo: (dia) => hojaAgendar(dia), ag_visita: (dia) => agVisita(dia), ag_pend: (dia) => agPendiente(dia), ag_rev: (dia) => agRevision(dia) });
 ACC_PALETA.push(["Agendar visita, pendiente o revisión", "ag_nuevo"], ["Resolver pendientes uno por uno", "al_ruta"]);
 
 // ---- Tablero: cuánto dinero hay en cada paso y qué le falta a cada grúa
@@ -3479,7 +3666,7 @@ function cabezaVenta(e, pasos, i) {
     l: `${esc(e.comprador.razon_social || "Comprador")}, ${f ? "falta por cobrar" : "cobrado completo"}`, n: mxn(f || co), em: `${esc(estadoOp(e.estado))}, ${p} % cobrado de ${mxn(e.precio)}`, lado: `<span class="gi">${silueta(famUnidad(e.unidad))}</span>`,
     t: [{ l: "Cobrado", n: mxnCorto(co) }, { l: e.libro.apartado_devuelto ? "Apartado devuelto" : "Apartado", n: mxnCorto(e.libro.apartado_devuelto || e.libro.apartado || 0) }]
       .concat(e.neto_vendedor != null ? [{ l: "Va al vendedor", n: mxnCorto(e.neto_vendedor) }] : [], e.libro.en_resguardo ? [{ l: "En resguardo", n: mxnCorto(e.libro.en_resguardo) }] : []),
-    der: `<div>${kpS("i-grafica", "Avance de la venta", `${ok} de ${pasos.length} pasos`)}<div class="kp-f una"><div><i><em style="width:${pasos.length ? ok / pasos.length * 100 : 0}%"></em></i></div></div></div>${a ? `<div class="kp-g ahora-v"><small>Ahora toca</small><b>${esc(a.titulo)}</b>${a.detalle ? `<p>${esc(a.detalle)}</p>` : ""}${e.viva && PASO_FORM[a.comando] ? `<button type="button" class="btn btn-yl" data-paso="${i}">Registrar</button>` : a.quien ? `<p>Le toca a ${esc(a.quien)}.</p>` : ""}</div>` : ""}` });
+    der: `<div>${kpS("i-grafica", "Avance de la venta", `${ok} de ${pasos.length} pasos`)}<div class="kp-f una"><div><i><em style="width:${pasos.length ? ok / pasos.length * 100 : 0}%"></em></i></div></div></div>${a ? `<div class="kp-g ahora-v"><small>${e.viva ? "Ahora toca" : "Falta cerrar"}</small><b>${esc(a.titulo)}</b>${a.detalle ? `<p>${esc(a.detalle)}</p>` : ""}${PASO_FORM[a.comando] ? `<button type="button" class="btn btn-yl" data-paso="${i}">Registrar</button>` : a.quien ? `<p>Le toca a ${esc(a.quien)}.</p>` : ""}</div>` : ""}` });
 }
 
 // ---- Resultados: lo que dejó el trabajo de 90 días y dónde se atora
@@ -3544,12 +3731,12 @@ const PASO_FORM = {
       { nombre: "p_referencia", etiqueta: "Referencia del depósito", requerido: true }],
     enviar: (v, k) => comando("registrar_apartado", { p_deal_id: e.id, ...v }, k) }),
   set_buyer_profile: (e) => ({ titulo: "Uso que le dará el comprador", nota: "Define si aplica la protección al consumidor.",
-    campos: [{ nombre: "p_use", etiqueta: "Uso", tipo: "select", requerido: true, opciones: opciones(USOS) }],
+    campos: [{ nombre: "p_use", etiqueta: "Uso", tipo: "select", requerido: true, vacio: "Elige el uso", opciones: opciones(USOS) }],
     enviar: (v, k) => comando("set_buyer_profile", { p_deal_id: e.id, p_use: v.p_use, p_is_leasing: false, p_user_org_id: null }, k) }),
   approve_consumer_case: (e) => ({ titulo: "Aprobar venta a consumidor final", nota: "Aplica la garantía mínima de 90 días de la ley. Sólo Dirección.",
     campos: [], enviar: (v, k) => comando("approve_consumer_case", { p_deal_id: e.id }, k) }),
   resolver_siniestro: (e, p) => ({ titulo: "Resolver el siniestro", nota: esc(p.detalle || ""),
-    campos: [{ nombre: "p_resolucion", etiqueta: "Cómo quedó", tipo: "select", requerido: true, valor: "sin_dano", opciones: [
+    campos: [{ nombre: "p_resolucion", etiqueta: "Cómo quedó", tipo: "select", requerido: true, vacio: "Elige cómo quedó", opciones: [
         { v: "sin_dano", t: "Sin daño que afecte la venta" }, { v: "reparado", t: "Reparada (con inspección especializada nueva)" },
         { v: "perdida_total", t: "Pérdida total: se cancela y se devuelve todo" }] },
       { nombre: "p_nota", etiqueta: "Dictamen o cómo se resolvió", tipo: "texto_largo", requerido: true }],
@@ -3560,13 +3747,13 @@ const PASO_FORM = {
         opciones: ins.map((x) => ({ v: x.id, t: `${x.nombre} · ${x.rol}` })) }],
       enviar: (v, k) => comando("schedule_inspection", { p_asset_id: e.unidad.id, p_inspector_id: v.p_inspector_id, p_type: "gx_standard" }, k) }; },
   registrar_inspeccion_especializada: (e) => ({ titulo: "Inspección especializada", nota: "Va después del apartado y antes de cobrar el precio.",
-    campos: [{ nombre: "p_aprobada", etiqueta: "Resultado", tipo: "sino", si: "Aprobada", no: "Con hallazgo", valor: true },
+    campos: [{ nombre: "p_aprobada", etiqueta: "Resultado", tipo: "sino", si: "Aprobada", no: "Con hallazgo", elegir: true },
       { nombre: "p_reporte", etiqueta: "Referencia del reporte", requerido: true }, { nombre: "p_costo", etiqueta: "Costo de la inspección", tipo: "dinero" },
       { nombre: "p_paga", etiqueta: "Quién la paga", tipo: "select", valor: "gx_sponsored", opciones: [{ v: "gx_sponsored", t: "GrúaXpert" }, { v: "seller_paid", t: "El vendedor" }, { v: "credited_at_closing", t: "Se acredita al cierre" }] },
       { nombre: "p_hallazgo", etiqueta: "Hallazgo (si no se aprueba)", tipo: "texto_largo" }],
-    enviar: (v, k) => comando("registrar_inspeccion_especializada", { p_deal_id: e.id, ...v, p_costo: v.p_costo || 0 }, k) }),
+    enviar: (v, k) => !v.p_aprobada && !v.p_hallazgo ? Promise.reject(new Error("Escribe el hallazgo: es lo que decide el comprador.")) : comando("registrar_inspeccion_especializada", { p_deal_id: e.id, ...v, p_costo: v.p_costo || 0 }, k) }),
   record_due_diligence: (e, p) => ({ titulo: "Papeles de cierre", nota: "Consultas con menos de 72 horas al momento de comprar.",
-    campos: (p.faltan || []).map((f) => ({ nombre: f, etiqueta: FUENTES[f] || f, tipo: "select", requerido: true, valor: "passed",
+    campos: (p.faltan || []).map((f) => ({ nombre: f, etiqueta: FUENTES[f] || f, tipo: "select", requerido: true, vacio: "Elige el resultado",
       opciones: [{ v: "passed", t: "Revisado: en orden" }, { v: "not_applicable", t: "No aplica" }, { v: "failed", t: "Con problema" }] }))
       .concat([{ nombre: "_ref", etiqueta: "Referencia de las consultas", requerido: true }]),
     enviar: async (v, k) => { for (const f of p.faltan || []) await comando("record_due_diligence",
@@ -3590,8 +3777,8 @@ const PASO_FORM = {
   record_delivery: (e) => ({ titulo: "Entrega", nota: "Desde hoy corre la garantía.", campos: [{ nombre: "p_at", etiqueta: "Fecha de entrega", tipo: "fecha", requerido: true, valor: hoyLocal() }],
     enviar: (v, k) => comando("record_delivery", { p_deal_id: e.id, p_at: new Date(v.p_at + "T12:00:00").toISOString() }, k) }),
   liquidar_apartado: (e, p) => ({ titulo: "Devolver el apartado", nota: `Apartado por devolver: <b>${mxn(e.libro.apartado_por_liquidar)}</b>.`,
-    campos: [{ nombre: "p_caso", etiqueta: "Caso", tipo: "select", requerido: true, valor: (p.sugerido && p.sugerido.p_caso) || "closed_and_delivered", opciones: opciones(CASOS) },
-      { nombre: "p_costo_retenido", etiqueta: "Costo documentado que se retiene", tipo: "dinero", ayuda: "Sólo si el comprador se retiró sin causa." },
+    campos: [{ nombre: "p_caso", etiqueta: "Por qué se devuelve", tipo: "select", requerido: true, valor: e.viva ? "closed_and_delivered" : "", vacio: e.viva ? "" : "Elige el caso", opciones: opciones(CASOS).filter((o) => e.viva === (o.v === "closed_and_delivered")) },
+      ...(e.viva ? [] : [{ nombre: "p_costo_retenido", etiqueta: "Costo de la inspección que se retiene", tipo: "dinero", ayuda: "Sólo si el comprador se retiró sin causa y sólo lo que costó la inspección especializada." }]),
       { nombre: "p_reference", etiqueta: "Referencia de la devolución", requerido: true }],
     enviar: (v, k) => comando("liquidar_apartado", { p_deal_id: e.id, p_caso: v.p_caso, p_costo_retenido: v.p_costo_retenido || 0, p_method: "transferencia", p_reference: v.p_reference }, k) }),
   liberar_retencion: (e) => ({ titulo: "Liberar la retención al vendedor", campos: [{ nombre: "p_referencia", etiqueta: "Referencia del pago", requerido: true }],
@@ -3649,12 +3836,14 @@ async function abrirExpediente(id) {
   const e = await comando("expediente_operacion", { p_deal_id: id });
   e.unidad.id = e.unidad.id || (ultimo && ((ultimo.datos.unidades || []).find((u) => u.folio === e.unidad.folio) || {}).id);
   const pasos = e.pasos || [];
-  const i = pasos.findIndex((x) => !x.listo);
+  // En una venta cancelada sólo queda pendiente devolver el apartado, si lo hubo.
+  const hace1 = (p) => PASO_FORM[p.comando] && (e.viva || (p.comando === "liquidar_apartado" && Number((e.libro || {}).apartado_por_liquidar) > 0));
+  const i = pasos.findIndex((x) => !x.listo && (e.viva || hace1(x)));
   let h = `${cabezaVenta(e, pasos, i)}
     <section class="sec"><h2>Pasos de la venta</h2><div class="pieza">${pasos.map((p, k) => `
       <div class="paso ${p.listo ? "listo" : k === i ? "ahora" : ""}"><span class="pt">${p.listo ? "✓" : k + 1}</span>
         <div class="t"><b>${esc(p.titulo)}</b><span>${esc(p.detalle || "")}</span>${p.listo ? "" : `<em>${esc(p.quien || "")}</em>`}</div>
-        ${!p.listo && e.viva && PASO_FORM[p.comando] ? `<button class="btn ${k === i ? "btn-yl" : "btn-cl"} btn-sm" data-paso="${k}">${k === i ? "Hacer" : "Registrar"}</button>` : ""}
+        ${!p.listo && hace1(p) ? `<button class="btn ${k === i ? "btn-yl" : "btn-cl"} btn-sm" data-paso="${k}">${k === i ? "Hacer" : "Registrar"}</button>` : ""}
       </div>`).join("")}</div></section>
     ${casosEspeciales(e)}
     ${e.puede_cancelar ? `<section class="sec"><button class="btn btn-peligro btn-sm" id="cancelar">Cancelar operación</button></section>` : ""}`;
@@ -3670,9 +3859,11 @@ async function abrirExpediente(id) {
   if (c) c.addEventListener("click", () => hoja({ titulo: "Cancelar operación", peligro: true,
     nota: "La unidad queda en pausa. Después hay que devolver el dinero del cliente que esté en resguardo.",
     campos: [{ nombre: "p_motivo", etiqueta: "Motivo", tipo: "texto_largo", requerido: true },
-      { nombre: "p_perdida", etiqueta: "¿Cómo se registra?", tipo: "sino", si: "Cancelada", no: "Perdida", valor: true }],
-    boton: "Cancelar operación", enviar: async (v, k) => { const r = await comando("cancelar_operacion", { p_deal_id: id, p_motivo: v.p_motivo, p_perdida: !v.p_perdida }, k);
-      return r.por_devolver ? `Cancelada. Por devolver: ${mxn(r.por_devolver)}.` : "Operación cancelada."; } }));
+      { nombre: "p_perdida", etiqueta: "¿Cómo se registra?", tipo: "sino", si: "Cancelada", no: "Perdida", valor: true }, { nombre: "sigue", etiqueta: "¿El comprador sigue buscando grúa?", tipo: "sino", elegir: true }],
+    boton: "Cancelar operación", enviar: async (v, k) => { const r = await comando("cancelar_operacion", { p_deal_id: id, p_motivo: v.p_motivo, p_perdida: !v.p_perdida }, k), of = (datosP().ofertas || []).find((o) => o.operacion_id === id); let x = "";
+      // Si sigue interesado vuelve a la lista, para no perderlo junto con la venta.
+      if (v.sigue && of && of.lead_id) { try { await comando("interesado_estado", { p_lead_id: of.lead_id, p_accion: "retomar", p_nota: `Se cayó la ${e.folio}: ${v.p_motivo}`, p_firma: firma() }, k + ":r"); x = " El comprador está otra vez en Interesados."; } catch (err) { x = ` No se pudo retomar al comprador: ${err.message}`; } }
+      return (r.por_devolver ? `Cancelada. Por devolver: ${mxn(r.por_devolver)}.` : "Operación cancelada.") + x; } }));
 }
 
 // ---- Casos especiales de una operación (0050) --------------------------
@@ -3691,6 +3882,7 @@ function casosEspeciales(e) {
   if (e.viva && dir && !Number(e.libro.cobrado) && !paso(e, "compra").listo) acc.push(`<button class="btn btn-cl btn-sm" data-caso="renegociar">Renegociar el precio</button>`);
   if (e.viva && dir && paso(e, "anticipo").listo && !paso(e, "compra").listo) acc.push(`<button class="btn btn-cl btn-sm" data-caso="acreedor">Pagar al banco del vendedor</button>`);
   if (e.viva && !entregada && !sinAbierto) acc.push(`<button class="btn btn-cl btn-sm" data-caso="siniestro">Registrar un siniestro</button>`);
+  if (!e.viva && dir && movs.some((m) => ["buyer_payment", "financing_disbursement"].includes(m.tipo) && !m.rebotado && Number(m.monto) > Number(m.devuelto || 0))) acc.push(`<button class="btn btn-yl btn-sm" data-caso="devolver">Registrar la devolución del pago</button>`);
   if (e.puede_renunciar) acc.push(`<button class="btn btn-cl btn-sm" data-caso="renuncia">El comprador renuncia a la inspección completa</button>`);
   let h = "";
   if (movs.length) h += `<section class="sec"><h2>Movimientos</h2><div class="pieza"><div class="lista">${movs.map((m) =>
@@ -3712,6 +3904,10 @@ function activarCasos(e) {
             .map((m) => ({ v: m.id, t: `${TIPO_MOV[m.tipo]} · ${mxn(m.monto)} · ${fecha(m.fecha)}` })) },
         { nombre: "p_motivo", etiqueta: "Qué pasó", tipo: "texto_largo", requerido: true }],
       enviar: (v, k) => comando("registrar_rebote", v, k), listo: "Rebote registrado." }),
+    devolver: () => { const xs = movs.filter((m) => ["buyer_payment", "financing_disbursement"].includes(m.tipo) && !m.rebotado && Number(m.monto) > Number(m.devuelto || 0)), falta = (m) => Number(m.monto) - Number(m.devuelto || 0);
+      return { titulo: "Devolución del pago", nota: "Anota lo que ya le regresaste al comprador por transferencia. Aquí no se mueve dinero.", campos: [{ nombre: "p_payment_id", etiqueta: "¿De cuál pago?", tipo: "select", requerido: true, valor: xs.length === 1 ? xs[0].id : "", vacio: xs.length > 1 ? "Elige el pago" : "", opciones: xs.map((m) => ({ v: m.id, t: `${mxn(falta(m))} del ${fecha(m.fecha)}` })) },
+          { nombre: "p_amount", etiqueta: "Cuánto le regresaste", tipo: "dinero", requerido: true, valor: xs.length === 1 ? falta(xs[0]) : "" }, { nombre: "p_reference", etiqueta: "Referencia de la transferencia", requerido: true }, { nombre: "p_motivo", etiqueta: "Motivo", tipo: "texto_largo", requerido: true }],
+        enviar: (v, k) => comando("registrar_devolucion", { ...v, p_method: "transferencia" }, k), listo: "Devolución registrada." }; },
     tercero: () => ({ titulo: "Pagó un tercero por el comprador", nota: "Sólo su financiera, su arrendadora, una empresa de su grupo o un socio. La factura sigue a nombre del comprador. GrúaXpert no recibe efectivo.",
       campos: [{ nombre: "p_tipo", etiqueta: "¿Qué pagó?", tipo: "select", requerido: true, valor: "precio", opciones: [{ v: "apartado", t: "El apartado" }, { v: "precio", t: "Parte del precio" }, { v: "financiamiento", t: "El financiamiento (financiera o arrendadora)" }] },
         { nombre: "p_monto", etiqueta: "Monto", tipo: "dinero", requerido: true },
@@ -3857,8 +4053,8 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
     return renglon({ k: c.id, f, off: can, g: foto ? `<figure class="mx-foto"><img src="${esc(foto)}" alt="" loading="lazy"></figure>` : gi(((d) => ((d.unidades || []).find((u) => u.folio === o.folio_unidad) || {}).familia)(datosP())), t: esc(k.nombre || "Cliente"), s: lin([esc(c.folio) + (c.version > 1 ? ` v${c.version}` : ""), esc(k.ciudad || "")]),
       c: [cel("", nomG(o.titulo || "—"), ops.length > 1 ? (el ? `eligió la ${G.LETRA[c.elegida]} de ${ops.length}` : `y ${pl(ops.length - 1, "opción", "opciones")} más`) : ""), cel("", can ? est("Cancelada") : segm(p, 4, P[p]), can ? "" : p === 1 ? `La abrió ${pl(c.vistas, "vez", "veces")}` : P[p], "c-s"),
         cel("", can || acep ? "—" : dv < 0 ? est("Venció", "r") : dv === 0 ? est("Vence hoy", "a") : dv <= 3 ? est(`Vence en ${pl(dv, "día")}`, "a") : `${dv} días`, can || acep ? "" : esc(G.fechaCorta(String(c.vence || "").slice(0, 10))), "c-l"), cel("", mxn(tot.total), "", "c-p")],
-      acc: (can ? "" : `<button class="btn btn-yl btn-sm" data-accion="cot_compartir" data-id="${c.id}">Mandar</button>` + B3("cot_editar", c.id, "Editar")) + B3("cot_pdf", c.id, "PDF") + B3("cot_duplicar", c.id, "Duplicar") + B3("cot_estado", c.id, "Cambiar estado"),
-      x: `${ops.length > 1 ? `<div class="ops">${ops.map((x, i) => `<div${c.elegida === i ? ' class="s"' : ""}><i>${G.LETRA[i]}</i><b>${esc(x.titulo)}</b><span>${mxn(x.precio)} más IVA</span></div>`).join("")}</div>` : ""}${datosX([["Vence", can || acep || !c.vence ? "" : esc(G.fechaCorta(String(c.vence).slice(0, 10)))], ["Precio sin IVA", ops.length < 2 ? mxn(o.precio) : ""], ["Atención", esc(k.atencion || "")], ["Empresa", esc(k.empresa || "")], ["La última vez que la abrió", c.vistas ? hace(c.ultima_vista) : "Aún no la abre"], ["La hizo", esc(c.firma || "")]])}` });
+      acc: (can ? "" : `<button class="btn btn-yl btn-sm" data-accion="cot_compartir" data-id="${c.id}">Mandar</button>` + B3("cot_editar", c.id, "Editar")) + B3("cot_pdf", c.id, "PDF") + B3("cot_duplicar", c.id, "Duplicar") + B3("cot_estado", c.id, "Cambiar estado") + (can ? "" : B3("cot_escribir", c.id, "Darle seguimiento") + btnNota("cotizacion", c.id)),
+      x: `${ops.length > 1 ? `<div class="ops">${ops.map((x, i) => `<div${c.elegida === i ? ' class="s"' : ""}><i>${G.LETRA[i]}</i><b>${esc(x.titulo)}</b><span>${mxn(x.precio)} más IVA</span></div>`).join("")}</div>` : ""}${datosX([["Vence", can || acep || !c.vence ? "" : esc(G.fechaCorta(String(c.vence).slice(0, 10)))], ["Precio sin IVA", ops.length < 2 ? mxn(o.precio) : ""], ["Atención", esc(k.atencion || "")], ["Empresa", esc(k.empresa || "")], ["La última vez que la abrió", c.vistas ? hace(c.ultima_vista) : "Aún no la abre"], ["La hizo", esc(c.firma || "")]])}${notaLinea(c.id)}` });
   }
   ganchosH.push((h, d) => h + seccion(d, vista.pestana === "cotizaciones" ? "" : " oculto"));
   // «Cotizar» en cada interesado: trae su nombre, WhatsApp y la grúa que preguntó.
@@ -4021,7 +4217,7 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
     opts = opts || {};
     E = Object.assign(vacia(), base ? JSON.parse(JSON.stringify(base)) : {});
     if (base && base.vence) E.vig = null;
-    E.firma = firmaDoc();
+    E.firma = firmaDoc(); E.llave = llaveNueva(); // una sola llave por captura: si se corta la señal, reintentar no la duplica
     raiz = document.createElement("div"); raiz.className = "ce-fondo";
     raiz.innerHTML = `<div class="ce" role="dialog" aria-modal="true" aria-label="Cotización">
       <header class="ce-top"><button type="button" class="ce-ib ce-cerrar" data-cerrar title="Cerrar">${ic("x")}</button>
@@ -4040,12 +4236,16 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
     raiz.addEventListener("input", alEscribir); raiz.addEventListener("change", alCambiar); raiz.addEventListener("click", alClic);
     document.addEventListener("keydown", tecla); window.addEventListener("resize", ajustarZoom);
     if (opts.elegir) setTimeout(() => elegirGrua(), 60);
+    E0 = huella();
   }
+  // Una cotización a medias no se cierra sin preguntar.
+  let E0 = ""; const huella = () => E ? JSON.stringify([E.cliente, E.opciones, E.condiciones, E.vence]) : "";
+  async function salirCot() { if (!raiz || huella() === E0) return cerrar(); if (await pregunta("¿Descartas la cotización?", "Los cambios todavía no se guardan.", "Descartar", "Seguir aquí")) cerrar(); }
   function cerrar() {
     if (!raiz) return; raiz.remove(); raiz = null; E = null; document.body.style.overflow = "";
     document.removeEventListener("keydown", tecla); window.removeEventListener("resize", ajustarZoom);
   }
-  const tecla = (e) => { if (e.key === "Escape" && !document.querySelector(".ce-pick,.ce-comp,.hoja-fondo")) cerrar(); };
+  const tecla = (e) => { if (e.key === "Escape" && !document.querySelector(".ce-pick,.ce-comp,.hoja-fondo")) salirCot(); };
   function alEscribir(e) {
     const t = e.target, k = t.dataset && t.dataset.k; if (!k || t.type === "checkbox") return;
     let v = t.value;
@@ -4063,7 +4263,7 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
   }
   function alClic(e) {
     const t = e.target.closest("button,[data-cerrar]"); if (!t) return;
-    if (t.matches("[data-cerrar]")) return cerrar();
+    if (t.matches("[data-cerrar]")) return salirCot();
     if (t.matches("[data-guardar]")) return guardar(t);
     if (t.matches("[data-vprev]")) { raiz.classList.toggle("ver-prev"); t.innerHTML = raiz.classList.contains("ver-prev") ? `${ic("editar")}<span class="ce-tx">Editar</span>` : `${ic("ojo")}<span class="ce-tx">Vista previa</span>`; return ajustarZoom(); }
     if (t.matches("[data-elegir]")) return elegirGrua();
@@ -4131,7 +4331,7 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
     if (cli.telefono) cli.telefono = tel10(cli.telefono);
     try {
       const r = await comando("cotizacion_guardar", { p_id: E.id, p_cliente: cli, p_opciones: d.opciones, p_condiciones: d.condiciones, p_vence: E.vence,
-        p_lead_ref: E.lead_ref, p_firma: firmaDoc() }, llaveNueva());
+        p_lead_ref: E.lead_ref, p_firma: firmaDoc() }, E.llave);
       const c = Object.assign({}, d, { id: r.id, folio: r.folio, token: r.token, version: r.version, cliente: cli });
       cerrar(); vista.pestana = "cotizaciones"; vista.elegida = true; await cargar(); compartir(c, true);
     } catch (e) { err.textContent = e.message; err.classList.remove("oculto"); btn.disabled = false; btn.innerHTML = t0; }
@@ -4166,6 +4366,18 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
     cot_editar: (id) => { const c = cotDe(id); if (c) abrir(c); },
     cot_duplicar: (id) => { const c = cotDe(id); if (!c) return;
       abrir(Object.assign({}, c, { id: null, folio: null, version: 1, creada: G.hoyISO(), vence: sumaDias(15), vig: 15, elegida: null, lead_ref: c.lead_ref })); E.vig = 15; pintarForm(); },
+    // Darle seguimiento: el mensaje cambia según si ya eligió, si está por vencer o si no la ha abierto
+    cot_escribir: (id) => { const c = cotDe(id); if (!c) return; const k = c.cliente || {}, n = primerNombre(k.atencion || k.nombre), o = (c.opciones || [])[c.elegida == null ? 0 : c.elegida] || {}, dv = diasA(c.vence), L = [];
+      if (c.elegida != null) L.push(["Ya eligió", `Hola ${n} 👋 Vi que elegiste la *${o.titulo}* en tu cotización *${c.folio}*. ¿Qué día te acomoda verla trabajando? Es sin costo y sin apartado.`, k.telefono]);
+      if (dv >= 0 && dv <= 5) L.push(["Está por vencer", `Hola ${n}, tu cotización *${c.folio}* de la *${o.titulo}* vence ${dv ? "el " + G.fechaCorta(String(c.vence).slice(0, 10)) : "hoy"}. ¿Te quedó alguna duda o la revisamos juntos?\n${LIGA + c.token}`, k.telefono]);
+      L.push([c.vistas ? "Ya la abrió" : "No la ha abierto", c.vistas ? `Hola ${n}, ¿qué te pareció la cotización *${c.folio}* de la *${o.titulo}*? Si quieres te mando video trabajando o agendamos para que la veas.` : `Hola ${n}, ¿pudiste ver la cotización *${c.folio}* de la *${o.titulo}*? Te la dejo otra vez:\n${LIGA + c.token}`, k.telefono]);
+      mensajes(k.nombre, k.telefono, L, { titulo: "Darle seguimiento", nota: "Se abre WhatsApp con el texto listo. Al terminar toca «Ya le escribí» para que salga de pendientes.", boton: "Ya le escribí",
+        listo: async () => { try { await comando("nota_agregar", { p_entidad: "cotizacion", p_entidad_id: id, p_texto: "Se le escribió por WhatsApp por su cotización.", p_firma: firma() }, llaveNueva()); avisar("Anotado."); await cargar(); } catch (e) { avisar(e.message); } } }); },
+    cot_sigue: (id) => { const c = cotDe(id); if (!c) return; const k = c.cliente || {}, o = (c.opciones || [])[c.elegida] || {}, u = (datosP().unidades || []).find((x) => x.folio === o.folio_unidad), ya = u && (datosP().visitas || []).find((v) => v.unidad === u.folio && digitos(v.telefono) === digitos(k.telefono));
+      ventanaAcciones(`${k.nombre || "El cliente"} ya eligió`, `<p class="nota">${esc(o.titulo || "")}, ${mxn(o.precio)}. ${esc(c.folio)}.</p><div class="accs"><button type="button" class="p" data-va="cot_escribir" data-dia="${id}"><span class="ti"><svg><use href="#i-wa"/></svg></span><span><b>Escribirle</b><small>El mensaje para agendar la visita ya va escrito</small></span></button>
+        ${ya ? `<button type="button" data-va="agendar" data-dia="${ya.id}"><span class="ti"><svg><use href="#i-cal"/></svg></span><span><b>Agendar su visita</b><small>Ya está en Interesados</small></span></button>` : u ? `<button type="button" data-va="cot_interesado" data-dia="${id}"><span class="ti"><svg><use href="#i-persona"/></svg></span><span><b>Pasarlo a Interesados</b><small>Para agendarle visita y registrar su oferta</small></span></button>` : ""}
+        <button type="button" data-va="cot_estado" data-dia="${id}"><span class="ti"><svg><use href="#i-escudo"/></svg></span><span><b>Cambiar el estado</b><small>Aceptada, vigente o cancelada</small></span></button></div>`); },
+    cot_interesado: (id) => { const c = cotDe(id), k = c.cliente || {}, o = (c.opciones || [])[c.elegida] || {}; hojaContacto({ p_nombre: k.atencion || k.nombre, p_telefono: k.telefono, p_empresa: k.empresa || (k.atencion ? k.nombre : ""), p_unidad_folio: o.folio_unidad, p_nota: `Eligió la ${o.titulo} en su cotización ${c.folio}.` }); },
     cot_compartir: (id) => { const c = cotDe(id); if (c) compartir(c, false); },
     cot_pdf: (id) => { const c = cotDe(id); if (c) window.open(LIGA + c.token + "&pdf=1", "_blank", "noopener"); },
     cot_estado: (id) => { const c = cotDe(id); if (!c) return;
@@ -4441,7 +4653,7 @@ $("#form-nueva").addEventListener("submit", async (ev) => {
         { nombre: "p_anio", etiqueta: "Año", tipo: "tel", requerido: true, valor: g.anio || "" }, { nombre: "p_capacidad_t", etiqueta: g.tipo === "Articulada" ? `Carga máxima (toneladas) · estimada de ${g.capacidad || "?"} t·m, confírmala con su tabla de carga` : "Capacidad (toneladas)", tipo: "tel", valor: capTon(g.tipo, g.capacidad) || "" },
         { nombre: "p_horometro", etiqueta: "Horómetro (horas)", tipo: "tel", valor: g.horas || "" },
         { nombre: "p_ciudad", etiqueta: "Ciudad donde está", requerido: true, valor: g.ciudad || "" },
-        { nombre: "p_estado", etiqueta: "Estado", tipo: "select", valor: g.estado || "", vacio: "Elige el estado", opciones: ESTADOS_MX.map((e) => ({ v: e, t: e })) },
+        { nombre: "p_estado", etiqueta: "Estado", tipo: "select", requerido: true, valor: g.estado || "", vacio: "Elige el estado", opciones: ESTADOS_MX.map((e) => ({ v: e, t: e })) },
         { nombre: "p_vendedor_nombre", etiqueta: "Quién vende", requerido: true, valor: q.nombre || "" },
         { nombre: "p_vendedor_telefono", etiqueta: "Su WhatsApp (10 dígitos)", tipo: "tel", requerido: true, valor: tel10(q.telefono) },
         { nombre: "p_vendedor_empresa", etiqueta: "Empresa", valor: q.empresa || "" },
@@ -5053,7 +5265,7 @@ const capaDeArriba = () => [...document.querySelectorAll(".hoja-fondo,.doc-fondo
 function cierraCapa(f) {
   if (f.classList.contains("cajon-fondo")) return cerrarUnidad();
   const b = [...f.querySelectorAll("[data-cerrar],[data-x],[aria-label^='Cerrar']")].find((x) => x.offsetParent || x.getClientRects().length);
-  if (b) b.click(); if (f.isConnected && !f.classList.contains("ce-fondo")) f.remove();
+  if (b) b.click(); if (f.isConnected && capaDeArriba() === f && !f.classList.contains("ce-fondo")) f.remove();
 }
 function irLiga(h) {
   const x = leerLiga(h); if (!x || !ultimo || ultimo.perfil !== "interno") return;
@@ -5315,7 +5527,7 @@ async function salir() {
   const espera = (p) => Promise.race([p, new Promise((ok) => setTimeout(ok, 2500))]);
   if (lsLee("gx_push") && pushHay()) await espera((async () => { try { const s = await subActual(); if (s) { await llamarFn("gx-push", { accion: "baja", endpoint: s.endpoint }); await s.unsubscribe(); } } catch (e) { /* sin señal: al dar de alta otra cuenta se reasigna */ } })());
   lsPon("gx_push", null); lsPon("gx_push_dia", null); APP.push = null; await espera(copiaBorrar());
-  guardar(null); ultimo = null; primeraApp = true; histLista = false; document.title = "GrúaXpert";
+  guardar(null); borrTodos(); ultimo = null; primeraApp = true; histLista = false; document.title = "GrúaXpert";
 }
 // GX_APP_FIN
 
